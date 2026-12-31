@@ -1,0 +1,155 @@
+[{"stream_name":"stdout","time":22.764940738,"data":"[hearth 21:34:44] nvidia-smi: nvidia-smi --query-gpu=name,memory.total,compute_cap,driver_version --format=csv\n"}
+,{"stream_name":"stdout","time":22.803317247,"data":"[hearth 21:34:44] nvidia-smi: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":22.803499921,"data":"[hearth 21:34:44] rustup-init: sh /tmp/hearth/tools/bootstrap-rustup.sh\n"}
+,{"stream_name":"stdout","time":23.587622062,"data":"[hearth 21:34:44] rustup-init: exit 0 in 0.8s\n"}
+,{"stream_name":"stdout","time":23.587652141,"data":"[hearth 21:34:44] rust-stable: rustup toolchain install 1.101.0 --profile minimal -c rustfmt -c clippy\n"}
+,{"stream_name":"stdout","time":36.519097948,"data":"[hearth 21:34:57] rust-stable: exit 0 in 12.9s\n"}
+,{"stream_name":"stdout","time":36.519145119,"data":"[hearth 21:34:57] rust-nightly: rustup toolchain install nightly-2026-12-29 --profile minimal -c rust-src -c llvm-tools -c llvm-bitcode-linker\n"}
+,{"stream_name":"stdout","time":55.81351088,"data":"[hearth 21:35:17] rust-nightly: exit 0 in 19.3s\n"}
+,{"stream_name":"stdout","time":55.813540002,"data":"[hearth 21:35:17] rustc-stable-version: rustc +1.101.0 --version\n"}
+,{"stream_name":"stdout","time":55.828955045,"data":"[hearth 21:35:17] rustc-stable-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":55.828976358,"data":"[hearth 21:35:17] rustc-nightly-version: rustc +nightly-2026-12-29 --version\n"}
+,{"stream_name":"stdout","time":55.845023235,"data":"[hearth 21:35:17] rustc-nightly-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":55.845047211,"data":"[hearth 21:35:17] cuda-fetch: /usr/bin/python3 tools/cuda/fetch_cuda.py --prefix /root/.cache/hearth/cuda\n"}
+,{"stream_name":"stdout","time":71.485195234,"data":"[hearth 21:35:32] cuda-fetch: exit 0 in 15.6s\n"}
+,{"stream_name":"stdout","time":71.485228518,"data":"[hearth 21:35:32] host-tests: cargo test --workspace --release\n"}
+,{"stream_name":"stdout","time":97.818805139,"data":"[hearth 21:35:59] host-tests: exit 0 in 26.3s\n"}
+,{"stream_name":"stdout","time":97.818839623,"data":"[hearth 21:35:59] build: cargo build --workspace --release\n"}
+,{"stream_name":"stdout","time":101.391091621,"data":"[hearth 21:36:02] build: exit 0 in 3.6s\n"}
+,{"stream_name":"stdout","time":101.398994076,"data":"[hearth 21:36:02] bench: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/bench.json --label m1-throughput-1 lex --input tests/data/boundary.c --input tests/data/boundary_offsets.c --input tests/data/comments_literals.c --input tests/data/whitespace_runs.c --input tests/data/realistic.c:1 --input tests/data/realistic.c:4 --input tests/data/realistic.c:16 --input tests/data/realistic.c:64 --input tests/data/realistic.c:256 --tile 1 --iterations 20 --verify\n"}
+,{"stream_name":"stdout","time":102.584853041,"data":"[hearth 21:36:03] bench: exit 1 in 1.2s\n"}
+,{"stream_name":"stdout","time":102.586375609,"data":"[hearth 21:36:03] Traceback (most recent call last):\n"}
+,{"stream_name":"stdout","time":102.586388076,"data":"  File \"/kaggle/src/script.py\", line 122, in main\n"}
+,{"stream_name":"stdout","time":102.586392704,"data":"    timed_step(\"bench\", [bench, *common, \"lex\", *inputs, \"--tile\", tile, \"--iterations\", iterations, *verify], build_env, timeout=900)\n"}
+,{"stream_name":"stdout","time":102.586396976,"data":"    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":102.58641792,"data":"  File \"/kaggle/src/script.py\", line 97, in timed_step\n"}
+,{"stream_name":"stdout","time":102.586436133,"data":"    run(name, command, SOURCE, env | (extra or {}), timeout=timeout)\n"}
+,{"stream_name":"stdout","time":102.5864417,"data":"    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":102.586465639,"data":"  File \"/kaggle/src/script.py\", line 66, in run\n"}
+,{"stream_name":"stdout","time":102.586473346,"data":"    raise RuntimeError(f\"{name} failed:\\n{output[-4000:]}\")\n"}
+,{"stream_name":"stdout","time":102.58648124,"data":"RuntimeError: bench failed:\n"}
+,{"stream_name":"stdout","time":102.586483856,"data":"bench: emit_tokens\n"}
+,{"stream_name":"stdout","time":102.586486203,"data":"hearth-bench: scan_chunks\n"}
+,{"stream_name":"stdout","time":102.586488528,"data":"hearth-bench: scan_blocks\n"}
+,{"stream_name":"stdout","time":102.586490926,"data":"hearth-bench: safe_points\n"}
+,{"stream_name":"stdout","time":102.586493302,"data":"hearth-bench: count_tokens\n"}
+,{"stream_name":"stdout","time":102.586495636,"data":"hearth-bench: scan_counts\n"}
+,{"stream_name":"stdout","time":102.586497942,"data":"hearth-bench: emit_tokens\n"}
+,{"stream_name":"stdout","time":102.586500252,"data":"hearth-bench: scan_chunks\n"}
+,{"stream_name":"stdout","time":102.586502616,"data":"hearth-bench: scan_blocks\n"}
+,{"stream_name":"stdout","time":102.586504931,"data":"hearth-bench: safe_points\n"}
+,{"stream_name":"stdout","time":102.586507229,"data":"hearth-bench: count_tokens\n"}
+,{"stream_name":"stdout","time":102.586509554,"data":"hearth-bench: scan_counts\n"}
+,{"stream_name":"stdout","time":102.586511928,"data":"hearth-bench: emit_tokens\n"}
+,{"stream_name":"stdout","time":102.586514243,"data":"hearth-bench: scan_chunks\n"}
+,{"stream_name":"stdout","time":102.586516561,"data":"hearth-bench: scan_blocks\n"}
+,{"stream_name":"stdout","time":102.586518867,"data":"hearth-bench: safe_points\n"}
+,{"stream_name":"stdout","time":102.58652123,"data":"hearth-bench: count_tokens\n"}
+,{"stream_name":"stdout","time":102.58652355,"data":"hearth-bench: scan_counts\n"}
+,{"stream_name":"stdout","time":102.586525857,"data":"hearth-bench: emit_tokens\n"}
+,{"stream_name":"stdout","time":102.586528165,"data":"hearth-bench: scan_chunks\n"}
+,{"stream_name":"stdout","time":102.586530465,"data":"hearth-bench: scan_blocks\n"}
+,{"stream_name":"stdout","time":102.586532772,"data":"hearth-bench: safe_points\n"}
+,{"stream_name":"stdout","time":102.586535084,"data":"hearth-bench: count_tokens\n"}
+,{"stream_name":"stdout","time":102.586537396,"data":"hearth-bench: scan_counts\n"}
+,{"stream_name":"stdout","time":102.586539704,"data":"hearth-bench: emit_tokens\n"}
+,{"stream_name":"stdout","time":102.586542145,"data":"hearth-bench: scan_chunks\n"}
+,{"stream_name":"stdout","time":102.586544459,"data":"hearth-bench: scan_blocks\n"}
+,{"stream_name":"stdout","time":102.586546756,"data":"hearth-bench: safe_points\n"}
+,{"stream_name":"stdout","time":102.586549066,"data":"hearth-bench: count_tokens\n"}
+,{"stream_name":"stdout","time":102.586551768,"data":"hearth-bench: scan_counts\n"}
+,{"stream_name":"stdout","time":102.586554331,"data":"hearth-bench: emit_tokens\n"}
+,{"stream_name":"stdout","time":102.586556641,"data":"hearth-bench: scan_chunks\n"}
+,{"stream_name":"stdout","time":102.586559017,"data":"hearth-bench: scan_blocks\n"}
+,{"stream_name":"stdout","time":102.586561319,"data":"hearth-bench: safe_points\n"}
+,{"stream_name":"stdout","time":102.586563625,"data":"hearth-bench: count_tokens\n"}
+,{"stream_name":"stdout","time":102.586565951,"data":"hearth-bench: scan_counts\n"}
+,{"stream_name":"stdout","time":102.586568314,"data":"hearth-bench: emit_tokens\n"}
+,{"stream_name":"stdout","time":102.586570622,"data":"hearth-bench: scan_chunks\n"}
+,{"stream_name":"stdout","time":102.586576098,"data":"hearth-bench: scan_blocks\n"}
+,{"stream_name":"stdout","time":102.586580065,"data":"hearth-bench: safe_points\n"}
+,{"stream_name":"stdout","time":102.586582547,"data":"hearth-bench: count_tokens\n"}
+,{"stream_name":"stdout","time":102.586584873,"data":"hearth-bench: scan_counts\n"}
+,{"stream_name":"stdout","time":102.586587193,"data":"hearth-bench: emit_tokens\n"}
+,{"stream_name":"stdout","time":102.586589501,"data":"hearth-bench: scan_chunks\n"}
+,{"stream_name":"stdout","time":102.586591877,"data":"hearth-bench: scan_blocks\n"}
+,{"stream_name":"stdout","time":102.58659419,"data":"hearth-bench: safe_points\n"}
+,{"stream_name":"stdout","time":102.586596507,"data":"hearth-bench: count_tokens\n"}
+,{"stream_name":"stdout","time":102.586598825,"data":"hearth-bench: scan_counts\n"}
+,{"stream_name":"stdout","time":102.586601137,"data":"hearth-bench: emit_tokens\n"}
+,{"stream_name":"stdout","time":102.586603449,"data":"hearth-bench: scan_chunks\n"}
+,{"stream_name":"stdout","time":102.586605774,"data":"hearth-bench: scan_blocks\n"}
+,{"stream_name":"stdout","time":102.586608793,"data":"hearth-bench: safe_points\n"}
+,{"stream_name":"stdout","time":102.586611173,"data":"hearth-bench: count_tokens\n"}
+,{"stream_name":"stdout","time":102.586613499,"data":"hearth-bench: scan_counts\n"}
+,{"stream_name":"stdout","time":102.586615799,"data":"hearth-bench: emit_tokens\n"}
+,{"stream_name":"stdout","time":102.586618109,"data":"hearth-bench: scan_chunks\n"}
+,{"stream_name":"stdout","time":102.58662043,"data":"hearth-bench: scan_blocks\n"}
+,{"stream_name":"stdout","time":102.586622737,"data":"hearth-bench: safe_points\n"}
+,{"stream_name":"stdout","time":102.586625051,"data":"hearth-bench: count_tokens\n"}
+,{"stream_name":"stdout","time":102.586627368,"data":"hearth-bench: scan_counts\n"}
+,{"stream_name":"stdout","time":102.586629696,"data":"hearth-bench: emit_tokens\n"}
+,{"stream_name":"stdout","time":102.586632005,"data":"hearth-bench: scan_chunks\n"}
+,{"stream_name":"stdout","time":102.586634314,"data":"hearth-bench: scan_blocks\n"}
+,{"stream_name":"stdout","time":102.586636621,"data":"hearth-bench: safe_points\n"}
+,{"stream_name":"stdout","time":102.586638927,"data":"hearth-bench: count_tokens\n"}
+,{"stream_name":"stdout","time":102.586641243,"data":"hearth-bench: scan_counts\n"}
+,{"stream_name":"stdout","time":102.586643567,"data":"hearth-bench: emit_tokens\n"}
+,{"stream_name":"stdout","time":102.586645985,"data":"hearth-bench: scan_chunks\n"}
+,{"stream_name":"stdout","time":102.586663804,"data":"hearth-bench: scan_blocks\n"}
+,{"stream_name":"stdout","time":102.586668116,"data":"hearth-bench: safe_points\n"}
+,{"stream_name":"stdout","time":102.586672893,"data":"hearth-bench: count_tokens\n"}
+,{"stream_name":"stdout","time":102.586676753,"data":"hearth-bench: scan_counts\n"}
+,{"stream_name":"stdout","time":102.586680247,"data":"hearth-bench: emit_tokens\n"}
+,{"stream_name":"stdout","time":102.5866844,"data":"hearth-bench: scan_chunks\n"}
+,{"stream_name":"stdout","time":102.586688667,"data":"hearth-bench: scan_blocks\n"}
+,{"stream_name":"stdout","time":102.586692567,"data":"hearth-bench: safe_points\n"}
+,{"stream_name":"stdout","time":102.586696709,"data":"hearth-bench: count_tokens\n"}
+,{"stream_name":"stdout","time":102.586701149,"data":"hearth-bench: scan_counts\n"}
+,{"stream_name":"stdout","time":102.586704827,"data":"hearth-bench: emit_tokens\n"}
+,{"stream_name":"stdout","time":102.586708783,"data":"hearth-bench: scan_chunks\n"}
+,{"stream_name":"stdout","time":102.586712551,"data":"hearth-bench: scan_blocks\n"}
+,{"stream_name":"stdout","time":102.586720863,"data":"hearth-bench: safe_points\n"}
+,{"stream_name":"stdout","time":102.586724899,"data":"hearth-bench: count_tokens\n"}
+,{"stream_name":"stdout","time":102.586728942,"data":"hearth-bench: scan_counts\n"}
+,{"stream_name":"stdout","time":102.586732801,"data":"hearth-bench: emit_tokens\n"}
+,{"stream_name":"stdout","time":102.586736279,"data":"hearth-bench: scan_chunks\n"}
+,{"stream_name":"stdout","time":102.586739698,"data":"hearth-bench: scan_blocks\n"}
+,{"stream_name":"stdout","time":102.5867437,"data":"hearth-bench: safe_points\n"}
+,{"stream_name":"stdout","time":102.586747977,"data":"hearth-bench: count_tokens\n"}
+,{"stream_name":"stdout","time":102.586751579,"data":"hearth-bench: scan_counts\n"}
+,{"stream_name":"stdout","time":102.586756633,"data":"hearth-bench: emit_tokens\n"}
+,{"stream_name":"stdout","time":102.586764195,"data":"hearth-bench: scan_chunks\n"}
+,{"stream_name":"stdout","time":102.586766849,"data":"hearth-bench: scan_blocks\n"}
+,{"stream_name":"stdout","time":102.586769251,"data":"hearth-bench: safe_points\n"}
+,{"stream_name":"stdout","time":102.586771593,"data":"hearth-bench: count_tokens\n"}
+,{"stream_name":"stdout","time":102.5868076,"data":"hearth-bench: scan_counts\n"}
+,{"stream_name":"stdout","time":102.586811697,"data":"hearth-bench: emit_tokens\n"}
+,{"stream_name":"stdout","time":102.586815133,"data":"hearth-bench: scan_chunks\n"}
+,{"stream_name":"stdout","time":102.58681849,"data":"hearth-bench: scan_blocks\n"}
+,{"stream_name":"stdout","time":102.586822015,"data":"hearth-bench: safe_points\n"}
+,{"stream_name":"stdout","time":102.586830955,"data":"hearth-bench: count_tokens\n"}
+,{"stream_name":"stdout","time":102.586833552,"data":"hearth-bench: scan_counts\n"}
+,{"stream_name":"stdout","time":102.586835874,"data":"hearth-bench: emit_tokens\n"}
+,{"stream_name":"stdout","time":102.586838183,"data":"hearth-bench: prepare\n"}
+,{"stream_name":"stdout","time":102.586840566,"data":"hearth-bench: scan_chunks\n"}
+,{"stream_name":"stdout","time":102.586842885,"data":"hearth-bench: scan_blocks\n"}
+,{"stream_name":"stdout","time":102.586845201,"data":"hearth-bench: safe_points\n"}
+,{"stream_name":"stdout","time":102.586847507,"data":"hearth-bench: count_tokens\n"}
+,{"stream_name":"stdout","time":102.586849881,"data":"hearth-bench: scan_counts\n"}
+,{"stream_name":"stdout","time":102.586852195,"data":"hearth-bench: download counters\n"}
+,{"stream_name":"stdout","time":102.586854525,"data":"hearth-bench: allocate tokens\n"}
+,{"stream_name":"stdout","time":102.586856849,"data":"hearth-bench: emit_tokens\n"}
+,{"stream_name":"stdout","time":102.586859217,"data":"hearth-bench: synchronise\n"}
+,{"stream_name":"stdout","time":102.586861527,"data":"hearth-bench: download tokens\n"}
+,{"stream_name":"stdout","time":102.58686572,"data":"hearth-bench: 145 tokens do not fit the token buffer of 397; stage differences: block_func[1]: expected 0x0000000666000000, got 0x0000000000000000; block_func[2]: expected 0x0000000666000000, got 0x0000000000000000; block_func[3]: expected 0x0000000666000000, got 0x0000000000000000; block_func[4]: expected 0x0000000666000000, got 0x0000000000000000; block_func[5]: expected 0x0000000666000000, got 0x0000000000000000; block_func[6]: expected 0x0000000666000000, got 0x0000000000000000; block_func[7]: expected 0x0000000666000000, got 0x0000000000000000; block_func[8]: expected 0x0000000666000000, got 0x0000000000000000; block_func_prefix[16]: expected 0x000bbbbbbbbbbbbb, got 0x0000000000000000; chunk_safe[4096]: expected 65551, got 4294967295; chunk_tokens[4096]: expected 1, got 0; chunk_tokens[4099]: expected 1, got 2; block_tokens[0]: expected 122, got 4294967295; block_tokens[1]: expected 124, got 4294967295; block_tokens[2]: expected 124, got 4294967295; block_tokens[3]: expected 124, got 4294967295\n"}
+,{"stream_name":"stdout","time":102.586879712,"data":"\n"}
+,{"stream_name":"stdout","time":102.586882175,"data":"\n"}
+,{"stream_name":"stdout","time":102.586884485,"data":"[hearth 21:36:03] done: ok=False in 79.8s\n"}
+,{"stream_name":"stderr","time":106.359662731,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":106.359691709,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":106.703627184,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":106.703655303,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":108.708275235,"data":"[NbConvertApp] Converting notebook __script__.ipynb to html\n"}
+,{"stream_name":"stderr","time":109.857562848,"data":"[NbConvertApp] Writing 309423 bytes to __results__.html\n"}
+]

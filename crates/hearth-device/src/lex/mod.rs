@@ -28,7 +28,7 @@ pub extern "ptx-kernel" fn hearth_lex_scan_chunks(p: LexParams) {
             *p.chunk_func.add(c as usize) = function;
             *p.chunk_newlines.add(c as usize) = newlines;
         }
-        if c + 1 == p.chunk_count {
+        if thread_idx() == 0 {
             *p.block_func.add(block_idx() as usize) = functions.total;
             *p.block_newlines.add(block_idx() as usize) = lines.total;
         }
@@ -194,7 +194,7 @@ pub extern "ptx-kernel" fn hearth_lex_count_tokens(p: LexParams) {
         if active {
             *p.chunk_tokens.add(c as usize) = count;
         }
-        if c + 1 == p.chunk_count {
+        if thread_idx() == 0 {
             *p.block_tokens.add(block_idx() as usize) = counts.total;
         }
     }
