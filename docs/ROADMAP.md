@@ -18,11 +18,11 @@ only when a milestone starts; nothing here is a promise of schedule.
 
 - [x] Token stream identical to the host reference lexer on `tests/data/boundary.c`
       (first verified run `results/20261231T212655Z-a2-test`, 0 of 397 tokens differ).
-- [ ] The same on a generated corpus: every token form placed at every offset inside a
+- [x] The same on a generated corpus: every token form placed at every offset inside a
       chunk, unterminated literals, nested comment endings, digraphs, whitespace-free
-      runs longer than a chunk.
-- [ ] Throughput measured on T4 for 64 KiB … 16 MiB inputs, warm and cold, with sample
-      counts and raw data committed.
+      runs longer than a chunk (`results/20261231T215513Z-a2-bench`).
+- [x] Throughput measured on T4 for 64 KiB … 16 MiB inputs, warm and cold, with sample
+      counts and raw data committed (`docs/BENCHMARKS.md`).
 - [ ] The reference project's lexing stage measured on the same T4 in the same session,
       with the input difference stated.
 - [ ] No silent truncation: token overflow and malformed input produce errors.

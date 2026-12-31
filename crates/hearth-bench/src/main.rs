@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand};
+use hearth_frontend::BenchRun;
 use hearth_frontend::{GpuLexer, compare_stages, first_mismatch, model_stages, reference};
 use serde::Serialize;
 
@@ -49,6 +50,10 @@ enum Command {
         /// Compare the GPU tokens with the reference lexer.
         #[arg(long)]
         verify: bool,
+        /// Limit the token buffer to N tokens; the run must then fail with an overflow
+        /// error, which proves that truncation is reported rather than hidden.
+        #[arg(long)]
+        token_capacity: Option<u32>,
     },
     /// Describe the GPU and the kernel module without running anything.
     Info,
@@ -86,6 +91,8 @@ struct InputResult {
     single_call_ns: SingleCall,
     /// Kernel time per iteration (launches plus synchronisation), in nanoseconds.
     samples_ns: Vec<u128>,
+    /// Driver-measured time of each kernel; one entry per kernel.
+    kernels: Vec<KernelTimes>,
     mismatches: Option<usize>,
     /// The first differing positions, with the source text around them.
     mismatch_details: Vec<Mismatch>,
@@ -164,12 +171,32 @@ impl TokenRecord {
     }
 }
 
+#[derive(Serialize)]
+struct KernelTimes {
+    name: &'static str,
+    median_ns: u128,
+    samples_ns: Vec<u128>,
+}
+
 #[derive(Serialize, Default)]
 struct SingleCall {
     upload_ns: u128,
     kernels_ns: u128,
     download_ns: u128,
     total_ns: u128,
+}
+
+/// Median and all samples of every kernel over the iterations.
+fn kernel_times(bench: &BenchRun) -> Vec<KernelTimes> {
+    hearth_frontend::KERNEL_NAMES
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let mut samples = bench.kernel_samples.iter().map(|row| nanos(row[index])).collect::<Vec<_>>();
+            samples.sort_unstable();
+            KernelTimes { name, median_ns: samples[samples.len() / 2], samples_ns: samples }
+        })
+        .collect()
 }
 
 fn nanos(duration: Duration) -> u128 {
@@ -191,7 +218,7 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
     });
     let mut results = Vec::new();
 
-    if let Command::Lex { inputs, tile, iterations, verify } = &cli.command {
+    if let Command::Lex { inputs, tile, iterations, verify, token_capacity } = &cli.command {
         for path in inputs {
             let (path, repeats) = input_spec(path, *tile)?;
             let base = std::fs::read(&path)?;
@@ -228,6 +255,25 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
             } else {
                 (None, Vec::new())
             };
+            if let Some(capacity) = token_capacity {
+                lexer.set_token_capacity_limit(*capacity);
+                match lexer.lex(&source) {
+                    Err(hearth_frontend::Error::TokenOverflow { count, capacity }) => {
+                        println!(
+                            "{}: overflow reported as required: {count} tokens, buffer {capacity}",
+                            path.display()
+                        );
+                    }
+                    Ok(_) => {
+                        return Err(format!(
+                            "{}: a buffer of {capacity} tokens did not report an overflow",
+                            path.display()
+                        )
+                        .into());
+                    }
+                    Err(error) => return Err(error.into()),
+                }
+            }
             let stage_differences = stage_differences(&mut lexer, &source);
             let arrays = StageArrays::from(lexer.diagnostics()?);
             let bench = lexer.bench(&source, *iterations)?;
@@ -242,6 +288,7 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
                     total_ns: nanos(single.timing.total),
                 },
                 samples_ns: bench.samples.iter().map(|sample| nanos(*sample)).collect(),
+                kernels: kernel_times(&bench),
                 mismatches,
                 mismatch_details: details,
                 stage_differences,
@@ -395,6 +442,13 @@ fn print_summary(report: &Report) {
         for difference in &result.stage_differences {
             println!("  stage difference: {difference}");
         }
+        let kernels = result
+            .kernels
+            .iter()
+            .map(|kernel| format!("{} {:.0}", kernel.name, kernel.median_ns as f64 / 1000.0))
+            .collect::<Vec<_>>()
+            .join(", ");
+        println!("  kernels (median us): {kernels}");
         if let Some(mismatches) = result.mismatches {
             println!("  verification: {mismatches} mismatching tokens");
             for detail in &result.mismatch_details {

@@ -7,9 +7,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use hearth_abi::{LEX_BLOCK, LEX_CHUNK, LEX_STATUS_TOKEN_OVERFLOW, LexParams, Token};
-use hearth_gpu::{Context, DeviceBuffer, Function, Module};
+use hearth_gpu::{Context, DeviceBuffer, Event, Function, Module};
 
-const KERNEL_NAMES: [&str; 6] = [
+/// Names of the lexer kernels in launch order.
+pub const KERNEL_NAMES: [&str; 6] = [
     "hearth_lex_scan_chunks",
     "hearth_lex_scan_blocks",
     "hearth_lex_safe_points",
@@ -110,9 +111,10 @@ impl Scratch {
         Ok(())
     }
 
-    fn ensure_tokens(&mut self, context: &Arc<Context>, count: u32) -> hearth_gpu::Result<()> {
-        if count as usize > self.tokens.len() {
-            self.tokens = context.alloc::<Token>(count as usize)?;
+    fn ensure_tokens(&mut self, context: &Arc<Context>, count: u32, limit: Option<u32>) -> hearth_gpu::Result<()> {
+        let wanted = limit.map_or(count, |cap| count.min(cap)) as usize;
+        if wanted > self.tokens.len() {
+            self.tokens = context.alloc::<Token>(wanted)?;
         }
         Ok(())
     }
@@ -184,6 +186,8 @@ pub struct BenchRun {
     pub tokens: Vec<Token>,
     /// Wall time of the kernel launches plus synchronisation, one per iteration.
     pub samples: Vec<Duration>,
+    /// Driver-measured time of each kernel per iteration, in [`KERNEL_NAMES`] order.
+    pub kernel_samples: Vec<[Duration; KERNEL_NAMES.len()]>,
     pub token_count: u32,
 }
 
@@ -198,6 +202,10 @@ pub struct GpuLexer {
     stage: Option<StageHook>,
     /// Chunk count of the input prepared last.
     chunks: u32,
+    /// Upper bound on the token buffer when a test needs to provoke an overflow.
+    capacity_limit: Option<u32>,
+    /// Events recorded after each launch while kernel timing is enabled.
+    marks: Option<Vec<Event>>,
 }
 
 /// Intermediate arrays of the last run, as the kernels wrote them. Compare with
@@ -225,7 +233,15 @@ impl GpuLexer {
             token_capacity: 0,
             stage: None,
             chunks: 0,
+            marks: None,
+            capacity_limit: None,
         })
+    }
+
+    /// Caps the token buffer at `capacity` tokens, so that a larger input reports an
+    /// overflow. Used by tests of the overflow path.
+    pub fn set_token_capacity_limit(&mut self, capacity: u32) {
+        self.capacity_limit = Some(capacity);
     }
 
     /// Downloads the arrays of the input prepared last. The last launch must have
@@ -294,7 +310,7 @@ impl GpuLexer {
         let mut counters = [0u32; 2];
         self.scratch.counters.download(&mut counters)?;
         self.stage("allocate tokens");
-        self.scratch.ensure_tokens(&self.context, counters[0])?;
+        self.scratch.ensure_tokens(&self.context, counters[0], self.capacity_limit)?;
         self.token_capacity = self.scratch.tokens.len() as u32;
         self.run_emit(len)?;
         self.stage("synchronise");
@@ -318,23 +334,39 @@ impl GpuLexer {
         self.run_count(len)?;
         let mut counters = [0u32; 2];
         self.scratch.counters.download(&mut counters)?;
-        self.scratch.ensure_tokens(&self.context, counters[0])?;
+        self.scratch.ensure_tokens(&self.context, counters[0], self.capacity_limit)?;
         self.token_capacity = self.scratch.tokens.len() as u32;
 
         let mut samples = Vec::with_capacity(iterations as usize);
+        let mut kernel_samples = Vec::with_capacity(iterations as usize);
+        self.marks = Some(Vec::new());
         for _ in 0..iterations {
             self.scratch.counters.upload(&[0u32; 2])?;
             self.context.synchronize()?;
+            if let Some(marks) = &mut self.marks {
+                marks.clear();
+            }
+            let first = self.context.event()?;
+            first.record()?;
             let start = Instant::now();
             self.run_count(len)?;
             self.run_emit(len)?;
             self.context.synchronize()?;
             samples.push(start.elapsed());
+            let marks = self.marks.as_deref().unwrap_or_default();
+            let mut row = [Duration::ZERO; KERNEL_NAMES.len()];
+            let mut previous = &first;
+            for (slot, mark) in marks.iter().enumerate() {
+                row[slot] = mark.elapsed_since(previous)?;
+                previous = mark;
+            }
+            kernel_samples.push(row);
         }
+        self.marks = None;
         self.scratch.counters.download(&mut counters)?;
         let (tokens, status) = self.collect(counters[0])?;
         check_status(status, counters[0], self.token_capacity)?;
-        Ok(BenchRun { tokens, samples, token_count: counters[0] })
+        Ok(BenchRun { tokens, samples, kernel_samples, token_count: counters[0] })
     }
 
     fn prepare(&mut self, src: &[u8]) -> Result<u32> {
@@ -372,7 +404,7 @@ impl GpuLexer {
         }
         let params = self.count_params(len);
         self.chunks = len.div_ceil(LEX_CHUNK).max(1);
-        let GpuLexer { kernels, stage, .. } = self;
+        let GpuLexer { kernels, stage, marks, context, .. } = self;
         let launches = [
             Launch { function: &kernels.scan_chunks, stage: "scan_chunks", grid: blocks },
             Launch { function: &kernels.scan_blocks, stage: "scan_blocks", grid: 1 },
@@ -381,8 +413,7 @@ impl GpuLexer {
             Launch { function: &kernels.scan_counts, stage: "scan_counts", grid: 1 },
         ];
         for launch in launches {
-            report(stage, launch.stage);
-            unsafe { launch.function.launch(launch.grid, LEX_BLOCK, 0, &params)? };
+            fire(context, marks, stage, launch, &params)?;
         }
         Ok(())
     }
@@ -393,9 +424,14 @@ impl GpuLexer {
             return Ok(());
         }
         let params = self.emit_params(len);
-        let GpuLexer { kernels, stage, .. } = self;
-        report(stage, "emit_tokens");
-        unsafe { kernels.emit_tokens.launch(blocks, LEX_BLOCK, 0, &params)? };
+        let GpuLexer { kernels, stage, marks, context, .. } = self;
+        fire(
+            context,
+            marks,
+            stage,
+            Launch { function: &kernels.emit_tokens, stage: "emit_tokens", grid: blocks },
+            &params,
+        )?;
         Ok(())
     }
 
@@ -413,6 +449,24 @@ struct Launch<'a> {
     function: &'a Function,
     stage: &'static str,
     grid: u32,
+}
+
+/// Reports the stage, launches, and records a timing mark when kernel timing is on.
+fn fire(
+    context: &Arc<Context>,
+    marks: &mut Option<Vec<Event>>,
+    hook: &mut Option<StageHook>,
+    launch: Launch<'_>,
+    params: &LexParams,
+) -> Result<()> {
+    report(hook, launch.stage);
+    unsafe { launch.function.launch(launch.grid, LEX_BLOCK, 0, params)? };
+    if let Some(marks) = marks {
+        let mark = context.event()?;
+        mark.record()?;
+        marks.push(mark);
+    }
+    Ok(())
 }
 
 fn report(stage: &mut Option<StageHook>, name: &'static str) {

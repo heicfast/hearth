@@ -121,6 +121,11 @@ def main() -> int:
             verify = ["--verify"]
             timed_step("bench", [bench, *common, "lex", *inputs, "--tile", tile, "--iterations", iterations, *verify], build_env, timeout=900)
 
+        # A token buffer that is too small must produce an error, never a truncated
+        # token stream.
+        run("overflow-probe", [bench, "--device", "0", "lex", "--input", "tests/data/boundary.c", "--token-capacity", "100"], SOURCE, build_env, timeout=600)
+        summary["overflow_reported"] = True
+
         verification = None
         if (WORKING / "bench.json").exists():
             report = json.loads((WORKING / "bench.json").read_text())

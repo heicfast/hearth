@@ -56,6 +56,33 @@ whitespace, which one thread tokenizes with dependent byte loads; that region an
 launch overhead dominate at this size. Throughput measurements on 64 KiB to 16 MiB of
 realistic code are the next step and will be recorded separately.
 
+### 2026-01-01 — Lexer throughput, 70 KB to 18 MB (`results/20261231T215513Z-a2-bench/`)
+
+Same environment as above (commit `e1026d4` after `9d49fe5` content; the record names the
+exact commit). Input `tests/data/realistic.c` repeated N times; 20 iterations each; all
+runs verified with 0 mismatching tokens and no stage differences.
+
+| Repeat | Bytes | Tokens | Median kernel time | Best | Throughput (median) | Single call |
+|---|---|---|---|---|---|---|
+| 1 | 70,952 | 16,516 | 299 µs | 298 µs | 0.24 GB/s | 612 µs |
+| 4 | 283,808 | 66,064 | 346 µs | 345 µs | 0.82 GB/s | 1.11 ms |
+| 16 | 1,135,232 | 264,256 | 830 µs | 824 µs | 1.37 GB/s | 2.88 ms |
+| 64 | 4,540,928 | 1,057,024 | 2.48 ms | 2.48 ms | 1.83 GB/s | 18.8 ms |
+| 256 | 18,163,712 | 4,228,096 | 9.50 ms | 9.49 ms | 1.91 GB/s | 69.4 ms |
+
+"Kernel time" is the wall time of the six launches with one synchronisation, warm
+buffers; "single call" includes upload, the two synchronisations of the first call and
+the download. At the largest size the stage emits 445 million tokens per second.
+
+The corpora in the same run: `boundary.c` 1.37 ms (its unterminated comment makes the
+last region 2.6 KB long), `boundary_offsets.c` (67,752 bytes, 17 blocks) 224 µs,
+`comments_literals.c` 258 µs, `whitespace_runs.c` 2.51 ms (one 3,000-byte whitespace-free
+line, tokenized by one thread).
+
+Reading: throughput settles near 1.9 GB/s, under one percent of the T4's memory
+bandwidth, so the stage is bound by latency in the byte-at-a-time walker and not by
+bandwidth. Per-kernel driver timing is added next to decide where to optimize.
+
 ### Earlier runs of the same day
 
 The result directories before the run above record failures on the way to it: the driver
