@@ -2,7 +2,8 @@
 //! ran in and all raw samples; `docs/BENCHMARKS.md` numbers must cite such a record.
 
 use std::path::PathBuf;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand};
 use hearth_frontend::{GpuLexer, reference};
@@ -20,6 +21,12 @@ struct Cli {
     /// Label stored in the report, for example the run id.
     #[arg(long, default_value = "ad-hoc")]
     label: String,
+    /// Print the name of every GPU stage as it starts.
+    #[arg(long)]
+    trace: bool,
+    /// Abort when one stage takes longer than this many seconds; 0 disables the limit.
+    #[arg(long, default_value_t = 120.0)]
+    watchdog_secs: f64,
     #[command(subcommand)]
     command: Command,
 }
@@ -98,6 +105,14 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
     let device = context.device();
     let (major, minor) = device.compute_capability()?;
     let mut lexer = GpuLexer::new(&context, &module)?;
+    let watchdog = Watchdog::start(cli.watchdog_secs);
+    let print_stages = cli.trace;
+    lexer.set_stage_hook(move |stage| {
+        if print_stages {
+            eprintln!("hearth-bench: {stage}");
+        }
+        watchdog.enter(stage);
+    });
     let mut results = Vec::new();
 
     if let Command::Lex { inputs, tile, iterations, verify } = &cli.command {
@@ -148,6 +163,42 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
         },
         results,
     })
+}
+
+/// Bounds the time one GPU stage may take. A deadlocked kernel never returns from a
+/// synchronising driver call, and the session would hold its GPU until the platform
+/// reclaims it; the watchdog aborts the process instead and names the stage.
+struct Watchdog {
+    limit: Duration,
+    state: Arc<Mutex<(&'static str, Instant)>>,
+}
+
+impl Watchdog {
+    /// Starts the watchdog unless `seconds` is zero.
+    fn start(seconds: f64) -> Self {
+        let watchdog =
+            Self { limit: Duration::from_secs_f64(seconds), state: Arc::new(Mutex::new(("start", Instant::now()))) };
+        if watchdog.limit.is_zero() {
+            return watchdog;
+        }
+        let state = Arc::clone(&watchdog.state);
+        let limit = watchdog.limit;
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_millis(250));
+                let (stage, since) = *state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                if since.elapsed() > limit {
+                    eprintln!("hearth-bench: stage {stage:?} exceeded {limit:?}; aborting");
+                    std::process::abort();
+                }
+            }
+        });
+        watchdog
+    }
+
+    fn enter(&self, stage: &'static str) {
+        *self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = (stage, Instant::now());
+    }
 }
 
 fn count_mismatches(expected: &[hearth_abi::Token], actual: &[hearth_abi::Token]) -> usize {

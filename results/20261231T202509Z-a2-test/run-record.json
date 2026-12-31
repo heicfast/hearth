@@ -1,0 +1,20 @@
+{
+ "run_id": "20261231T202509Z-a2-test",
+ "account": 2,
+ "username": "heicfast",
+ "commit": "136c69b",
+ "config": {
+  "mode": "test",
+  "inputs": [
+   "tests/data/boundary.c"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "m1-lexer-first-run",
+  "commit": "136c69b"
+ },
+ "status": "SUPERSEDED",
+ "wall_seconds": 780,
+ "runner_seconds": 837.9,
+ "note": "hung in the first lex call: warp shuffle under divergent control flow (fixed in the next commit); superseded by a no-op kernel push"
+}

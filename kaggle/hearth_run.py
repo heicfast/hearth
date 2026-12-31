@@ -49,16 +49,22 @@ def log(message: str) -> None:
     print(f"[hearth {time.strftime('%H:%M:%S')}] {message}", flush=True)
 
 
-def run(name: str, command: list[str], cwd: Path, env: dict | None = None, check: bool = True) -> subprocess.CompletedProcess:
+def run(name: str, command: list[str], cwd: Path, env: dict | None = None, check: bool = True, timeout: float | None = None) -> subprocess.CompletedProcess:
     log(f"{name}: {' '.join(command)}")
     started = time.time()
-    result = subprocess.run(command, cwd=cwd, env={**os.environ, **(env or {})}, capture_output=True, text=True)
-    (WORKING / f"{name}.log").write_text(result.stdout + result.stderr)
-    log(f"{name}: exit {result.returncode} in {time.time() - started:.1f}s")
-    if check and result.returncode != 0:
-        tail = (result.stdout + result.stderr)[-4000:]
-        raise RuntimeError(f"{name} failed:\n{tail}")
-    return result
+    process = subprocess.Popen(command, cwd=cwd, env={**os.environ, **(env or {})}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        output, _ = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        output, _ = process.communicate()
+        (WORKING / f"{name}.log").write_text(output + f"\n[hearth] killed after {timeout}s\n")
+        raise RuntimeError(f"{name} exceeded {timeout}s and was killed")
+    (WORKING / f"{name}.log").write_text(output)
+    log(f"{name}: exit {process.returncode} in {time.time() - started:.1f}s")
+    if check and process.returncode != 0:
+        raise RuntimeError(f"{name} failed:\n{output[-4000:]}")
+    return subprocess.CompletedProcess(command, process.returncode, output)
 
 
 def install_toolchains() -> dict:
@@ -84,13 +90,15 @@ def main() -> int:
         summary.update({k: v for k, v in toolchains.items() if k in ("stable", "nightly")})
         env = {key: toolchains[key] for key in ("CARGO_HOME", "RUSTUP_HOME", "PATH")}
 
-        def timed_step(name: str, command: list[str], extra: dict | None = None) -> None:
+        def timed_step(name: str, command: list[str], extra: dict | None = None, timeout: float | None = None) -> None:
             before = time.time()
-            run(name, command, SOURCE, env | (extra or {}))
+            run(name, command, SOURCE, env | (extra or {}), timeout=timeout)
             summary["steps"][name] = round(time.time() - before, 1)
 
         run("cuda-fetch", [sys.executable, "tools/cuda/fetch_cuda.py", "--prefix", str(CUDA_PREFIX)], SOURCE)
-        build_env = {"HEARTH_PTXAS": str(CUDA_PREFIX / "bin" / "ptxas"), "HEARTH_COMMIT": RUN_CONFIG.get("commit", "unknown")}
+        # Stage names in the log, and a bound on the GPU step so that a hung kernel
+        # cannot hold the session.
+        build_env = {"HEARTH_PTXAS": str(CUDA_PREFIX / "bin" / "ptxas"), "HEARTH_COMMIT": RUN_CONFIG.get("commit", "unknown"), "HEARTH_TRACE": "1"}
         timed_step("host-tests", ["cargo", "test", "--workspace", "--release"])
         timed_step("build", ["cargo", "build", "--workspace", "--release"], build_env)
         # The embedded kernel text, for offline inspection when the driver rejects a module.
@@ -101,7 +109,7 @@ def main() -> int:
         bench = str(SOURCE / "target/release/hearth-bench")
         common = ["--device", "0", "--json", str(WORKING / "bench.json"), "--label", RUN_CONFIG.get("label", "")]
         if mode == "info":
-            run("bench", [bench, *common, "info"], SOURCE, build_env)
+            run("bench", [bench, *common, "--trace", "info"], SOURCE, build_env, timeout=600)
         else:
             inputs = []
             for path in RUN_CONFIG.get("inputs", ["tests/data/boundary.c"]):
@@ -109,7 +117,7 @@ def main() -> int:
             tile = str(RUN_CONFIG.get("tile", 1))
             iterations = str(RUN_CONFIG.get("iterations", 20))
             verify = ["--verify"] if mode == "test" else []
-            timed_step("bench", [bench, *common, "lex", *inputs, "--tile", tile, "--iterations", iterations, *verify], build_env)
+            timed_step("bench", [bench, *common, "--trace", "lex", *inputs, "--tile", tile, "--iterations", iterations, *verify], build_env, timeout=900)
 
         verification = None
         if (WORKING / "bench.json").exists():

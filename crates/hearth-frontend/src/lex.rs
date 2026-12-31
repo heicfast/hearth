@@ -187,11 +187,15 @@ pub struct BenchRun {
     pub token_count: u32,
 }
 
+/// Receives the name of each stage of [`GpuLexer`] before the stage starts.
+pub type StageHook = Box<dyn FnMut(&'static str) + Send>;
+
 pub struct GpuLexer {
     context: Arc<Context>,
     kernels: Kernels,
     scratch: Scratch,
     token_capacity: u32,
+    stage: Option<StageHook>,
 }
 
 impl GpuLexer {
@@ -201,7 +205,19 @@ impl GpuLexer {
             kernels: Kernels::load(module)?,
             scratch: Scratch::new(context)?,
             token_capacity: 0,
+            stage: None,
         })
+    }
+
+    /// Installs `hook`, which is then called with a stage name before every upload,
+    /// kernel launch, download and allocation. Tools use it to report progress and to
+    /// bound the time a stage may take.
+    pub fn set_stage_hook(&mut self, hook: impl FnMut(&'static str) + Send + 'static) {
+        self.stage = Some(Box::new(hook));
+    }
+
+    fn stage(&mut self, name: &'static str) {
+        report(&mut self.stage, name);
     }
 
     /// Largest input the lexer accepts.
@@ -213,20 +229,25 @@ impl GpuLexer {
     /// so that the token buffer is sized exactly.
     pub fn lex(&mut self, src: &[u8]) -> Result<LexOutput> {
         let start = Instant::now();
+        self.stage("prepare");
         let len = self.prepare(src)?;
         let upload = start.elapsed();
 
         let kernel_start = Instant::now();
         self.run_count(len)?;
+        self.stage("download counters");
         let mut counters = [0u32; 2];
         self.scratch.counters.download(&mut counters)?;
+        self.stage("allocate tokens");
         self.scratch.ensure_tokens(&self.context, counters[0])?;
         self.token_capacity = self.scratch.tokens.len() as u32;
         self.run_emit(len)?;
+        self.stage("synchronise");
         self.context.synchronize()?;
         let kernels = kernel_start.elapsed();
 
         let download_start = Instant::now();
+        self.stage("download tokens");
         let (tokens, status) = self.collect(counters[0])?;
         check_status(status, counters[0], self.token_capacity)?;
         let download = download_start.elapsed();
@@ -282,31 +303,36 @@ impl GpuLexer {
     }
 
     /// Kernels up to and including the token count.
-    fn run_count(&self, len: u32) -> Result<()> {
+    fn run_count(&mut self, len: u32) -> Result<()> {
         let blocks = LexParams::block_count(len.div_ceil(LEX_CHUNK));
         if blocks == 0 {
             return Ok(());
         }
         let params = self.params(len);
-        self.launch(&self.kernels.scan_chunks, blocks, &params)?;
-        self.launch(&self.kernels.scan_blocks, 1, &params)?;
-        self.launch(&self.kernels.safe_points, blocks, &params)?;
-        self.launch(&self.kernels.count_tokens, blocks, &params)?;
-        self.launch(&self.kernels.scan_counts, 1, &params)?;
+        let GpuLexer { kernels, stage, .. } = self;
+        let launches = [
+            Launch { function: &kernels.scan_chunks, stage: "scan_chunks", grid: blocks },
+            Launch { function: &kernels.scan_blocks, stage: "scan_blocks", grid: 1 },
+            Launch { function: &kernels.safe_points, stage: "safe_points", grid: blocks },
+            Launch { function: &kernels.count_tokens, stage: "count_tokens", grid: blocks },
+            Launch { function: &kernels.scan_counts, stage: "scan_counts", grid: 1 },
+        ];
+        for launch in launches {
+            report(stage, launch.stage);
+            unsafe { launch.function.launch(launch.grid, LEX_BLOCK, 0, &params)? };
+        }
         Ok(())
     }
 
-    fn run_emit(&self, len: u32) -> Result<()> {
+    fn run_emit(&mut self, len: u32) -> Result<()> {
         let blocks = LexParams::block_count(len.div_ceil(LEX_CHUNK));
         if blocks == 0 {
             return Ok(());
         }
         let params = self.params(len);
-        self.launch(&self.kernels.emit_tokens, blocks, &params)
-    }
-
-    fn launch(&self, function: &Function, grid: u32, params: &LexParams) -> Result<()> {
-        unsafe { function.launch(grid, LEX_BLOCK, 0, params)? };
+        let GpuLexer { kernels, stage, .. } = self;
+        report(stage, "emit_tokens");
+        unsafe { kernels.emit_tokens.launch(blocks, LEX_BLOCK, 0, &params)? };
         Ok(())
     }
 
@@ -316,6 +342,19 @@ impl GpuLexer {
         let mut counters = [0u32; 2];
         self.scratch.counters.download(&mut counters)?;
         Ok((tokens, counters[1]))
+    }
+}
+
+/// One kernel launch of the stage sequence.
+struct Launch<'a> {
+    function: &'a Function,
+    stage: &'static str,
+    grid: u32,
+}
+
+fn report(stage: &mut Option<StageHook>, name: &'static str) {
+    if let Some(hook) = stage.as_mut() {
+        hook(name);
     }
 }
 

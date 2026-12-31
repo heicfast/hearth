@@ -1,0 +1,13 @@
+# Log streamed from Kaggle while kernel version 5 of heicfast/hearth-run was running
+# (commit 136c69b). The session was superseded by a no-op push after the first lex call
+# had been running for about eleven minutes; the files hearth-run.log and run-record.json
+# in this directory describe that superseding no-op version, not this session.
+[hearth 20:26:07] nvidia-smi: exit 0 in 0.0s
+[hearth 20:26:08] rustup-init: exit 0 in 0.6s
+[hearth 20:26:20] rust-stable: exit 0 in 12.3s
+[hearth 20:26:56] rust-nightly: exit 0 in 35.5s
+[hearth 20:27:15] cuda-fetch: exit 0 in 19.6s
+[hearth 20:27:40] host-tests: exit 0 in 24.4s
+[hearth 20:27:42] build: exit 0 in 2.6s
+[hearth 20:27:42] bench: /tmp/hearth/target/release/hearth-bench --device 0 --json /kaggle/working/bench.json --label m1-lexer-first-run lex --input tests/data/boundary.c --tile 1 --iterations 20 --verify
+[no further output; superseded at about 20:38:40 UTC]

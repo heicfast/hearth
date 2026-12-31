@@ -3,6 +3,11 @@
 //! All functions require that every thread of the block calls them with a block size
 //! that is a multiple of the warp size. Threads without work pass the operator's
 //! identity so that they still take part in the shuffles and barriers.
+//!
+//! Every warp shuffle here is executed by all 32 lanes of its warp: the hardware waits
+//! for each lane named in the member mask, so a shuffle that some of those lanes never
+//! reach deadlocks the warp. Values that only some lanes need are selected after the
+//! shuffle, never by skipping it.
 
 use crate::simt::{
     FULL_MASK, barrier, block_dim, shfl, shfl_u64, shfl_up, shfl_up_u64, smem_u32, smem_u64, thread_idx,
@@ -58,7 +63,8 @@ pub unsafe fn block_scan_sum(value: u32) -> Scan32 {
         }
         barrier();
         let warp_prefix = if warp == 0 { 0 } else { *totals.add(warp as usize - 1) };
-        let previous = if lane == 0 { warp_prefix } else { shfl(FULL_MASK, inclusive, lane - 1) };
+        let neighbour = shfl(FULL_MASK, inclusive, (lane + 31) & 31);
+        let previous = if lane == 0 { warp_prefix } else { neighbour };
         Scan32 { exclusive: previous, total: *totals.add(warps as usize - 1) }
     }
 }
@@ -98,7 +104,8 @@ pub unsafe fn block_scan_compose(value: u64) -> Scan64 {
         }
         barrier();
         let warp_prefix = if warp == 0 { super::state::IDENTITY } else { *totals.add(warp as usize - 1) };
-        let previous = if lane == 0 { warp_prefix } else { shfl_u64(FULL_MASK, inclusive, lane - 1) };
+        let neighbour = shfl_u64(FULL_MASK, inclusive, (lane + 31) & 31);
+        let previous = if lane == 0 { warp_prefix } else { neighbour };
         Scan64 { exclusive: previous, total: *totals.add(warps as usize - 1) }
     }
 }
