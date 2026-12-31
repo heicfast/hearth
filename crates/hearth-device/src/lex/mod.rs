@@ -7,7 +7,8 @@
 mod scan;
 mod state;
 
-use crate::simt::{DeviceSource, block_idx, load_nc_u8, thread_idx};
+use crate::simt::{DeviceSource, block_idx, thread_idx};
+use hearth_abi::tokenizer::Source as _;
 use hearth_abi::{lex_state, tokenizer};
 use hearth_abi::{
     LEX_BLOCK, LEX_CHUNK, LEX_NO_SAFE_POINT, LEX_STATUS_BAD_LENGTH, LEX_STATUS_TOKEN_OVERFLOW, LexParams, Token,
@@ -94,8 +95,9 @@ pub extern "ptx-kernel" fn hearth_lex_safe_points(p: LexParams) {
         let mut lex_state = entry;
         let mut safe = LEX_NO_SAFE_POINT;
         let mut i = start;
+        let bytes = crate::simt::load_nc_u8x16(p.src.add(start as usize));
         while i < end {
-            let byte = load_nc_u8(p.src.add(i as usize));
+            let byte = bytes[(i - start) as usize];
             if lex_state == state::NORMAL && lex_state::is_space(byte) {
                 safe = i;
             }
@@ -147,22 +149,23 @@ unsafe fn region_start_line(p: LexParams, start: u32) -> (u32, bool) {
     unsafe {
         let chunk = start / LEX_CHUNK;
         let mut newlines = *p.chunk_line_prefix.add(chunk as usize);
+        let src = DeviceSource::new(p.src);
         let mut i = chunk * LEX_CHUNK;
         while i < start {
-            newlines += u32::from(load_nc_u8(p.src.add(i as usize)) == b'\n');
+            newlines += u32::from(src.byte(i) == b'\n');
             i += 1;
         }
         let mut starts_line = start == 0;
         let mut k = start;
         while k > 0 {
             k -= 1;
-            let byte = load_nc_u8(p.src.add(k as usize));
+            let byte = src.byte(k);
             if byte == b'\n' {
                 let mut j = k;
-                while j > 0 && load_nc_u8(p.src.add(j as usize - 1)) == b'\r' {
+                while j > 0 && src.byte(j - 1) == b'\r' {
                     j -= 1;
                 }
-                starts_line = j == 0 || load_nc_u8(p.src.add(j as usize - 1)) != b'\\';
+                starts_line = j == 0 || src.byte(j - 1) != b'\\';
                 break;
             }
             if !lex_state::is_space(byte) {
@@ -187,7 +190,7 @@ pub extern "ptx-kernel" fn hearth_lex_count_tokens(p: LexParams) {
         if active && let Some((start, end)) = region_bounds(p, c) {
             let (line, starts_line) = region_start_line(p, start);
             let mut sink = |_: Token| {};
-            let src = DeviceSource { ptr: p.src };
+            let src = DeviceSource::new(p.src);
             count = tokenizer::walk_region(&src, p.len, start, end, line, starts_line, &mut sink);
         }
         let counts = scan::block_scan_sum(count);
@@ -269,7 +272,7 @@ pub extern "ptx-kernel" fn hearth_lex_emit_tokens(p: LexParams) {
             *out.add(written as usize) = token;
             written += 1;
         };
-        let src = DeviceSource { ptr: p.src };
+        let src = DeviceSource::new(p.src);
         let produced = tokenizer::walk_region(&src, p.len, start, end, line, starts_line, &mut emit);
         debug_assert_eq!(produced, count);
     }

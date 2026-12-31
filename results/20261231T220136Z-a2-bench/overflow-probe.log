@@ -1,0 +1,1 @@
+hearth-bench: tests/data/boundary.c: a buffer of 100 tokens did not report an overflow

@@ -150,15 +150,64 @@ pub unsafe fn load_nc_u8(address: *const u8) -> u8 {
     out as u8
 }
 
-/// Source text in device memory, read byte by byte through the read-only cache.
-#[derive(Clone, Copy)]
+/// Sixteen bytes through the read-only cache. `address` must be 16-byte aligned and
+/// the 16 bytes must be allocated, even when only a prefix of them belongs to the
+/// input: the lexer rounds its source buffer up to a multiple of 16 for this reason.
+///
+/// # Safety
+///
+/// `address` must point to 16 allocated, 16-byte-aligned, read-only bytes.
+#[inline(always)]
+pub unsafe fn load_nc_u8x16(address: *const u8) -> [u8; 16] {
+    let (a, b, c, d): (u32, u32, u32, u32);
+    unsafe {
+        core::arch::asm!(
+            "{{ .reg .b64 p; cvta.to.global.u64 p, {4}; ld.global.nc.v4.u32 {{{0}, {1}, {2}, {3}}}, [p]; }}",
+            out(reg32) a,
+            out(reg32) b,
+            out(reg32) c,
+            out(reg32) d,
+            in(reg64) address as usize as u64,
+            options(nostack, nomem),
+        );
+    }
+    let word = |w: u32| [w as u8, (w >> 8) as u8, (w >> 16) as u8, (w >> 24) as u8];
+    let (a, b, c, d) = (word(a), word(b), word(c), word(d));
+    [
+        a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3], c[0], c[1], c[2], c[3], d[0], d[1], d[2], d[3],
+    ]
+}
+
+/// Source text in device memory. One aligned 16-byte load fills a register cache that
+/// serves the bytes of that group, so a walker's dependent byte reads stop at the
+/// cache after the first of them.
+#[derive(Clone)]
 pub struct DeviceSource {
     pub ptr: *const u8,
+    /// Group of 16 bytes currently cached; `u32::MAX` when nothing is.
+    group: core::cell::Cell<u32>,
+    bytes: core::cell::Cell<[u8; 16]>,
+}
+
+impl DeviceSource {
+    /// # Safety
+    ///
+    /// See [`load_nc_u8x16`]: `ptr` must have 16-byte alignment and allocated slack to
+    /// the end of its 16-byte group.
+    pub unsafe fn new(ptr: *const u8) -> Self {
+        Self { ptr, group: core::cell::Cell::new(u32::MAX), bytes: core::cell::Cell::new([0; 16]) }
+    }
 }
 
 impl hearth_abi::tokenizer::Source for DeviceSource {
     unsafe fn byte(&self, index: u32) -> u8 {
-        unsafe { load_nc_u8(self.ptr.add(index as usize)) }
+        let group = index >> 4;
+        if self.group.get() != group {
+            let loaded = unsafe { load_nc_u8x16(self.ptr.add((group << 4) as usize)) };
+            self.bytes.set(loaded);
+            self.group.set(group);
+        }
+        self.bytes.get()[(index & 15) as usize]
     }
 }
 

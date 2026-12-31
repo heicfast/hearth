@@ -105,8 +105,11 @@ impl Scratch {
             self.block_tokens = context.alloc::<u32>(b)?;
             self.block_token_prefix = context.alloc::<u32>(b)?;
         }
-        if bytes > self.source.len() {
-            self.source = context.alloc::<u8>(bytes.max(1))?;
+        // The kernels load the source in aligned 16-byte groups, so the buffer is
+        // rounded up to a whole number of groups; the slack is never interpreted.
+        let padded = bytes.div_ceil(16) * 16;
+        if padded > self.source.len() {
+            self.source = context.alloc::<u8>(padded.max(16))?;
         }
         Ok(())
     }
@@ -311,7 +314,9 @@ impl GpuLexer {
         self.scratch.counters.download(&mut counters)?;
         self.stage("allocate tokens");
         self.scratch.ensure_tokens(&self.context, counters[0], self.capacity_limit)?;
-        self.token_capacity = self.scratch.tokens.len() as u32;
+        self.token_capacity = self
+            .capacity_limit
+            .map_or(self.scratch.tokens.len() as u32, |cap| (self.scratch.tokens.len() as u32).min(cap));
         self.run_emit(len)?;
         self.stage("synchronise");
         self.context.synchronize()?;
@@ -335,7 +340,9 @@ impl GpuLexer {
         let mut counters = [0u32; 2];
         self.scratch.counters.download(&mut counters)?;
         self.scratch.ensure_tokens(&self.context, counters[0], self.capacity_limit)?;
-        self.token_capacity = self.scratch.tokens.len() as u32;
+        self.token_capacity = self
+            .capacity_limit
+            .map_or(self.scratch.tokens.len() as u32, |cap| (self.scratch.tokens.len() as u32).min(cap));
 
         let mut samples = Vec::with_capacity(iterations as usize);
         let mut kernel_samples = Vec::with_capacity(iterations as usize);
@@ -435,9 +442,12 @@ impl GpuLexer {
         Ok(())
     }
 
+    /// Downloads at most as many tokens as the buffer holds; when the buffer is too
+    /// small the status carries the overflow and the caller reports it.
     fn collect(&self, count: u32) -> Result<(Vec<Token>, u32)> {
         let mut tokens = vec![Token::EMPTY; count as usize];
-        self.scratch.tokens.download_prefix(&mut tokens)?;
+        let available = self.scratch.tokens.len().min(tokens.len());
+        self.scratch.tokens.download_prefix(&mut tokens[..available])?;
         let mut counters = [0u32; 2];
         self.scratch.counters.download(&mut counters)?;
         Ok((tokens, counters[1]))
