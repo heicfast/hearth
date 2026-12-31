@@ -157,8 +157,10 @@ def main() -> None:
         status = ""
         while time.time() < deadline:
             time.sleep(30)
-            status = kaggle.cli("kernels", "status", f"{username}/{KERNEL_SLUG}").strip()
-            if status.endswith("COMPLETE") or status.endswith("ERROR") or status.endswith("CANCEL"):
+            raw = kaggle.cli("kernels", "status", f"{username}/{KERNEL_SLUG}")
+            # Example: 'user/slug has status "KernelWorkerStatus.COMPLETE"'
+            status = raw.strip().rstrip('")').rsplit(".", 1)[-1]
+            if status in ("COMPLETE", "ERROR", "CANCEL"):
                 break
             print(f"waiting: {status}", flush=True)
         else:
@@ -176,7 +178,7 @@ def main() -> None:
         with (ROOT / "results" / "quota-log.jsonl").open("a") as handle:
             handle.write(json.dumps(record) + "\n")
         print(json.dumps(record, indent=1))
-        if not status.endswith("COMPLETE"):
+        if status != "COMPLETE":
             sys.exit(2)
 
 
