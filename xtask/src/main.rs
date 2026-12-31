@@ -10,6 +10,19 @@ fn repo_root() -> PathBuf {
     PathBuf::from(ROOT).parent().expect("xtask lives in the repository root").to_path_buf()
 }
 
+/// Variables through which the outer cargo imposes its toolchain and flags on nested
+/// cargo processes. Each outranks `rust-toolchain.toml` or `RUSTFLAGS`, so they are
+/// removed and the working directory's own configuration decides.
+const OUTER_CARGO_OVERRIDES: [&str; 7] = [
+    "RUSTUP_TOOLCHAIN",
+    "RUSTC",
+    "RUSTDOC",
+    "RUSTC_WRAPPER",
+    "RUSTC_WORKSPACE_WRAPPER",
+    "CLIPPY_ARGS",
+    "CARGO_ENCODED_RUSTFLAGS",
+];
+
 /// Runs `program` with `args` in the repository root and fails loudly.
 fn step(name: &str, program: &str, args: &[&str], env: &[(&str, &str)]) -> Result<(), String> {
     step_in("", name, program, args, env)
@@ -19,12 +32,12 @@ fn step(name: &str, program: &str, args: &[&str], env: &[(&str, &str)]) -> Resul
 /// directory decides which `rust-toolchain.toml` applies.
 fn step_in(directory: &str, name: &str, program: &str, args: &[&str], env: &[(&str, &str)]) -> Result<(), String> {
     println!("==> {name}");
-    let status = Command::new(program)
-        .args(args)
-        .current_dir(repo_root().join(directory))
-        .envs(env.iter().copied())
-        .status()
-        .map_err(|error| format!("cannot start {program}: {error}"))?;
+    let mut command = Command::new(program);
+    command.args(args).current_dir(repo_root().join(directory)).envs(env.iter().copied());
+    for key in OUTER_CARGO_OVERRIDES {
+        command.env_remove(key);
+    }
+    let status = command.status().map_err(|error| format!("cannot start {program}: {error}"))?;
     if status.success() { Ok(()) } else { Err(format!("{name} failed with {status}")) }
 }
 

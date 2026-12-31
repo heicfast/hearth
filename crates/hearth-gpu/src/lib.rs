@@ -28,6 +28,12 @@ pub use error::{Error, MemoryInfo, Result};
 
 /// PTX of the device crate, compiled by the build script for [`TARGET_SM`].
 pub const DEVICE_PTX: &[u8] = include_bytes!(env!("HEARTH_DEVICE_PTX"));
+/// PTX ISA version the embedded module declares, for example `7.0`. The driver must
+/// support this version to link the module.
+pub fn ptx_isa_version() -> Option<&'static str> {
+    DEVICE_PTX.split(|byte| *byte == b'\n').find_map(|line| std::str::from_utf8(line.strip_prefix(b".version ")?).ok())
+}
+
 /// Architecture `DEVICE_PTX` was compiled for.
 pub const TARGET_SM: &str = env!("HEARTH_DEVICE_SM");
 
@@ -206,8 +212,13 @@ impl Context {
         })
     }
 
-    /// Loads a PTX or cubin image and compiles it for the context's device.
+    /// Loads an image and links it for the context's device.
+    ///
+    /// ELF images pass to the driver unchanged. PTX is read as a NUL-terminated string,
+    /// so a terminator is appended when the image lacks one; PTX with a NUL byte before
+    /// its end is rejected rather than truncated.
     pub fn load_module(self: &Arc<Self>, image: &[u8]) -> Result<Module> {
+        let image = driver_image(image)?;
         let raw = self.enter("cuModuleLoadDataEx", |api| {
             let mut raw: api::Handle = std::ptr::null_mut();
             (api.module_load_data(&mut raw, image.as_ptr().cast()), raw)
@@ -426,6 +437,25 @@ pub fn open_device(ordinal: u32) -> Result<(Arc<Context>, Arc<Module>)> {
     Ok((context, module))
 }
 
+const ELF_MAGIC: &[u8; 4] = b"\x7fELF";
+
+/// Brings a module image into the form the driver reads.
+fn driver_image(image: &[u8]) -> Result<std::borrow::Cow<'_, [u8]>> {
+    if image.starts_with(ELF_MAGIC) {
+        return Ok(std::borrow::Cow::Borrowed(image));
+    }
+    if image.last() == Some(&0) {
+        return Ok(std::borrow::Cow::Borrowed(image));
+    }
+    if image.contains(&0) {
+        return Err(Error::EmbeddedNul);
+    }
+    let mut terminated = Vec::with_capacity(image.len() + 1);
+    terminated.extend_from_slice(image);
+    terminated.push(0);
+    Ok(std::borrow::Cow::Owned(terminated))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -449,5 +479,21 @@ mod tests {
         assert!(DeviceBuffer::<u8>::byte_len(0).is_err());
         assert_eq!(DeviceBuffer::<u8>::byte_len(7).unwrap(), 7);
         assert_eq!(DeviceBuffer::<u64>::byte_len(7).unwrap(), 56);
+    }
+    #[test]
+    fn ptx_text_is_terminated_for_the_driver() {
+        let image = driver_image(b"\t.visible .entry f() { ret; }\n").expect("plain PTX");
+        assert!(image.ends_with(b"\n\0"));
+        assert_eq!(&image[..image.len() - 1], b"\t.visible .entry f() { ret; }\n");
+
+        let terminated = b"ret;\0";
+        assert!(matches!(driver_image(terminated), Ok(std::borrow::Cow::Borrowed(b"ret;\0"))));
+    }
+
+    #[test]
+    fn ptx_with_an_interior_nul_is_rejected_and_elf_passes_through() {
+        assert!(matches!(driver_image(b"ret;\0garbage"), Err(Error::EmbeddedNul)));
+        let elf = b"\x7fELF\0\0\0\0";
+        assert!(matches!(driver_image(elf), Ok(std::borrow::Cow::Borrowed(image)) if image == elf));
     }
 }

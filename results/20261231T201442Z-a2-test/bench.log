@@ -1,0 +1,1 @@
+hearth-bench: cuModuleLoadDataEx failed: CUDA_ERROR_INVALID_PTX (218)

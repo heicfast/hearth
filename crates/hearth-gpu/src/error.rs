@@ -16,6 +16,8 @@ pub enum Error {
     NoDevice,
     #[error("the driver returned text that is not valid UTF-8")]
     InvalidText,
+    #[error("PTX image contains a NUL byte before its end")]
+    EmbeddedNul,
     #[error("{requested} bytes exceed the host address space")]
     SizeOverflow { requested: u128 },
     #[error("expected {expected} elements, received {actual}")]

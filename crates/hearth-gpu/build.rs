@@ -38,8 +38,10 @@ fn main() {
         .args(["rustc", "--target", "nvptx64-nvidia-cuda", "-Zbuild-std=core", "--release", "--target-dir"])
         .arg(&device_target)
         .env("RUSTFLAGS", format!("-C target-cpu={sm}"))
-        // The outer cargo exports its own toolchain (stable, or clippy's driver).
-        // The device crate's rust-toolchain.toml must decide alone.
+        // The outer cargo exports an encoded flag list, empty or not, that outranks
+        // RUSTFLAGS, and its own toolchain selection (stable, or clippy's driver). The
+        // flags set here and the device crate's rust-toolchain.toml must decide alone.
+        .env_remove("CARGO_ENCODED_RUSTFLAGS")
         .env_remove("RUSTUP_TOOLCHAIN")
         .env_remove("RUSTC")
         .env_remove("RUSTDOC")
@@ -61,6 +63,15 @@ fn main() {
     let ptx = device_target.join("nvptx64-nvidia-cuda/release/hearth_device.ptx");
     if !ptx.is_file() {
         fail(format!("expected PTX at {}", ptx.display()));
+    }
+    // ptxas assembles PTX for whichever -arch it is given, so a lost target-cpu flag
+    // would go unnoticed; the header is the evidence of what was generated.
+    let text =
+        std::fs::read_to_string(&ptx).unwrap_or_else(|error| fail(format!("cannot read {}: {error}", ptx.display())));
+    let expected = format!(".target {sm}");
+    if !text.lines().any(|line| line.trim() == expected) {
+        let found = text.lines().find_map(|line| line.trim().starts_with(".target ").then(|| line.trim()));
+        fail(format!("device PTX declares {}, expected `{expected}`", found.unwrap_or("no .target")));
     }
     if let Some(ptxas) = env::var_os("HEARTH_PTXAS") {
         let status = Command::new(&ptxas)

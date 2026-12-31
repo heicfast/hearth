@@ -93,6 +93,9 @@ def main() -> int:
         build_env = {"HEARTH_PTXAS": str(CUDA_PREFIX / "bin" / "ptxas"), "HEARTH_COMMIT": RUN_CONFIG.get("commit", "unknown")}
         timed_step("host-tests", ["cargo", "test", "--workspace", "--release"])
         timed_step("build", ["cargo", "build", "--workspace", "--release"], build_env)
+        # The embedded kernel text, for offline inspection when the driver rejects a module.
+        ptx = max((SOURCE / "target/release/build").rglob("hearth_device.ptx"), key=lambda p: p.stat().st_mtime)
+        shutil.copy(ptx, WORKING / "hearth_device.ptx")
 
         mode = RUN_CONFIG.get("mode", "info")
         bench = str(SOURCE / "target/release/hearth-bench")

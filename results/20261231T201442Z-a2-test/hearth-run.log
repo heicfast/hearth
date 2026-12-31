@@ -1,0 +1,41 @@
+[{"stream_name":"stdout","time":25.959923735,"data":"[hearth 20:15:44] nvidia-smi: nvidia-smi --query-gpu=name,memory.total,compute_cap,driver_version --format=csv\n"}
+,{"stream_name":"stdout","time":25.999942147,"data":"[hearth 20:15:44] nvidia-smi: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":26.000121206,"data":"[hearth 20:15:44] rustup-init: sh /tmp/hearth/tools/bootstrap-rustup.sh\n"}
+,{"stream_name":"stdout","time":26.722615128,"data":"[hearth 20:15:45] rustup-init: exit 0 in 0.7s\n"}
+,{"stream_name":"stdout","time":26.722652733,"data":"[hearth 20:15:45] rust-stable: rustup toolchain install 1.101.0 --profile minimal -c rustfmt -c clippy\n"}
+,{"stream_name":"stdout","time":40.01382232,"data":"[hearth 20:15:58] rust-stable: exit 0 in 13.3s\n"}
+,{"stream_name":"stdout","time":40.013850943,"data":"[hearth 20:15:58] rust-nightly: rustup toolchain install nightly-2026-12-29 --profile minimal -c rust-src -c llvm-tools -c llvm-bitcode-linker\n"}
+,{"stream_name":"stdout","time":57.738843693,"data":"[hearth 20:16:16] rust-nightly: exit 0 in 17.7s\n"}
+,{"stream_name":"stdout","time":57.738884385,"data":"[hearth 20:16:16] rustc-stable-version: rustc +1.101.0 --version\n"}
+,{"stream_name":"stdout","time":57.754958693,"data":"[hearth 20:16:16] rustc-stable-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":57.754987243,"data":"[hearth 20:16:16] rustc-nightly-version: rustc +nightly-2026-12-29 --version\n"}
+,{"stream_name":"stdout","time":57.771590514,"data":"[hearth 20:16:16] rustc-nightly-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":57.771619389,"data":"[hearth 20:16:16] cuda-fetch: /usr/bin/python3 tools/cuda/fetch_cuda.py --prefix /root/.cache/hearth/cuda\n"}
+,{"stream_name":"stdout","time":80.070902372,"data":"[hearth 20:16:38] cuda-fetch: exit 0 in 22.3s\n"}
+,{"stream_name":"stdout","time":80.070941118,"data":"[hearth 20:16:38] host-tests: cargo test --workspace --release\n"}
+,{"stream_name":"stdout","time":107.284450692,"data":"[hearth 20:17:05] host-tests: exit 0 in 27.2s\n"}
+,{"stream_name":"stdout","time":107.284484316,"data":"[hearth 20:17:05] build: cargo build --workspace --release\n"}
+,{"stream_name":"stdout","time":110.291636184,"data":"[hearth 20:17:08] build: exit 0 in 3.0s\n"}
+,{"stream_name":"stdout","time":110.291665047,"data":"[hearth 20:17:08] bench: /tmp/hearth/target/release/hearth-bench --device 0 --json /kaggle/working/bench.json --label m1-lexer-first-run lex --input tests/data/boundary.c --tile 1 --iterations 20 --verify\n"}
+,{"stream_name":"stdout","time":111.077108072,"data":"[hearth 20:17:09] bench: exit 1 in 0.8s\n"}
+,{"stream_name":"stdout","time":111.078490029,"data":"[hearth 20:17:09] Traceback (most recent call last):\n"}
+,{"stream_name":"stdout","time":111.078507756,"data":"  File \"/kaggle/src/script.py\", line 109, in main\n"}
+,{"stream_name":"stdout","time":111.078511886,"data":"    timed_step(\"bench\", [bench, *common, \"lex\", *inputs, \"--tile\", tile, \"--iterations\", iterations, *verify], build_env)\n"}
+,{"stream_name":"stdout","time":111.078515893,"data":"    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":111.078519431,"data":"  File \"/kaggle/src/script.py\", line 89, in timed_step\n"}
+,{"stream_name":"stdout","time":111.0785228,"data":"    run(name, command, SOURCE, env | (extra or {}))\n"}
+,{"stream_name":"stdout","time":111.07852607,"data":"    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":111.078529251,"data":"  File \"/kaggle/src/script.py\", line 60, in run\n"}
+,{"stream_name":"stdout","time":111.078532468,"data":"    raise RuntimeError(f\"{name} failed:\\n{tail}\")\n"}
+,{"stream_name":"stdout","time":111.078545071,"data":"RuntimeError: bench failed:\n"}
+,{"stream_name":"stdout","time":111.078549023,"data":"hearth-bench: cuModuleLoadDataEx failed: CUDA_ERROR_INVALID_PTX (218)\n"}
+,{"stream_name":"stdout","time":111.078568719,"data":"\n"}
+,{"stream_name":"stdout","time":111.078573204,"data":"\n"}
+,{"stream_name":"stdout","time":111.078778259,"data":"[hearth 20:17:09] done: ok=False in 85.1s\n"}
+,{"stream_name":"stderr","time":113.66266398,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":113.66270225,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":113.969595249,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":113.969625469,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":115.662572573,"data":"[NbConvertApp] Converting notebook __script__.ipynb to html\n"}
+,{"stream_name":"stderr","time":116.717264619,"data":"[NbConvertApp] Writing 304336 bytes to __results__.html\n"}
+]
