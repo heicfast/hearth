@@ -5,6 +5,8 @@
 
 #![no_std]
 
+pub mod lex_state;
+
 /// First token on its physical line. A `#` is a preprocessing directive only with this
 /// flag set.
 pub const FLAG_STARTS_LINE: u16 = 1;

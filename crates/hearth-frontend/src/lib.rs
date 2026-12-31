@@ -2,6 +2,8 @@
 //! against. Only the lexer stage exists at this point.
 
 pub mod lex;
+pub mod model;
 pub mod reference;
 
-pub use lex::{BenchRun, Error, GpuLexer, LexOutput, Timing, first_mismatch};
+pub use lex::{BenchRun, Error, GpuLexer, LexOutput, StageDiagnostics, Timing, first_mismatch};
+pub use model::{StageMismatch, StageModel, compare_stages, model_stages};

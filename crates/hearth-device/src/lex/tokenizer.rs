@@ -16,10 +16,7 @@ use hearth_abi::{FLAG_STARTS_LINE, Token, TokenKind};
 /// Internal marker for a comment, which produces no token.
 const KIND_COMMENT: u16 = 0xfffe;
 
-#[inline(always)]
-pub fn is_space(byte: u8) -> bool {
-    matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
-}
+pub use hearth_abi::lex_state::is_space;
 
 #[inline(always)]
 fn is_ident_start(byte: u8) -> bool {

@@ -196,6 +196,21 @@ pub struct GpuLexer {
     scratch: Scratch,
     token_capacity: u32,
     stage: Option<StageHook>,
+    /// Chunk count of the input prepared last.
+    chunks: u32,
+}
+
+/// Intermediate arrays of the last run, as the kernels wrote them. Compare with
+/// [`model_stages`](crate::model_stages) to locate a fault to one kernel.
+#[derive(Debug)]
+pub struct StageDiagnostics {
+    pub chunk_newlines: Vec<u32>,
+    pub chunk_safe: Vec<u32>,
+    pub chunk_tokens: Vec<u32>,
+    pub block_tokens: Vec<u32>,
+    pub block_token_prefix: Vec<u32>,
+    /// `token_count` and `status` after the last synchronised kernel.
+    pub counters: [u32; 2],
 }
 
 impl GpuLexer {
@@ -206,7 +221,28 @@ impl GpuLexer {
             scratch: Scratch::new(context)?,
             token_capacity: 0,
             stage: None,
+            chunks: 0,
         })
+    }
+
+    /// Downloads the arrays of the input prepared last. The last launch must have
+    /// completed.
+    pub fn diagnostics(&self) -> Result<StageDiagnostics> {
+        let blocks = LexParams::block_count(self.chunks) as usize;
+        let chunks = self.chunks as usize;
+        let mut chunk_newlines = vec![0; chunks];
+        let mut chunk_safe = vec![0; chunks];
+        let mut chunk_tokens = vec![0; chunks];
+        let mut block_tokens = vec![0; blocks];
+        let mut block_token_prefix = vec![0; blocks];
+        let mut counters = [0; 2];
+        self.scratch.chunk_newlines.download_prefix(&mut chunk_newlines)?;
+        self.scratch.chunk_safe.download_prefix(&mut chunk_safe)?;
+        self.scratch.chunk_tokens.download_prefix(&mut chunk_tokens)?;
+        self.scratch.block_tokens.download_prefix(&mut block_tokens)?;
+        self.scratch.block_token_prefix.download_prefix(&mut block_token_prefix)?;
+        self.scratch.counters.download(&mut counters)?;
+        Ok(StageDiagnostics { chunk_newlines, chunk_safe, chunk_tokens, block_tokens, block_token_prefix, counters })
     }
 
     /// Installs `hook`, which is then called with a stage name before every upload,
@@ -297,7 +333,14 @@ impl GpuLexer {
         Ok(len)
     }
 
-    fn params(&self, len: u32) -> LexParams {
+    /// Parameters for the counting kernels. They only report the total, so nothing is
+    /// limited during counting; the capacity applies when tokens are written.
+    fn count_params(&self, len: u32) -> LexParams {
+        let chunks = len.div_ceil(LEX_CHUNK);
+        self.scratch.params(len, u32::MAX, chunks)
+    }
+
+    fn emit_params(&self, len: u32) -> LexParams {
         let chunks = len.div_ceil(LEX_CHUNK);
         self.scratch.params(len, self.token_capacity, chunks)
     }
@@ -308,7 +351,8 @@ impl GpuLexer {
         if blocks == 0 {
             return Ok(());
         }
-        let params = self.params(len);
+        let params = self.count_params(len);
+        self.chunks = len.div_ceil(LEX_CHUNK).max(1);
         let GpuLexer { kernels, stage, .. } = self;
         let launches = [
             Launch { function: &kernels.scan_chunks, stage: "scan_chunks", grid: blocks },
@@ -329,7 +373,7 @@ impl GpuLexer {
         if blocks == 0 {
             return Ok(());
         }
-        let params = self.params(len);
+        let params = self.emit_params(len);
         let GpuLexer { kernels, stage, .. } = self;
         report(stage, "emit_tokens");
         unsafe { kernels.emit_tokens.launch(blocks, LEX_BLOCK, 0, &params)? };

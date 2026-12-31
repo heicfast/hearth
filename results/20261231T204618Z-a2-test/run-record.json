@@ -1,0 +1,19 @@
+{
+ "run_id": "20261231T204618Z-a2-test",
+ "account": 2,
+ "username": "heicfast",
+ "commit": "0aca9fb",
+ "config": {
+  "mode": "test",
+  "inputs": [
+   "tests/data/boundary.c"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "m1-lexer-first-run",
+  "commit": "0aca9fb"
+ },
+ "status": "ERROR",
+ "wall_seconds": 81.2,
+ "runner_seconds": 160.3
+}

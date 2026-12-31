@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand};
-use hearth_frontend::{GpuLexer, reference};
+use hearth_frontend::{GpuLexer, compare_stages, first_mismatch, model_stages, reference};
 use serde::Serialize;
 
 #[derive(Parser)]
@@ -86,6 +86,43 @@ struct InputResult {
     /// Kernel time per iteration (launches plus synchronisation), in nanoseconds.
     samples_ns: Vec<u128>,
     mismatches: Option<usize>,
+    /// The first differing positions, with the source text around them.
+    mismatch_details: Vec<Mismatch>,
+    /// Intermediate arrays that differ from the host model, in kernel order.
+    stage_differences: Vec<String>,
+    /// `token_count` and `status` after the run.
+    counters: Option<[u32; 2]>,
+}
+
+#[derive(Serialize)]
+struct Mismatch {
+    index: usize,
+    expected: TokenRecord,
+    actual: Option<TokenRecord>,
+    /// Source bytes from 24 bytes before the expected token to the end of the longer of
+    /// the two tokens.
+    context: String,
+}
+
+#[derive(Serialize)]
+struct TokenRecord {
+    off: u32,
+    len: u32,
+    line: u32,
+    kind: String,
+    flags: u16,
+}
+
+impl TokenRecord {
+    fn of(token: hearth_abi::Token) -> Self {
+        Self {
+            off: token.off,
+            len: token.len,
+            line: token.line,
+            kind: token.kind.name().to_owned(),
+            flags: token.flags,
+        }
+    }
 }
 
 #[derive(Serialize, Default)]
@@ -122,13 +159,27 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
             for _ in 0..*tile {
                 source.extend_from_slice(&base);
             }
-            let single = lexer.lex(&source)?;
-            let mismatches = if *verify {
-                let expected = reference::lex(&source);
-                Some(count_mismatches(&expected, &single.tokens))
-            } else {
-                None
+            let single = match lexer.lex(&source) {
+                Ok(output) => output,
+                Err(error) => {
+                    let first = stage_differences(&mut lexer, &source)
+                        .first()
+                        .cloned()
+                        .unwrap_or_else(|| "no stage difference".to_owned());
+                    return Err(format!("{error}; first stage difference: {first}").into());
+                }
             };
+            let (mismatches, details) = if *verify {
+                let expected = reference::lex(&source);
+                (
+                    Some(count_mismatches(&expected, &single.tokens)),
+                    describe_mismatches(&source, &expected, &single.tokens),
+                )
+            } else {
+                (None, Vec::new())
+            };
+            let stage_differences = stage_differences(&mut lexer, &source);
+            let counters = lexer.diagnostics()?.counters;
             let bench = lexer.bench(&source, *iterations)?;
             results.push(InputResult {
                 path: path.display().to_string(),
@@ -142,6 +193,9 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
                 },
                 samples_ns: bench.samples.iter().map(|sample| nanos(*sample)).collect(),
                 mismatches,
+                mismatch_details: details,
+                stage_differences,
+                counters: Some(counters),
             });
         }
     }
@@ -201,6 +255,45 @@ impl Watchdog {
     }
 }
 
+/// Compares the arrays of the last run with the host model, formatted for the report.
+/// Differences after a successful run are evidence too, so they are reported rather
+/// than hidden.
+fn stage_differences(lexer: &mut GpuLexer, source: &[u8]) -> Vec<String> {
+    match lexer.diagnostics() {
+        Ok(run) => compare_stages(&run, &model_stages(source)).iter().map(ToString::to_string).collect(),
+        Err(error) => vec![format!("diagnostics unavailable: {error}")],
+    }
+}
+
+/// At most [`MISMATCH_LIMIT`] differing positions, in source order.
+const MISMATCH_LIMIT: usize = 16;
+
+fn describe_mismatches(source: &[u8], expected: &[hearth_abi::Token], actual: &[hearth_abi::Token]) -> Vec<Mismatch> {
+    let mut details = Vec::new();
+    let (mut expected_rest, mut actual_rest) = (expected, actual);
+    while details.len() < MISMATCH_LIMIT {
+        let Some((skipped, want, got)) = first_mismatch(expected_rest, actual_rest) else {
+            break;
+        };
+        let at = want.map_or(0, |token| token.off as usize);
+        let from = at.saturating_sub(24);
+        let to = want.zip(got).map_or(at, |(w, g)| (at + w.len.max(g.len) as usize).min(source.len()));
+        details.push(Mismatch {
+            index: expected.len() - expected_rest.len() + skipped,
+            expected: TokenRecord::of(want.copied().unwrap_or(hearth_abi::Token::EMPTY)),
+            actual: got.copied().map(TokenRecord::of),
+            context: String::from_utf8_lossy(&source[from..to]).into_owned(),
+        });
+        let skip = (skipped + 1).min(expected_rest.len()).min(actual_rest.len());
+        expected_rest = &expected_rest[skip..];
+        actual_rest = &actual_rest[skip..];
+        if expected_rest.is_empty() || actual_rest.is_empty() {
+            break;
+        }
+    }
+    details
+}
+
 fn count_mismatches(expected: &[hearth_abi::Token], actual: &[hearth_abi::Token]) -> usize {
     let positional = expected.iter().zip(actual).filter(|(e, a)| e != a).count();
     positional + expected.len().abs_diff(actual.len())
@@ -233,8 +326,20 @@ fn print_summary(report: &Report) {
             gbps(best),
             result.single_call_ns.total_ns / 1000,
         );
+        for difference in &result.stage_differences {
+            println!("  stage difference: {difference}");
+        }
         if let Some(mismatches) = result.mismatches {
-            println!("  verification: {} mismatching tokens", mismatches);
+            println!("  verification: {mismatches} mismatching tokens");
+            for detail in &result.mismatch_details {
+                println!(
+                    "    #{} expected {}+{}, got {}",
+                    detail.index,
+                    detail.expected.off,
+                    detail.expected.len,
+                    detail.actual.as_ref().map_or("nothing".to_owned(), |t| format!("{}+{}", t.off, t.len))
+                );
+            }
         }
     }
 }
