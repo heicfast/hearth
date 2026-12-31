@@ -1,0 +1,5 @@
+error: unexpected argument '--trace' found
+
+Usage: hearth-bench --device <DEVICE> --json <JSON> --label <LABEL> <COMMAND>
+
+For more information, try '--help'.

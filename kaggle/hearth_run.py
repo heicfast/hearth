@@ -107,9 +107,9 @@ def main() -> int:
 
         mode = RUN_CONFIG.get("mode", "info")
         bench = str(SOURCE / "target/release/hearth-bench")
-        common = ["--device", "0", "--json", str(WORKING / "bench.json"), "--label", RUN_CONFIG.get("label", "")]
+        common = ["--device", "0", "--trace", "--json", str(WORKING / "bench.json"), "--label", RUN_CONFIG.get("label", "")]
         if mode == "info":
-            run("bench", [bench, *common, "--trace", "info"], SOURCE, build_env, timeout=600)
+            run("bench", [bench, *common, "info"], SOURCE, build_env, timeout=600)
         else:
             inputs = []
             for path in RUN_CONFIG.get("inputs", ["tests/data/boundary.c"]):
@@ -117,7 +117,7 @@ def main() -> int:
             tile = str(RUN_CONFIG.get("tile", 1))
             iterations = str(RUN_CONFIG.get("iterations", 20))
             verify = ["--verify"] if mode == "test" else []
-            timed_step("bench", [bench, *common, "--trace", "lex", *inputs, "--tile", tile, "--iterations", iterations, *verify], build_env, timeout=900)
+            timed_step("bench", [bench, *common, "lex", *inputs, "--tile", tile, "--iterations", iterations, *verify], build_env, timeout=900)
 
         verification = None
         if (WORKING / "bench.json").exists():

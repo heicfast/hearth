@@ -28,7 +28,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: nightly-2026-12-29
-          components: rust-src, llvm-tools, llvm-bitcode-linker
+          components: rust-src, llvm-tools, llvm-bitcode-linker, clippy
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -36,10 +36,9 @@ jobs:
         run: python3 tools/cuda/fetch_cuda.py
       - name: Cache build
         uses: Swatinem/rust-cache@v2
+      # The gates include the device crate lint on the nightly toolchain.
       - name: Gates
         run: cargo run -p xtask -- gates
-      - name: Device crate lint
-        run: cargo +nightly-2026-12-29 clippy --manifest-path crates/hearth-device/Cargo.toml --target nvptx64-nvidia-cuda -Zbuild-std=core -- -D warnings
 
   supply-chain:
     name: dependency audit and secret scan
