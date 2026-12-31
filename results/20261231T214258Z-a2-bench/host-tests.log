@@ -1,0 +1,185 @@
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded anstyle-parse v1.0.1
+  Downloaded thiserror-impl v2.0.28
+  Downloaded anstyle v1.0.15
+  Downloaded itoa v1.0.19
+  Downloaded strsim v0.11.1
+  Downloaded anstyle-query v1.1.6
+  Downloaded unicode-ident v1.0.27
+  Downloaded clap v4.6.10
+  Downloaded colorchoice v1.0.6
+  Downloaded utf8parse v0.2.2
+  Downloaded clap_lex v1.1.2
+  Downloaded is_terminal_polyfill v1.70.2
+  Downloaded zmij v1.0.23
+  Downloaded quote v1.0.47
+  Downloaded memchr v2.8.4
+  Downloaded serde v1.0.230
+  Downloaded clap_builder v4.6.10
+  Downloaded serde_json v1.0.158
+  Downloaded cfg-if v1.0.5
+  Downloaded heck v0.5.0
+  Downloaded serde_core v1.0.230
+  Downloaded libloading v0.9.1
+  Downloaded syn v3.0.15
+  Downloaded anstream v1.0.1
+  Downloaded serde_derive v1.0.230
+  Downloaded clap_derive v4.6.9
+  Downloaded thiserror v2.0.28
+  Downloaded proc-macro2 v1.0.113
+   Compiling proc-macro2 v1.0.113
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling thiserror v2.0.28
+   Compiling cfg-if v1.0.5
+   Compiling hearth-gpu v0.1.0 (/tmp/hearth/crates/hearth-gpu)
+   Compiling libloading v0.9.1
+   Compiling hearth-abi v0.1.0 (/tmp/hearth/crates/hearth-abi)
+   Compiling utf8parse v0.2.2
+   Compiling anstyle v1.0.15
+   Compiling anstyle-parse v1.0.1
+   Compiling serde_core v1.0.230
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling anstyle-query v1.1.6
+   Compiling colorchoice v1.0.6
+   Compiling anstream v1.0.1
+   Compiling syn v3.0.15
+   Compiling clap_lex v1.1.2
+   Compiling zmij v1.0.23
+   Compiling strsim v0.11.1
+   Compiling heck v0.5.0
+   Compiling clap_builder v4.6.10
+   Compiling serde_json v1.0.158
+   Compiling serde v1.0.230
+   Compiling thiserror-impl v2.0.28
+   Compiling clap_derive v4.6.9
+   Compiling serde_derive v1.0.230
+   Compiling clap v4.6.10
+   Compiling itoa v1.0.19
+   Compiling memchr v2.8.4
+   Compiling xtask v0.1.0 (/tmp/hearth/xtask)
+   Compiling hearth-frontend v0.1.0 (/tmp/hearth/crates/hearth-frontend)
+   Compiling hearth-bench v0.1.0 (/tmp/hearth/crates/hearth-bench)
+   Compiling hearthc v0.1.0 (/tmp/hearth/crates/hearthc)
+    Finished `release` profile [optimized] target(s) in 25.09s
+     Running unittests src/lib.rs (target/release/build/hearth-abi/b4358cbe4f266102/out/hearth_abi-b4358cbe4f266102)
+
+running 14 tests
+test abi_tests::block_count_covers_partial_blocks ... ok
+test lex_state::tests::composed_functions_agree_with_stepping ... ok
+test lex_state::tests::composition_is_associative_and_identity_neutral ... ok
+test lex_state::tests::every_byte_function_is_well_formed ... ok
+test tests::keyword_lookup_matches_table ... ok
+test tests::punctuator_names_are_complete ... ok
+test tests::punctuator_predicates ... ok
+test tests::token_is_sixteen_bytes ... ok
+test tokenizer::tests::comments_produce_no_tokens_and_literals_end_at_newlines ... ok
+test tokenizer::tests::decrement_and_increment_are_distinct ... ok
+test tokenizer::tests::keyword_lookup_covers_all_lengths ... ok
+test tokenizer::tests::digraphs_and_longest_punctuators ... ok
+test tokenizer::tests::splices_join_tokens_and_count_lines ... ok
+test tokenizer::tests::unknown_bytes_become_unknown_tokens ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/hearth-bench/632dd2a32fdd05d7/out/hearth_bench-632dd2a32fdd05d7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/release/build/hearth-bench/6bdb6f49428a5072/out/hearth_bench-6bdb6f49428a5072)
+
+running 2 tests
+test tests::input_specification_defaults_and_suffixes ... ok
+test tests::mismatch_count_covers_values_and_lengths ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/hearth-frontend/336757cde0edeed1/out/hearth_frontend-336757cde0edeed1)
+
+running 24 tests
+test lex::tests::equal_streams_match ... ok
+test lex::tests::length_difference_is_a_mismatch ... ok
+test lex::tests::mismatch_reports_first_difference ... ok
+test model::tests::a_chunk_without_plain_whitespace_owns_nothing ... ok
+test model::tests::block_functions_are_the_composition_of_their_chunks ... ok
+test model::tests::empty_input_has_one_chunk_that_owns_nothing ... ok
+test model::tests::newlines_are_counted_per_chunk ... ok
+test model::tests::regions_account_for_every_reference_token_exactly_once ... ok
+test model::tests::comparison_names_the_array_and_index ... ok
+test model::tests::whitespace_inside_comments_and_strings_is_not_a_safe_point ... ok
+test reference::tests::comments_are_dropped ... ok
+test reference::tests::digraphs_map_to_their_punctuators ... ok
+test reference::tests::empty_input_has_no_tokens ... ok
+test reference::tests::first_token_on_line_is_flagged ... ok
+test reference::tests::keywords_are_classified ... ok
+test reference::tests::line_splices_join_tokens ... ok
+test reference::tests::literals_keep_escapes_and_splices ... ok
+test reference::tests::longest_punctuators_win ... ok
+test reference::tests::preprocessing_numbers_accept_exponent_signs ... ok
+test reference::tests::spliced_newline_does_not_start_a_line ... ok
+test reference::tests::splices_with_crlf_are_recognised ... ok
+test reference::tests::token_offsets_and_lengths_are_physical ... ok
+test reference::tests::unknown_bytes_become_unknown_tokens ... ok
+test reference::tests::unterminated_literal_ends_at_newline ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/tokenizer_vs_reference.rs (target/release/build/hearth-frontend/9f7d0970e156c58b/out/tokenizer_vs_reference-9f7d0970e156c58b)
+
+running 3 tests
+test every_punctuator_round_trips_through_its_own_name ... ok
+test generated_inputs_match_the_reference_lexer ... ok
+test corpus_files_match_the_reference_lexer ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/hearth-gpu/cfe8a66f58cd9b40/out/hearth_gpu-cfe8a66f58cd9b40)
+
+running 5 tests
+test error::tests::driver_error_renders_code_and_name ... ok
+test tests::ptx_text_is_terminated_for_the_driver ... ok
+test tests::ptx_with_an_interior_nul_is_rejected_and_elf_passes_through ... ok
+test tests::zero_length_buffers_are_rejected ... ok
+test tests::device_module_embeds_all_lexer_kernels ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/release/build/hearthc/54404a7d60fb1fb1/out/hearthc-54404a7d60fb1fb1)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/release/build/xtask/30ece15d2937892c/out/xtask-30ece15d2937892c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests hearth_abi
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests hearth_bench
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests hearth_frontend
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests hearth_gpu
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

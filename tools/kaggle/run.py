@@ -26,8 +26,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DATASET_SLUG = "hearth-src"
 KERNEL_SLUG = "hearth-run"
+DATASET_PREFIX = "hearth-src-"
 SECRET_PATTERNS = (re.compile(rb"ghp_[A-Za-z0-9]{20,}"), re.compile(rb"KGAT_[0-9a-f]{32}"), re.compile(rb"github_pat_[A-Za-z0-9_]{20,}"))
 
 
@@ -88,9 +88,21 @@ def snapshot(destination: Path) -> str:
     return commit.stdout.strip() if commit.returncode == 0 else "unknown"
 
 
+def remove_stale_datasets(kaggle: "Kaggle", username: str, keep: str) -> None:
+    """Deletes source datasets of earlier runs. Each run gets its own dataset because a
+    kernel pushed right after a new version of an existing dataset attached the previous
+    version, even when the dataset already reported itself ready."""
+    listing = subprocess.run([sys.executable, "-I", "-m", "kaggle", "datasets", "list", "--mine", "--csv"], env=kaggle.env, capture_output=True, text=True)
+    for line in listing.stdout.splitlines()[1:]:
+        reference = line.split(",")[0].strip().strip('"')
+        owner, _, name = reference.partition("/")
+        if owner == username and name.startswith(DATASET_PREFIX) and name != keep:
+            print(f"removing stale dataset {reference}", flush=True)
+            kaggle.cli("datasets", "delete", "-y", reference)
+
+
 def wait_for_dataset(kaggle: "Kaggle", reference: str) -> None:
-    """Waits until the latest dataset version is processed. A kernel attaches whichever
-    version is current when it is pushed."""
+    """Waits until a newly created dataset is processed."""
     deadline = time.time() + 180
     while True:
         state = kaggle.cli("datasets", "status", reference).strip()
@@ -102,10 +114,10 @@ def wait_for_dataset(kaggle: "Kaggle", reference: str) -> None:
         time.sleep(5)
 
 
-def write_metadata(folder: Path, username: str, config: dict) -> None:
-    (folder / DATASET_SLUG / "dataset-metadata.json").write_text(json.dumps({
-        "title": DATASET_SLUG,
-        "id": f"{username}/{DATASET_SLUG}",
+def write_metadata(folder: Path, username: str, slug: str, config: dict) -> None:
+    (folder / slug / "dataset-metadata.json").write_text(json.dumps({
+        "title": slug,
+        "id": f"{username}/{slug}",
         "licenses": [{"name": "other"}],
     }))
     kernel = folder / "kernel"
@@ -120,7 +132,7 @@ def write_metadata(folder: Path, username: str, config: dict) -> None:
         "enable_gpu": "true",
         "machine_shape": "NvidiaTeslaT4",
         "enable_internet": "true",
-        "dataset_sources": [f"{username}/{DATASET_SLUG}"],
+        "dataset_sources": [f"{username}/{slug}"],
         "competition_sources": [],
         "kernel_sources": [],
     }))
@@ -164,23 +176,20 @@ def main() -> None:
         print(f"account {args.account}: {username}; snapshot {commit}", flush=True)
 
         upload = workdir / "upload"
-        (upload / DATASET_SLUG).mkdir(parents=True)
+        slug = f"{DATASET_PREFIX}{stamp.lower()}"
+        (upload / slug).mkdir(parents=True)
         with zipfile.ZipFile(workdir / "source.zip") as archive:
-            archive.extractall(upload / DATASET_SLUG)
+            archive.extractall(upload / slug)
         # The kernel reports the snapshot it actually read, so a run can never be
         # attributed to source it did not use.
         identity = {"run_id": run_id, "commit": commit, "sha256": hashlib.sha256((workdir / "source.zip").read_bytes()).hexdigest()}
-        (upload / DATASET_SLUG / "SNAPSHOT.json").write_text(json.dumps(identity))
-        write_metadata(upload, username, config)
+        (upload / slug / "SNAPSHOT.json").write_text(json.dumps(identity))
+        write_metadata(upload, username, slug, config)
         kernel_dir = upload / "kernel"
-        dataset_dir = upload / DATASET_SLUG
-        existing = subprocess.run([sys.executable, "-I", "-m", "kaggle", "datasets", "list", "--mine", "--csv"], env=kaggle.env, capture_output=True, text=True)
-        has_dataset = f"{username}/{DATASET_SLUG}" in existing.stdout
-        if has_dataset:
-            kaggle.cli("datasets", "version", "-p", str(dataset_dir), "-m", f"{run_id} {commit}", "--dir-mode", "zip")
-        else:
-            kaggle.cli("datasets", "create", "-p", str(dataset_dir), "--dir-mode", "zip")
-        wait_for_dataset(kaggle, f"{username}/{DATASET_SLUG}")
+        dataset_dir = upload / slug
+        remove_stale_datasets(kaggle, username, slug)
+        kaggle.cli("datasets", "create", "-p", str(dataset_dir), "--dir-mode", "zip")
+        wait_for_dataset(kaggle, f"{username}/{slug}")
         print(kaggle.cli("kernels", "push", "-p", str(kernel_dir)).strip(), flush=True)
 
         deadline = time.time() + args.timeout_min * 60
@@ -199,6 +208,7 @@ def main() -> None:
         output = ROOT / "results" / run_id
         output.mkdir(parents=True)
         kaggle.cli("kernels", "output", f"{username}/{KERNEL_SLUG}", "-p", str(output))
+        kaggle.cli("datasets", "delete", "-y", f"{username}/{slug}")
         quota_seconds = None
         snapshot_used = None
         run_json = output / "run.json"
