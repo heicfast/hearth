@@ -416,6 +416,9 @@ pub struct LexParams {
     pub chunk_newlines: *mut u32,
     /// Scratch, `chunk_count` entries: last safe byte of each chunk, or `LEX_NO_SAFE_POINT`.
     pub chunk_safe: *mut u32,
+    /// Scratch, `chunk_count` entries: over this and every earlier chunk of the block,
+    /// the last safe byte plus one; zero when there is none.
+    pub chunk_safe_prefix: *mut u32,
     /// Scratch, `chunk_count` entries: newlines before each chunk.
     pub chunk_line_prefix: *mut u32,
     /// Scratch, `chunk_count` entries: tokens in each chunk's region.
@@ -428,6 +431,10 @@ pub struct LexParams {
     pub block_func_prefix: *mut u64,
     /// Scratch, `block_count` entries: exclusive prefix of `block_newlines`.
     pub block_newline_prefix: *mut u32,
+    /// Scratch, `block_count` entries: the block's largest `chunk_safe_prefix`.
+    pub block_safe_max: *mut u32,
+    /// Scratch, `block_count` entries: exclusive prefix of `block_safe_max`.
+    pub block_safe_prefix: *mut u32,
     /// Scratch, `block_count` entries: per-block token totals.
     pub block_tokens: *mut u32,
     /// Scratch, `block_count` entries: exclusive prefix of `block_tokens`.

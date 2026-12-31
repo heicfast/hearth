@@ -16,14 +16,30 @@ use crate::simt::{
     FULL_MASK, barrier, block_dim, shfl, shfl_u64, shfl_up, shfl_up_u64, smem_u32, smem_u64, thread_idx,
 };
 
-pub struct Scan32 {
-    pub exclusive: u32,
-    pub total: u32,
+/// A value that a block-wide scan can carry: an associative operator with an
+/// identity, and the warp shuffles that move it between lanes.
+pub trait ScanItem: Copy {
+    const IDENTITY: Self;
+    /// The earlier operand combined with the later one.
+    fn combine(earlier: Self, later: Self) -> Self;
+    /// The value held `delta` lanes lower; the calling lane's own when there is none.
+    unsafe fn shuffle_up(value: Self, delta: u32) -> Self;
+    /// The value held by the lane before the calling lane; the calling lane's own on
+    /// lane 0.
+    unsafe fn shuffle_previous(value: Self) -> Self;
+    /// Shared memory for the warp totals.
+    unsafe fn store_total(slot: u32, value: Self);
+    unsafe fn total(slot: u32) -> Self;
 }
 
-pub struct Scan64 {
-    pub exclusive: u64,
-    pub total: u64,
+/// The prefixes of one thread's value over the block.
+pub struct Scan<T: ScanItem> {
+    /// The operand and everything before it in the block.
+    pub inclusive: T,
+    /// Everything before the operand in the block.
+    pub exclusive: T,
+    /// The whole block.
+    pub total: T,
 }
 
 #[inline(always)]
@@ -32,83 +48,136 @@ fn warp_layout() -> (u32, u32, u32) {
     (t & 31, t >> 5, block_dim() >> 5)
 }
 
-/// Inclusive prefix sum of `value` over the block.
-pub unsafe fn block_scan_sum(value: u32) -> Scan32 {
+/// Prefix scan of `value` over the block.
+pub unsafe fn block_scan<T: ScanItem>(value: T) -> Scan<T> {
     unsafe {
         let (lane, warp, warps) = warp_layout();
         let mut inclusive = value;
         let mut delta = 1;
         while delta < 32 {
-            let other = shfl_up(FULL_MASK, inclusive, delta);
+            let other = T::shuffle_up(inclusive, delta);
             if lane >= delta {
-                inclusive = inclusive.wrapping_add(other);
+                inclusive = T::combine(other, inclusive);
             }
             delta <<= 1;
         }
-        let totals = smem_u32();
         if lane == 31 {
-            *totals.add(warp as usize) = inclusive;
+            T::store_total(warp, inclusive);
         }
         barrier();
         if warp == 0 {
-            let mut w = if lane < warps { *totals.add(lane as usize) } else { 0 };
+            let mut w = if lane < warps { T::total(lane) } else { T::IDENTITY };
             let mut delta = 1;
             while delta < 32 {
-                let other = shfl_up(FULL_MASK, w, delta);
+                let other = T::shuffle_up(w, delta);
                 if lane >= delta {
-                    w = w.wrapping_add(other);
+                    w = T::combine(other, w);
                 }
                 delta <<= 1;
             }
             if lane < warps {
-                *totals.add(lane as usize) = w;
+                T::store_total(lane, w);
             }
         }
         barrier();
-        let warp_prefix = if warp == 0 { 0 } else { *totals.add(warp as usize - 1) };
-        let neighbour = shfl(FULL_MASK, inclusive, (lane + 31) & 31);
-        let previous = warp_prefix + if lane == 0 { 0 } else { neighbour };
-        Scan32 { exclusive: previous, total: *totals.add(warps as usize - 1) }
+        let warp_prefix = if warp == 0 { T::IDENTITY } else { T::total(warp - 1) };
+        let neighbour = T::shuffle_previous(inclusive);
+        let in_warp = if lane == 0 { T::IDENTITY } else { neighbour };
+        let exclusive = T::combine(warp_prefix, in_warp);
+        Scan { inclusive: T::combine(exclusive, value), exclusive, total: T::total(warps - 1) }
     }
 }
 
-/// Inclusive prefix (by function composition, first operand applied first) of `value`
-/// over the block.
-pub unsafe fn block_scan_compose(value: u64) -> Scan64 {
-    unsafe {
-        let (lane, warp, warps) = warp_layout();
-        let mut inclusive = value;
-        let mut delta = 1;
-        while delta < 32 {
-            let other = shfl_up_u64(FULL_MASK, inclusive, delta);
-            if lane >= delta {
-                inclusive = super::state::then(other, inclusive);
-            }
-            delta <<= 1;
-        }
-        let totals = smem_u64();
-        if lane == 31 {
-            *totals.add(warp as usize) = inclusive;
-        }
-        barrier();
-        if warp == 0 {
-            let mut w = if lane < warps { *totals.add(lane as usize) } else { super::state::IDENTITY };
-            let mut delta = 1;
-            while delta < 32 {
-                let other = shfl_up_u64(FULL_MASK, w, delta);
-                if lane >= delta {
-                    w = super::state::then(other, w);
-                }
-                delta <<= 1;
-            }
-            if lane < warps {
-                *totals.add(lane as usize) = w;
-            }
-        }
-        barrier();
-        let warp_prefix = if warp == 0 { super::state::IDENTITY } else { *totals.add(warp as usize - 1) };
-        let neighbour = shfl_u64(FULL_MASK, inclusive, (lane + 31) & 31);
-        let previous = super::state::then(warp_prefix, if lane == 0 { super::state::IDENTITY } else { neighbour });
-        Scan64 { exclusive: previous, total: *totals.add(warps as usize - 1) }
+/// Prefix sums of `u32` values.
+impl ScanItem for u32 {
+    const IDENTITY: Self = 0;
+
+    #[inline(always)]
+    fn combine(earlier: Self, later: Self) -> Self {
+        earlier.wrapping_add(later)
+    }
+
+    #[inline(always)]
+    unsafe fn shuffle_up(value: Self, delta: u32) -> Self {
+        unsafe { shfl_up(FULL_MASK, value, delta) }
+    }
+
+    #[inline(always)]
+    unsafe fn shuffle_previous(value: Self) -> Self {
+        unsafe { shfl(FULL_MASK, value, ((thread_idx() & 31) + 31) & 31) }
+    }
+
+    #[inline(always)]
+    unsafe fn store_total(slot: u32, value: Self) {
+        unsafe { *smem_u32().add(slot as usize) = value }
+    }
+
+    #[inline(always)]
+    unsafe fn total(slot: u32) -> Self {
+        unsafe { *smem_u32().add(slot as usize) }
+    }
+}
+
+/// Prefix maxima of `u32` values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Max(pub u32);
+
+impl ScanItem for Max {
+    const IDENTITY: Self = Max(0);
+
+    #[inline(always)]
+    fn combine(earlier: Self, later: Self) -> Self {
+        Max(earlier.0.max(later.0))
+    }
+
+    #[inline(always)]
+    unsafe fn shuffle_up(value: Self, delta: u32) -> Self {
+        Max(unsafe { shfl_up(FULL_MASK, value.0, delta) })
+    }
+
+    #[inline(always)]
+    unsafe fn shuffle_previous(value: Self) -> Self {
+        Max(unsafe { shfl(FULL_MASK, value.0, ((thread_idx() & 31) + 31) & 31) })
+    }
+
+    #[inline(always)]
+    unsafe fn store_total(slot: u32, value: Self) {
+        unsafe { *smem_u32().add(slot as usize) = value.0 }
+    }
+
+    #[inline(always)]
+    unsafe fn total(slot: u32) -> Self {
+        Max(unsafe { *smem_u32().add(slot as usize) })
+    }
+}
+
+/// Prefixes under composition of the chunk transition functions, first operand
+/// applied first.
+impl ScanItem for u64 {
+    const IDENTITY: Self = super::state::IDENTITY;
+
+    #[inline(always)]
+    fn combine(earlier: Self, later: Self) -> Self {
+        super::state::then(earlier, later)
+    }
+
+    #[inline(always)]
+    unsafe fn shuffle_up(value: Self, delta: u32) -> Self {
+        unsafe { shfl_up_u64(FULL_MASK, value, delta) }
+    }
+
+    #[inline(always)]
+    unsafe fn shuffle_previous(value: Self) -> Self {
+        unsafe { shfl_u64(FULL_MASK, value, ((thread_idx() & 31) + 31) & 31) }
+    }
+
+    #[inline(always)]
+    unsafe fn store_total(slot: u32, value: Self) {
+        unsafe { *smem_u64().add(slot as usize) = value }
+    }
+
+    #[inline(always)]
+    unsafe fn total(slot: u32) -> Self {
+        unsafe { *smem_u64().add(slot as usize) }
     }
 }

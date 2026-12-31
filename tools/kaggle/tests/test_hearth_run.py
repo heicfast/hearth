@@ -131,6 +131,9 @@ class FetchSqlite(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(prefix="hearth-sqlite-")
         self.session = load_session(Path(self.tmp.name))
         self.session.SQLITE = Path(self.tmp.name) / "sqlite-amalgamation-3470200" / "sqlite3.c"
+        log = mock.patch.object(self.session, "log")
+        log.start()
+        self.addCleanup(log.stop)
 
     def tearDown(self):
         self.tmp.cleanup()

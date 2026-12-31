@@ -1,0 +1,93 @@
+[{"stream_name":"stdout","time":57.655907238,"data":"[hearth 23:31:14] nvidia-smi: nvidia-smi --query-gpu=name,memory.total,compute_cap,driver_version --format=csv\n"}
+,{"stream_name":"stdout","time":57.695154261,"data":"[hearth 23:31:14] nvidia-smi: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":57.695385664,"data":"[hearth 23:31:14] rustup-init: sh /tmp/hearth/tools/bootstrap-rustup.sh\n"}
+,{"stream_name":"stdout","time":58.941922501,"data":"[hearth 23:31:15] rustup-init: exit 0 in 1.2s\n"}
+,{"stream_name":"stdout","time":58.941944849,"data":"[hearth 23:31:15] rust-stable: rustup toolchain install 1.101.0 --profile minimal -c rustfmt -c clippy\n"}
+,{"stream_name":"stdout","time":72.58097158,"data":"[hearth 23:31:29] rust-stable: exit 0 in 13.6s\n"}
+,{"stream_name":"stdout","time":72.580999408,"data":"[hearth 23:31:29] rust-nightly: rustup toolchain install nightly-2026-12-29 --profile minimal -c rust-src -c llvm-tools -c llvm-bitcode-linker\n"}
+,{"stream_name":"stdout","time":92.073061179,"data":"[hearth 23:31:48] rust-nightly: exit 0 in 19.5s\n"}
+,{"stream_name":"stdout","time":92.073105224,"data":"[hearth 23:31:48] rustc-stable-version: rustc +1.101.0 --version\n"}
+,{"stream_name":"stdout","time":92.089180998,"data":"[hearth 23:31:49] rustc-stable-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":92.089218778,"data":"[hearth 23:31:49] rustc-nightly-version: rustc +nightly-2026-12-29 --version\n"}
+,{"stream_name":"stdout","time":92.104889249,"data":"[hearth 23:31:49] rustc-nightly-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":92.104907789,"data":"[hearth 23:31:49] cuda-fetch: /usr/bin/python3 tools/cuda/fetch_cuda.py --prefix /root/.cache/hearth/cuda\n"}
+,{"stream_name":"stdout","time":108.700048301,"data":"[hearth 23:32:05] cuda-fetch: exit 0 in 16.6s\n"}
+,{"stream_name":"stdout","time":108.700104935,"data":"[hearth 23:32:05] host-tests: cargo test --workspace --release\n"}
+,{"stream_name":"stdout","time":136.306390805,"data":"[hearth 23:32:33] host-tests: exit 0 in 27.6s\n"}
+,{"stream_name":"stdout","time":136.306424449,"data":"[hearth 23:32:33] build: cargo build --workspace --release\n"}
+,{"stream_name":"stdout","time":140.533734218,"data":"[hearth 23:32:37] build: exit 0 in 4.2s\n"}
+,{"stream_name":"stdout","time":273.444044514,"data":"[hearth 23:34:50] Traceback (most recent call last):\n"}
+,{"stream_name":"stdout","time":273.44410792,"data":"  File \"/usr/lib/python3.13/urllib/request.py\", line 1331, in do_open\n"}
+,{"stream_name":"stdout","time":273.444120865,"data":"    h.request(req.get_method(), req.selector, req.data, headers,\n"}
+,{"stream_name":"stdout","time":273.444124567,"data":"    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":273.444127834,"data":"              encode_chunked=req.has_header('Transfer-encoding'))\n"}
+,{"stream_name":"stdout","time":273.444131102,"data":"              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":273.444134189,"data":"  File \"/usr/lib/python3.13/http/client.py\", line 1386, in request\n"}
+,{"stream_name":"stdout","time":273.444137993,"data":"    self._send_request(method, url, body, headers, encode_chunked)\n"}
+,{"stream_name":"stdout","time":273.444156918,"data":"    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":273.444163467,"data":"  File \"/usr/lib/python3.13/http/client.py\", line 1432, in _send_request\n"}
+,{"stream_name":"stdout","time":273.444168549,"data":"    self.endheaders(body, encode_chunked=encode_chunked)\n"}
+,{"stream_name":"stdout","time":273.444174078,"data":"    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":273.444192849,"data":"  File \"/usr/lib/python3.13/http/client.py\", line 1381, in endheaders\n"}
+,{"stream_name":"stdout","time":273.444196778,"data":"    self._send_output(message_body, encode_chunked=encode_chunked)\n"}
+,{"stream_name":"stdout","time":273.444200318,"data":"    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":273.444203893,"data":"  File \"/usr/lib/python3.13/http/client.py\", line 1141, in _send_output\n"}
+,{"stream_name":"stdout","time":273.444208085,"data":"    self.send(msg)\n"}
+,{"stream_name":"stdout","time":273.444211925,"data":"    ~~~~~~~~~^^^^^\n"}
+,{"stream_name":"stdout","time":273.444215806,"data":"  File \"/usr/lib/python3.13/http/client.py\", line 1085, in send\n"}
+,{"stream_name":"stdout","time":273.444219298,"data":"    self.connect()\n"}
+,{"stream_name":"stdout","time":273.444222776,"data":"    ~~~~~~~~~~~~^^\n"}
+,{"stream_name":"stdout","time":273.444226804,"data":"  File \"/usr/lib/python3.13/http/client.py\", line 1520, in connect\n"}
+,{"stream_name":"stdout","time":273.44423119,"data":"    super().connect()\n"}
+,{"stream_name":"stdout","time":273.444235022,"data":"    ~~~~~~~~~~~~~~~^^\n"}
+,{"stream_name":"stdout","time":273.444238877,"data":"  File \"/usr/lib/python3.13/http/client.py\", line 1051, in connect\n"}
+,{"stream_name":"stdout","time":273.444243066,"data":"    self.sock = self._create_connection(\n"}
+,{"stream_name":"stdout","time":273.444247461,"data":"                ~~~~~~~~~~~~~~~~~~~~~~~^\n"}
+,{"stream_name":"stdout","time":273.444251628,"data":"        (self.host,self.port), self.timeout, self.source_address)\n"}
+,{"stream_name":"stdout","time":273.444255598,"data":"        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":273.444259328,"data":"  File \"/usr/lib/python3.13/socket.py\", line 868, in create_connection\n"}
+,{"stream_name":"stdout","time":273.444263295,"data":"    raise exceptions[0]\n"}
+,{"stream_name":"stdout","time":273.444267638,"data":"  File \"/usr/lib/python3.13/socket.py\", line 853, in create_connection\n"}
+,{"stream_name":"stdout","time":273.444271578,"data":"    sock.connect(sa)\n"}
+,{"stream_name":"stdout","time":273.444275614,"data":"    ~~~~~~~~~~~~^^^^\n"}
+,{"stream_name":"stdout","time":273.444279302,"data":"OSError: [Errno 101] Network is unreachable\n"}
+,{"stream_name":"stdout","time":273.444282984,"data":"\n"}
+,{"stream_name":"stdout","time":273.444286899,"data":"During handling of the above exception, another exception occurred:\n"}
+,{"stream_name":"stdout","time":273.44429123,"data":"\n"}
+,{"stream_name":"stdout","time":273.444294788,"data":"Traceback (most recent call last):\n"}
+,{"stream_name":"stdout","time":273.444298997,"data":"  File \"/kaggle/src/script.py\", line 163, in main\n"}
+,{"stream_name":"stdout","time":273.444303262,"data":"    fetch_sqlite()\n"}
+,{"stream_name":"stdout","time":273.44430673,"data":"    ~~~~~~~~~~~~^^\n"}
+,{"stream_name":"stdout","time":273.444312452,"data":"  File \"/kaggle/src/script.py\", line 94, in fetch_sqlite\n"}
+,{"stream_name":"stdout","time":273.444316238,"data":"    urllib.request.urlretrieve(SQLITE_URL, archive)\n"}
+,{"stream_name":"stdout","time":273.444319706,"data":"    ~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":273.444323224,"data":"  File \"/usr/lib/python3.13/urllib/request.py\", line 214, in urlretrieve\n"}
+,{"stream_name":"stdout","time":273.444326932,"data":"    with contextlib.closing(urlopen(url, data)) as fp:\n"}
+,{"stream_name":"stdout","time":273.444330466,"data":"                            ~~~~~~~^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":273.444339604,"data":"  File \"/usr/lib/python3.13/urllib/request.py\", line 189, in urlopen\n"}
+,{"stream_name":"stdout","time":273.444343546,"data":"    return opener.open(url, data, timeout)\n"}
+,{"stream_name":"stdout","time":273.444347043,"data":"           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":273.444350893,"data":"  File \"/usr/lib/python3.13/urllib/request.py\", line 489, in open\n"}
+,{"stream_name":"stdout","time":273.44436098,"data":"    response = self._open(req, data)\n"}
+,{"stream_name":"stdout","time":273.444363872,"data":"  File \"/usr/lib/python3.13/urllib/request.py\", line 506, in _open\n"}
+,{"stream_name":"stdout","time":273.444381278,"data":"    result = self._call_chain(self.handle_open, protocol, protocol +\n"}
+,{"stream_name":"stdout","time":273.44438557,"data":"                              '_open', req)\n"}
+,{"stream_name":"stdout","time":273.444389716,"data":"  File \"/usr/lib/python3.13/urllib/request.py\", line 466, in _call_chain\n"}
+,{"stream_name":"stdout","time":273.444393912,"data":"    result = func(*args)\n"}
+,{"stream_name":"stdout","time":273.444398144,"data":"  File \"/usr/lib/python3.13/urllib/request.py\", line 1379, in https_open\n"}
+,{"stream_name":"stdout","time":273.444402446,"data":"    return self.do_open(http.client.HTTPSConnection, req,\n"}
+,{"stream_name":"stdout","time":273.444406337,"data":"           ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":273.444409905,"data":"                        context=self._context)\n"}
+,{"stream_name":"stdout","time":273.444413366,"data":"                        ^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":273.444417128,"data":"  File \"/usr/lib/python3.13/urllib/request.py\", line 1334, in do_open\n"}
+,{"stream_name":"stdout","time":273.444420704,"data":"    raise URLError(err)\n"}
+,{"stream_name":"stdout","time":273.444424102,"data":"urllib.error.URLError: \u003curlopen error [Errno 101] Network is unreachable\u003e\n"}
+,{"stream_name":"stdout","time":273.444428371,"data":"\n"}
+,{"stream_name":"stdout","time":273.444431827,"data":"[hearth 23:34:50] done: ok=False in 215.8s\n"}
+,{"stream_name":"stderr","time":276.48878637,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":276.488819935,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":277.019100303,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":277.019151073,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":280.076095754,"data":"[NbConvertApp] Converting notebook __script__.ipynb to html\n"}
+,{"stream_name":"stderr","time":281.717771338,"data":"[NbConvertApp] Writing 324109 bytes to __results__.html\n"}
+]

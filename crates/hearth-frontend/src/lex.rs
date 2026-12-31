@@ -14,10 +14,11 @@ pub const PROBE_NAMES: [&str; 4] =
     ["hearth_probe_bounds", "hearth_probe_walk_count", "hearth_probe_walk_emit", "hearth_probe_store"];
 
 /// Names of the lexer kernels in launch order.
-pub const KERNEL_NAMES: [&str; 6] = [
+pub const KERNEL_NAMES: [&str; 7] = [
     "hearth_lex_scan_chunks",
     "hearth_lex_scan_blocks",
     "hearth_lex_safe_points",
+    "hearth_lex_safe_blocks",
     "hearth_lex_count_tokens",
     "hearth_lex_scan_counts",
     "hearth_lex_emit_tokens",
@@ -27,6 +28,7 @@ struct Kernels {
     scan_chunks: Function,
     scan_blocks: Function,
     safe_points: Function,
+    safe_blocks: Function,
     count_tokens: Function,
     scan_counts: Function,
     emit_tokens: Function,
@@ -38,6 +40,7 @@ const KERNEL_SYMBOLS: [&CStr; KERNEL_NAMES.len()] = [
     c"hearth_lex_scan_chunks",
     c"hearth_lex_scan_blocks",
     c"hearth_lex_safe_points",
+    c"hearth_lex_safe_blocks",
     c"hearth_lex_count_tokens",
     c"hearth_lex_scan_counts",
     c"hearth_lex_emit_tokens",
@@ -49,13 +52,14 @@ const PROBE_SYMBOLS: [&CStr; PROBE_NAMES.len()] =
 
 impl Kernels {
     fn load(module: &Arc<Module>) -> hearth_gpu::Result<Self> {
-        let [scan_chunks, scan_blocks, safe_points, count_tokens, scan_counts, emit_tokens] = [
+        let [scan_chunks, scan_blocks, safe_points, safe_blocks, count_tokens, scan_counts, emit_tokens] = [
             module.function(KERNEL_SYMBOLS[0])?,
             module.function(KERNEL_SYMBOLS[1])?,
             module.function(KERNEL_SYMBOLS[2])?,
             module.function(KERNEL_SYMBOLS[3])?,
             module.function(KERNEL_SYMBOLS[4])?,
             module.function(KERNEL_SYMBOLS[5])?,
+            module.function(KERNEL_SYMBOLS[6])?,
         ];
         let probes = [
             module.function(PROBE_SYMBOLS[0])?,
@@ -63,7 +67,7 @@ impl Kernels {
             module.function(PROBE_SYMBOLS[2])?,
             module.function(PROBE_SYMBOLS[3])?,
         ];
-        Ok(Self { scan_chunks, scan_blocks, safe_points, count_tokens, scan_counts, emit_tokens, probes })
+        Ok(Self { scan_chunks, scan_blocks, safe_points, safe_blocks, count_tokens, scan_counts, emit_tokens, probes })
     }
 }
 
@@ -75,12 +79,15 @@ struct Scratch {
     chunk_func: DeviceBuffer<u64>,
     chunk_newlines: DeviceBuffer<u32>,
     chunk_safe: DeviceBuffer<u32>,
+    chunk_safe_prefix: DeviceBuffer<u32>,
     chunk_line_prefix: DeviceBuffer<u32>,
     chunk_tokens: DeviceBuffer<u32>,
     block_func: DeviceBuffer<u64>,
     block_newlines: DeviceBuffer<u32>,
     block_func_prefix: DeviceBuffer<u64>,
     block_newline_prefix: DeviceBuffer<u32>,
+    block_safe_max: DeviceBuffer<u32>,
+    block_safe_prefix: DeviceBuffer<u32>,
     block_tokens: DeviceBuffer<u32>,
     block_token_prefix: DeviceBuffer<u32>,
     tokens: DeviceBuffer<Token>,
@@ -96,12 +103,15 @@ impl Scratch {
             chunk_func: context.alloc::<u64>(1)?,
             chunk_newlines: context.alloc::<u32>(1)?,
             chunk_safe: context.alloc::<u32>(1)?,
+            chunk_safe_prefix: context.alloc::<u32>(1)?,
             chunk_line_prefix: context.alloc::<u32>(1)?,
             chunk_tokens: context.alloc::<u32>(1)?,
             block_func: context.alloc::<u64>(1)?,
             block_newlines: context.alloc::<u32>(1)?,
             block_func_prefix: context.alloc::<u64>(1)?,
             block_newline_prefix: context.alloc::<u32>(1)?,
+            block_safe_max: context.alloc::<u32>(1)?,
+            block_safe_prefix: context.alloc::<u32>(1)?,
             block_tokens: context.alloc::<u32>(1)?,
             block_token_prefix: context.alloc::<u32>(1)?,
             tokens: context.alloc::<Token>(1)?,
@@ -116,12 +126,15 @@ impl Scratch {
             self.chunk_func = context.alloc::<u64>(c)?;
             self.chunk_newlines = context.alloc::<u32>(c)?;
             self.chunk_safe = context.alloc::<u32>(c)?;
+            self.chunk_safe_prefix = context.alloc::<u32>(c)?;
             self.chunk_line_prefix = context.alloc::<u32>(c)?;
             self.chunk_tokens = context.alloc::<u32>(c)?;
             self.block_func = context.alloc::<u64>(b)?;
             self.block_newlines = context.alloc::<u32>(b)?;
             self.block_func_prefix = context.alloc::<u64>(b)?;
             self.block_newline_prefix = context.alloc::<u32>(b)?;
+            self.block_safe_max = context.alloc::<u32>(b)?;
+            self.block_safe_prefix = context.alloc::<u32>(b)?;
             self.block_tokens = context.alloc::<u32>(b)?;
             self.block_token_prefix = context.alloc::<u32>(b)?;
         }
@@ -154,12 +167,15 @@ impl Scratch {
             chunk_func: self.chunk_func.as_ptr(),
             chunk_newlines: self.chunk_newlines.as_ptr(),
             chunk_safe: self.chunk_safe.as_ptr(),
+            chunk_safe_prefix: self.chunk_safe_prefix.as_ptr(),
             chunk_line_prefix: self.chunk_line_prefix.as_ptr(),
             chunk_tokens: self.chunk_tokens.as_ptr(),
             block_func: self.block_func.as_ptr(),
             block_newlines: self.block_newlines.as_ptr(),
             block_func_prefix: self.block_func_prefix.as_ptr(),
             block_newline_prefix: self.block_newline_prefix.as_ptr(),
+            block_safe_max: self.block_safe_max.as_ptr(),
+            block_safe_prefix: self.block_safe_prefix.as_ptr(),
             block_tokens: self.block_tokens.as_ptr(),
             block_token_prefix: self.block_token_prefix.as_ptr(),
         }
@@ -249,7 +265,10 @@ pub struct StageDiagnostics {
     pub block_func_prefix: Vec<u64>,
     pub chunk_newlines: Vec<u32>,
     pub chunk_safe: Vec<u32>,
+    pub chunk_safe_prefix: Vec<u32>,
     pub chunk_tokens: Vec<u32>,
+    pub block_safe_max: Vec<u32>,
+    pub block_safe_prefix: Vec<u32>,
     pub block_tokens: Vec<u32>,
     pub block_token_prefix: Vec<u32>,
     /// `token_count` and `status` after the last synchronised kernel.
@@ -317,7 +336,10 @@ impl GpuLexer {
         let mut block_func_prefix = vec![0; blocks];
         let mut chunk_newlines = vec![0; chunks];
         let mut chunk_safe = vec![0; chunks];
+        let mut chunk_safe_prefix = vec![0; chunks];
         let mut chunk_tokens = vec![0; chunks];
+        let mut block_safe_max = vec![0; blocks];
+        let mut block_safe_prefix = vec![0; blocks];
         let mut block_tokens = vec![0; blocks];
         let mut block_token_prefix = vec![0; blocks];
         let mut counters = [0; 2];
@@ -326,7 +348,10 @@ impl GpuLexer {
         self.scratch.block_func_prefix.download_prefix(&mut block_func_prefix)?;
         self.scratch.chunk_newlines.download_prefix(&mut chunk_newlines)?;
         self.scratch.chunk_safe.download_prefix(&mut chunk_safe)?;
+        self.scratch.chunk_safe_prefix.download_prefix(&mut chunk_safe_prefix)?;
         self.scratch.chunk_tokens.download_prefix(&mut chunk_tokens)?;
+        self.scratch.block_safe_max.download_prefix(&mut block_safe_max)?;
+        self.scratch.block_safe_prefix.download_prefix(&mut block_safe_prefix)?;
         self.scratch.block_tokens.download_prefix(&mut block_tokens)?;
         self.scratch.block_token_prefix.download_prefix(&mut block_token_prefix)?;
         self.scratch.counters.download(&mut counters)?;
@@ -336,7 +361,10 @@ impl GpuLexer {
             block_func_prefix,
             chunk_newlines,
             chunk_safe,
+            chunk_safe_prefix,
             chunk_tokens,
+            block_safe_max,
+            block_safe_prefix,
             block_tokens,
             block_token_prefix,
             counters,
@@ -478,6 +506,7 @@ impl GpuLexer {
             Launch { function: &kernels.scan_chunks, stage: "scan_chunks", grid: blocks },
             Launch { function: &kernels.scan_blocks, stage: "scan_blocks", grid: 1 },
             Launch { function: &kernels.safe_points, stage: "safe_points", grid: blocks },
+            Launch { function: &kernels.safe_blocks, stage: "safe_blocks", grid: 1 },
             Launch { function: &kernels.count_tokens, stage: "count_tokens", grid: blocks },
             Launch { function: &kernels.scan_counts, stage: "scan_counts", grid: 1 },
         ];

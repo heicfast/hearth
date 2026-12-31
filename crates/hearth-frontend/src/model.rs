@@ -21,6 +21,13 @@ pub struct StageModel {
     pub block_func_prefix: Vec<u64>,
     /// `hearth_lex_safe_points`: last whitespace byte in the normal state per chunk.
     pub chunk_safe: Vec<u32>,
+    /// `hearth_lex_safe_points`: over each chunk and every earlier chunk of its block,
+    /// the last safe byte plus one.
+    pub chunk_safe_prefix: Vec<u32>,
+    /// `hearth_lex_safe_points`: each block's largest `chunk_safe_prefix`.
+    pub block_safe_max: Vec<u32>,
+    /// `hearth_lex_safe_blocks`: exclusive prefix of `block_safe_max`.
+    pub block_safe_prefix: Vec<u32>,
     /// `hearth_lex_count_tokens`: tokens owned by each chunk's region.
     pub chunk_tokens: Vec<u32>,
     /// `hearth_lex_count_tokens`: token total per block.
@@ -112,6 +119,24 @@ pub fn model_stages(src: &[u8]) -> StageModel {
         region_start = safe + 1;
     }
 
+    let chunk_safe_prefix: Vec<u32> = chunk_safe
+        .chunks(LEX_BLOCK as usize)
+        .flat_map(|block| {
+            block.iter().scan(0, |running, safe| {
+                *running = (*running).max(safe.wrapping_add(1));
+                Some(*running)
+            })
+        })
+        .collect();
+    let block_safe_max: Vec<u32> =
+        chunk_safe_prefix.chunks(LEX_BLOCK as usize).map(|block| block[block.len() - 1]).collect();
+    let mut block_safe_prefix = Vec::with_capacity(block_safe_max.len());
+    let mut running = 0u32;
+    for total in &block_safe_max {
+        block_safe_prefix.push(running);
+        running = running.max(*total);
+    }
+
     let block_func: Vec<u64> = chunk_func.chunks(LEX_BLOCK as usize).map(compose).collect();
     let block_func_prefix = compose_prefixes(&block_func);
     let mut block_tokens = Vec::with_capacity(block_func.len());
@@ -130,6 +155,9 @@ pub fn model_stages(src: &[u8]) -> StageModel {
         block_func,
         block_func_prefix,
         chunk_safe,
+        chunk_safe_prefix,
+        block_safe_max,
+        block_safe_prefix,
         chunk_tokens,
         block_tokens,
         block_token_prefix,
@@ -165,12 +193,15 @@ const PER_ARRAY_LIMIT: usize = 8;
 /// means every kernel produced the modelled values.
 pub fn compare_stages(run: &crate::lex::StageDiagnostics, model: &StageModel) -> Vec<StageMismatch> {
     let counts = |values: &[u32]| values.iter().copied().map(u64::from).collect::<Vec<_>>();
-    let arrays: [(&'static str, bool, Vec<u64>, Vec<u64>); 8] = [
+    let arrays: [(&'static str, bool, Vec<u64>, Vec<u64>); 11] = [
         ("chunk_func", true, model.chunk_func.clone(), run.chunk_func.clone()),
         ("chunk_newlines", false, counts(&model.chunk_newlines), counts(&run.chunk_newlines)),
         ("block_func", true, model.block_func.clone(), run.block_func.clone()),
         ("block_func_prefix", true, model.block_func_prefix.clone(), run.block_func_prefix.clone()),
         ("chunk_safe", false, counts(&model.chunk_safe), counts(&run.chunk_safe)),
+        ("chunk_safe_prefix", false, counts(&model.chunk_safe_prefix), counts(&run.chunk_safe_prefix)),
+        ("block_safe_max", false, counts(&model.block_safe_max), counts(&run.block_safe_max)),
+        ("block_safe_prefix", false, counts(&model.block_safe_prefix), counts(&run.block_safe_prefix)),
         ("chunk_tokens", false, counts(&model.chunk_tokens), counts(&run.chunk_tokens)),
         ("block_tokens", false, counts(&model.block_tokens), counts(&run.block_tokens)),
         ("block_token_prefix", false, counts(&model.block_token_prefix), counts(&run.block_token_prefix)),
@@ -252,6 +283,24 @@ mod tests {
     }
 
     #[test]
+    fn safe_position_prefixes_cross_blocks_by_their_largest_value() {
+        // Whitespace only at 10 and 5000; the last chunk reports the length.
+        let mut src = vec![b'x'; 6000];
+        src[10] = b' ';
+        src[5000] = b' ';
+        let model = model_stages(&src);
+        let chunks = 6000u32.div_ceil(hearth_abi::LEX_CHUNK);
+        let mut expected_chunk = vec![0u32; chunks as usize];
+        // The prefix restarts in every block; chunk 312 holds the byte at 5000.
+        expected_chunk[..256].fill(11);
+        expected_chunk[312..].fill(5001);
+        *expected_chunk.last_mut().unwrap() = 6001;
+        assert_eq!(model.chunk_safe_prefix, expected_chunk);
+        assert_eq!(model.block_safe_max, vec![11, 6001]);
+        assert_eq!(model.block_safe_prefix, vec![0, 11]);
+    }
+
+    #[test]
     fn empty_input_has_one_chunk_that_owns_nothing() {
         let model = model_stages(b"");
         assert_eq!(model.chunk_safe, vec![0]);
@@ -266,7 +315,10 @@ mod tests {
             block_func_prefix: model.block_func_prefix.clone(),
             chunk_newlines: model.chunk_newlines.clone(),
             chunk_safe: model.chunk_safe.clone(),
+            chunk_safe_prefix: model.chunk_safe_prefix.clone(),
             chunk_tokens: model.chunk_tokens.clone(),
+            block_safe_max: model.block_safe_max.clone(),
+            block_safe_prefix: model.block_safe_prefix.clone(),
             block_tokens: model.block_tokens.clone(),
             block_token_prefix: model.block_token_prefix.clone(),
             counters: [0; 2],

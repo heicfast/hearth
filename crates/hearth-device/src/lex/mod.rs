@@ -7,6 +7,7 @@
 mod scan;
 mod state;
 
+use crate::lex::scan::ScanItem as _;
 use crate::simt::{DeviceSource, block_idx, thread_idx};
 use hearth_abi::tokenizer::Source as _;
 use hearth_abi::{lex_state, tokenizer};
@@ -23,8 +24,8 @@ pub extern "ptx-kernel" fn hearth_lex_scan_chunks(p: LexParams) {
         let c = block_idx() * LEX_BLOCK + thread_idx();
         let active = c < p.chunk_count;
         let (function, newlines) = if active { state::chunk_reduce(p.src, p.len, c) } else { (state::IDENTITY, 0) };
-        let functions = scan::block_scan_compose(function);
-        let lines = scan::block_scan_sum(newlines);
+        let functions = scan::block_scan(function);
+        let lines = scan::block_scan(newlines);
         if active {
             *p.chunk_func.add(c as usize) = function;
             *p.chunk_newlines.add(c as usize) = newlines;
@@ -53,8 +54,8 @@ pub extern "ptx-kernel" fn hearth_lex_scan_blocks(p: LexParams) {
             } else {
                 (state::IDENTITY, 0)
             };
-            let functions = scan::block_scan_compose(block_function);
-            let lines = scan::block_scan_sum(block_newlines);
+            let functions = scan::block_scan(block_function);
+            let lines = scan::block_scan(block_newlines);
             if b < blocks {
                 *p.block_func_prefix.add(b as usize) = state::then(running_function, functions.exclusive);
                 *p.block_newline_prefix.add(b as usize) = running_newlines + lines.exclusive;
@@ -66,9 +67,10 @@ pub extern "ptx-kernel" fn hearth_lex_scan_blocks(p: LexParams) {
     }
 }
 
-/// Records, per chunk, the last whitespace byte in the normal state and the number of
-/// newlines before the chunk. The last chunk reports `len` as its safe point so that
-/// the bytes after the final whitespace belong to a region.
+/// Records, per chunk, the last whitespace byte in the normal state, the prefix
+/// maximum of these positions over the block and the number of newlines before the
+/// chunk. The last chunk reports `len` as its safe point so that the bytes after the
+/// final whitespace belong to a region.
 ///
 /// # Safety
 ///
@@ -83,8 +85,8 @@ pub extern "ptx-kernel" fn hearth_lex_safe_points(p: LexParams) {
         } else {
             (state::IDENTITY, 0)
         };
-        let functions = scan::block_scan_compose(function);
-        let lines = scan::block_scan_sum(newlines);
+        let functions = scan::block_scan(function);
+        let lines = scan::block_scan(newlines);
         if !active {
             return;
         }
@@ -107,8 +109,41 @@ pub extern "ptx-kernel" fn hearth_lex_safe_points(p: LexParams) {
         if c + 1 == p.chunk_count {
             safe = p.len;
         }
+        // Chunks are in ascending order, so the last safe point before a chunk is the
+        // largest safe position among the earlier chunks. The position is stored plus
+        // one, in which form "none" is zero and the value is already the region start.
+        let prefix = scan::block_scan(scan::Max(safe.wrapping_add(1)));
         *p.chunk_safe.add(c as usize) = safe;
+        *p.chunk_safe_prefix.add(c as usize) = prefix.inclusive.0;
         *p.chunk_line_prefix.add(c as usize) = *p.block_newline_prefix.add(block) + lines.exclusive;
+        if thread_idx() == 0 {
+            *p.block_safe_max.add(block) = prefix.total.0;
+        }
+    }
+}
+
+/// Turns the blocks' largest safe positions into their prefix over the blocks.
+///
+/// # Safety
+///
+/// See [`LexParams`]. Launch with one block of [`LEX_BLOCK`] threads after
+/// `hearth_lex_safe_points`.
+#[unsafe(no_mangle)]
+pub extern "ptx-kernel" fn hearth_lex_safe_blocks(p: LexParams) {
+    unsafe {
+        let blocks = LexParams::block_count(p.chunk_count);
+        let mut running = scan::Max(0);
+        let mut base = 0;
+        while base < blocks {
+            let b = base + thread_idx();
+            let block_max = if b < blocks { scan::Max(*p.block_safe_max.add(b as usize)) } else { scan::Max(0) };
+            let prefix = scan::block_scan(block_max);
+            if b < blocks {
+                *p.block_safe_prefix.add(b as usize) = prefix.exclusive.0;
+            }
+            running = scan::Max::combine(running, prefix.total);
+            base += LEX_BLOCK;
+        }
     }
 }
 
@@ -124,16 +159,16 @@ unsafe fn region_bounds(p: LexParams, c: u32) -> Option<(u32, u32)> {
         if end == LEX_NO_SAFE_POINT {
             return None;
         }
-        let mut start = 0;
-        let mut j = c;
-        while j > 0 {
-            j -= 1;
-            let previous = *p.chunk_safe.add(j as usize);
-            if previous != LEX_NO_SAFE_POINT {
-                start = previous + 1;
-                break;
-            }
-        }
+        // The last safe point before chunk `c` lies either in an earlier block, whose
+        // prefix `hearth_lex_safe_blocks` holds, or in chunk `c - 1`'s own prefix.
+        let start = if c == 0 {
+            0
+        } else {
+            let previous = c - 1;
+            let earlier_blocks = *p.block_safe_prefix.add((previous / LEX_BLOCK) as usize);
+            let in_block = *p.chunk_safe_prefix.add(previous as usize);
+            earlier_blocks.max(in_block)
+        };
         Some((start, (end + 1).min(p.len)))
     }
 }
@@ -180,7 +215,7 @@ unsafe fn region_start_line(p: LexParams, start: u32) -> (u32, bool) {
 ///
 /// # Safety
 ///
-/// See [`LexParams`]. `hearth_lex_safe_points` must have run.
+/// See [`LexParams`]. `hearth_lex_safe_blocks` must have run.
 #[unsafe(no_mangle)]
 pub extern "ptx-kernel" fn hearth_lex_count_tokens(p: LexParams) {
     unsafe {
@@ -194,7 +229,7 @@ pub extern "ptx-kernel" fn hearth_lex_count_tokens(p: LexParams) {
             let src = DeviceSource::new(p.src);
             count = tokenizer::walk_region(src, p.len, start, end, 0, false, &mut sink);
         }
-        let counts = scan::block_scan_sum(count);
+        let counts = scan::block_scan(count);
         if active {
             *p.chunk_tokens.add(c as usize) = count;
         }
@@ -220,7 +255,7 @@ pub extern "ptx-kernel" fn hearth_lex_scan_counts(p: LexParams) {
         while base < blocks {
             let b = base + thread_idx();
             let block_count = if b < blocks { *p.block_tokens.add(b as usize) } else { 0 };
-            let counts = scan::block_scan_sum(block_count);
+            let counts = scan::block_scan(block_count);
             if b < blocks {
                 *p.block_token_prefix.add(b as usize) = (running + u64::from(counts.exclusive)) as u32;
             }
@@ -254,7 +289,7 @@ pub extern "ptx-kernel" fn hearth_lex_emit_tokens(p: LexParams) {
         let c = block_idx() * LEX_BLOCK + thread_idx();
         let active = c < p.chunk_count;
         let count = if active { *p.chunk_tokens.add(c as usize) } else { 0 };
-        let counts = scan::block_scan_sum(count);
+        let counts = scan::block_scan(count);
         if !active {
             return;
         }

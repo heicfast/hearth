@@ -1,0 +1,21 @@
+{
+ "run_id": "20261231T233532Z-a3-bench",
+ "account": 3,
+ "username": "heicjpg",
+ "commit": "062296e",
+ "snapshot_match": true,
+ "config": {
+  "mode": "bench",
+  "inputs": [
+   "/kaggle/working/sqlite-amalgamation-3470200/sqlite3.c",
+   "tests/data/realistic.c:128"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "m1-clocks-sqlite-vs-realistic",
+  "commit": "062296e"
+ },
+ "status": "COMPLETE",
+ "wall_seconds": 121.0,
+ "runner_seconds": 228.2
+}
