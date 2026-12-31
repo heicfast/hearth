@@ -1,5 +1,9 @@
 name: gpu (kaggle)
 
+# Runs the GPU validation loop on a Kaggle account chosen at dispatch time. The Kaggle
+# tokens live in the repository secrets KAGGLE_API_TOKEN_1 .. _3; the job passes the
+# selected one to the runner and nothing else.
+
 on:
   workflow_dispatch:
     inputs:
@@ -31,6 +35,7 @@ permissions:
 
 concurrency:
   group: gpu-kaggle-${{ inputs.account }}
+  cancel-in-progress: false
 
 jobs:
   run:
@@ -38,10 +43,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install Kaggle CLI
@@ -51,23 +56,48 @@ jobs:
           KAGGLE_API_TOKEN: ${{ inputs.account == '1' && secrets.KAGGLE_API_TOKEN_1 || inputs.account == '2' && secrets.KAGGLE_API_TOKEN_2 || secrets.KAGGLE_API_TOKEN_3 }}
         run: |
           python3 tools/kaggle/run.py --account "${{ inputs.account }}" --mode "${{ inputs.mode }}" \
-            --iterations "${{ inputs.iterations }}" --tile "${{ inputs.tile }}"
+            --iterations "${{ inputs.iterations }}" --tile "${{ inputs.tile }}" \
+            --label "ci-${{ github.run_id }}"
       - name: Upload results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: kaggle-results-${{ inputs.account }}-${{ github.run_id }}
           path: results/
           if-no-files-found: warn
-      - name: Commit results
-        if: inputs.commit_results && success()
-        permissions:
-          contents: write
+      - name: Fail when verification found mismatches
+        if: inputs.mode == 'test'
+        run: |
+          latest=$(ls -d results/*/ | sort | tail -1)
+          python3 - "$latest/run.json" <<'PY'
+          import json, sys
+          record = json.load(open(sys.argv[1]))
+          mismatches = record.get("verification_mismatches")
+          if not record.get("ok") or mismatches is None or any(m != 0 for m in mismatches):
+              sys.exit(f"GPU verification failed: {record.get('verification_mismatches')} {record.get('error', '')[-500:]}")
+          PY
+
+  commit:
+    name: commit results to main
+    needs: run
+    if: inputs.commit_results
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          name: kaggle-results-${{ inputs.account }}-${{ github.run_id }}
+          path: results
+      - name: Commit
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add results/
           if git diff --cached --quiet; then echo "no results to commit"; exit 0; fi
-          git commit -m "ci: add Kaggle ${{ inputs.mode }} results (account ${{ inputs.account }})"
+          git commit -m "ci: add Kaggle ${{ inputs.mode }} results (account ${{ inputs.account }}, run ${{ github.run_id }})"
           git pull --rebase origin main
           git push origin HEAD:main
