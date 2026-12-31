@@ -83,6 +83,36 @@ Reading: throughput settles near 1.9 GB/s, under one percent of the T4's memory
 bandwidth, so the stage is bound by latency in the byte-at-a-time walker and not by
 bandwidth. Per-kernel driver timing is added next to decide where to optimize.
 
+### 2026-01-01 — Lexer optimization series (18 MB, `realistic.c` ×256, medians of 20)
+
+Per-kernel driver timings in µs; all runs verified with 0 mismatching tokens. Between
+sessions the scan kernels vary by up to 2× at this size (thermal and clock state of
+the rented GPU), so only changes within one kernel family are compared across rows.
+
+| Run | Commit | scan_chunks | safe_points | count_tokens | emit_tokens | Whole stage, median (best) |
+|---|---|---|---|---|---|---|
+| `20261231T220136Z` per-kernel baseline | `8ed443d` content | 991 | 945 | 3,232 | 5,593 | 10.9 ms (9.1 ms) |
+| `20261231T220853Z` register cache behind a shared reference | `6d5d48f` | 484 | — | 23,579 | 24,359 | 49.0 ms (46.0 ms) |
+| `20261231T221447Z` cache owned by the walker, helpers inlined | `ae7f32e` | 567 | 568 | 4,811 | 6,616 | 12.7 ms (9.6 ms) |
+| `20261231T222128Z` byte loads in the walkers, 64-bit keyword key, splice probe at `\` only | `fa002d0` | 962 | 946 | 2,527 | 4,226 | 8.8 ms (8.8 ms) |
+| `20261231T222647Z` further: no line tracking while counting, successor byte on demand | `f2217e3` | 923 | 907 | 2,716 | 4,483 | 9.2 ms (9.2 ms) |
+| `20261231T224150Z` vector token store, hashed keyword lookup | `ca26ce5` | 989 | 967 | 2,899 | 4,129 | 9.1 ms (4.6 ms) |
+
+
+What the series established:
+
+- The two region walkers (`count_tokens`, `emit_tokens`) hold about 77% of the stage.
+  Probes at 4.5 MB (`20261231T223216Z`, `20261231T224150Z`): region lookup 12 µs; walk
+  without stores 444 → 380 µs; walk with stores 777 → 568 µs. The walkers are bound by
+  instruction issue, not by memory latency: a register cache of vector loads made them
+  1.2–1.5× slower while it nearly halved the pure scan loops.
+- Each token was written with three scattered stores; it is now one vector store. Every
+  identifier compared its key with all 37 keywords; a compile-time-verified hash does it
+  in one step.
+- Two changes (skipping line tracking while counting, fetching the successor byte on
+  demand) made no difference beyond session noise.
+- The stage still walks every byte twice. Removing one pass is the next structural step.
+
 ### Earlier runs of the same day
 
 The result directories before the run above record failures on the way to it: the driver

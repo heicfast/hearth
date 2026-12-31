@@ -25,7 +25,9 @@ only when a milestone starts; nothing here is a promise of schedule.
       counts and raw data committed (`docs/BENCHMARKS.md`).
 - [ ] The reference project's lexing stage measured on the same T4 in the same session,
       with the input difference stated.
-- [ ] No silent truncation: token overflow and malformed input produce errors.
+- [x] No silent truncation: a token buffer that is too small produces an overflow error
+      (`results/20261231T221447Z-a2-bench`, `overflow-probe.log`); inputs beyond the
+      length limit are rejected before any launch.
 
 ## M2 — Preprocessor on the GPU
 
