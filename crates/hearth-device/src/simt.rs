@@ -187,39 +187,28 @@ pub fn word_byte(words: &[u32; 4], index: u32) -> u8 {
     (word >> ((index & 3) * 8)) as u8
 }
 
-/// Source text in device memory. One aligned 16-byte load fills a cache that serves
-/// the bytes of that group, so a walker's dependent byte reads stop at the cache after
-/// the first of them. The walker owns the value and selects words by index, which keeps
-/// the cache in registers.
+/// Source text in device memory, read one byte at a time through the read-only cache.
+/// Walkers measured faster with plain byte loads than with a register cache: they are
+/// bound by instruction throughput, and consecutive bytes hit the cache anyway.
 #[derive(Clone, Copy)]
 pub struct DeviceSource {
     ptr: *const u8,
-    /// Group of 16 bytes currently cached; `u32::MAX` when nothing is.
-    group: u32,
-    words: [u32; 4],
 }
 
 impl DeviceSource {
     /// # Safety
     ///
-    /// See [`load_nc_u32x4`]: `ptr` must have 16-byte alignment and allocated slack to
-    /// the end of its 16-byte group.
+    /// `ptr` must address the whole input.
     #[inline(always)]
     pub unsafe fn new(ptr: *const u8) -> Self {
-        Self { ptr, group: u32::MAX, words: [0; 4] }
+        Self { ptr }
     }
-
 }
 
 impl hearth_abi::tokenizer::Source for DeviceSource {
     #[inline(always)]
     unsafe fn byte(&mut self, index: u32) -> u8 {
-        let group = index >> 4;
-        if self.group != group {
-            self.words = unsafe { load_nc_u32x4(self.ptr.add((group << 4) as usize)) };
-            self.group = group;
-        }
-        word_byte(&self.words, index & 15)
+        unsafe { load_nc_u8(self.ptr.add(index as usize)) }
     }
 }
 

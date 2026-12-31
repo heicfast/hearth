@@ -98,9 +98,10 @@ unsafe fn logical<S: Source + ?Sized>(src: &mut S, len: u32, mut i: u32) -> (u8,
             if i >= len {
                 return (0, i);
             }
-            let splice = splice_len(&mut *src, len, i);
+            let byte = src.byte(i);
+            let splice = if byte == b'\\' { splice_len(&mut *src, len, i) } else { 0 };
             if splice == 0 {
-                return (src.byte(i), i);
+                return (byte, i);
             }
             i += splice;
         }
@@ -184,23 +185,26 @@ unsafe fn skip_literal<S: Source + ?Sized>(src: &mut S, len: u32, quote: u8, mut
     }
 }
 
-/// Key of `text` for [`KEYWORD_KEYS`]: bytes in little-endian order, length in the top
-/// byte.
-const fn keyword_key(text: &[u8]) -> u128 {
-    let mut key = (text.len() as u128) << 120;
+/// First eight bytes of `text` in little-endian order. Together with the length this
+/// identifies every keyword: the longest, `_Imaginary`, differs from all shorter ones
+/// within its first eight bytes.
+const fn keyword_key(text: &[u8]) -> u64 {
+    let mut key = 0u64;
     let mut i = 0;
-    while i < text.len() {
-        key |= (text[i] as u128) << (8 * i);
+    while i < 8 && i < text.len() {
+        key |= (text[i] as u64) << (8 * i);
         i += 1;
     }
     key
 }
 
-static KEYWORD_KEYS: [u128; TokenKind::KEYWORDS.len()] = {
-    let mut keys = [0; TokenKind::KEYWORDS.len()];
+/// `(key, length)` of every keyword, in [`TokenKind::KEYWORDS`] order.
+static KEYWORD_KEYS: [(u64, u32); TokenKind::KEYWORDS.len()] = {
+    let mut keys = [(0u64, 0u32); TokenKind::KEYWORDS.len()];
     let mut i = 0;
     while i < keys.len() {
-        keys[i] = keyword_key(TokenKind::KEYWORD_NAMES[i].as_bytes());
+        let name = TokenKind::KEYWORD_NAMES[i].as_bytes();
+        keys[i] = (keyword_key(name), name.len() as u32);
         i += 1;
     }
     keys
@@ -216,30 +220,31 @@ static KEYWORD_KEYS: [u128; TokenKind::KEYWORDS.len()] = {
 unsafe fn lex_identifier<S: Source + ?Sized>(src: &mut S, len: u32, mut i: u32, line: &mut u32) -> (TokenKind, u32) {
     unsafe {
         let start = i;
-        let mut key: u128 = 0;
+        let mut key: u64 = 0;
         while i < len {
-            let splice = splice_len(&mut *src, len, i);
-            if splice != 0 {
-                *line += 1;
-                i += splice;
-                continue;
-            }
             let byte = src.byte(i);
+            if byte == b'\\' {
+                let splice = splice_len(&mut *src, len, i);
+                if splice != 0 {
+                    *line += 1;
+                    i += splice;
+                    continue;
+                }
+            }
             if !is_ident_continue(byte) {
                 break;
             }
             let offset = i - start;
-            if offset < 15 {
-                key |= (byte as u128) << (8 * offset);
+            if offset < 8 {
+                key |= (byte as u64) << (8 * offset);
             }
             i += 1;
         }
         let count = i - start;
-        let key = if count < 15 { key | (count as u128) << 120 } else { 0 };
         let mut kind = TokenKind::Identifier;
         let mut k = 0;
         while k < KEYWORD_KEYS.len() {
-            if KEYWORD_KEYS[k] == key {
+            if KEYWORD_KEYS[k] == (key, count) {
                 kind = TokenKind::KEYWORDS[k];
             }
             k += 1;
@@ -260,13 +265,15 @@ unsafe fn lex_number<S: Source + ?Sized>(src: &mut S, len: u32, mut i: u32, line
         let mut previous = src.byte(i);
         i += 1;
         while i < len {
-            let splice = splice_len(&mut *src, len, i);
-            if splice != 0 {
-                *line += 1;
-                i += splice;
-                continue;
-            }
             let byte = src.byte(i);
+            if byte == b'\\' {
+                let splice = splice_len(&mut *src, len, i);
+                if splice != 0 {
+                    *line += 1;
+                    i += splice;
+                    continue;
+                }
+            }
             let continues = is_ident_continue(byte)
                 || byte == b'.'
                 || (matches!(byte, b'+' | b'-') && matches!(previous, b'e' | b'E' | b'p' | b'P'));
@@ -482,7 +489,7 @@ where
                 i += 1;
                 continue;
             }
-            let splice = splice_len(&mut src, len, i);
+            let splice = if byte == b'\\' { splice_len(&mut src, len, i) } else { 0 };
             if splice != 0 {
                 line += 1;
                 i += splice;
