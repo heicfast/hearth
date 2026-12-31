@@ -102,15 +102,17 @@ def remove_stale_datasets(kaggle: "Kaggle", username: str, keep: str) -> None:
 
 
 def wait_for_dataset(kaggle: "Kaggle", reference: str) -> None:
-    """Waits until a newly created dataset is processed."""
+    """Waits until a newly created dataset is processed. Until then Kaggle answers the
+    status request with an error, so only an explicit `ready` ends the wait."""
     deadline = time.time() + 180
     while True:
-        state = kaggle.cli("datasets", "status", reference).strip()
-        if state == "ready":
+        result = subprocess.run([sys.executable, "-I", "-m", "kaggle", "datasets", "status", reference], env=kaggle.env, capture_output=True, text=True)
+        state = result.stdout.strip()
+        if result.returncode == 0 and state == "ready":
             return
         if time.time() > deadline:
-            fail(f"dataset {reference} is not ready: {state}")
-        print(f"dataset: {state}", flush=True)
+            fail(f"dataset {reference} is not ready: {state or result.stderr.strip()}")
+        print(f"dataset {reference}: {state or result.stderr.strip().splitlines()[0] if result.stderr.strip() else 'pending'}", flush=True)
         time.sleep(5)
 
 
