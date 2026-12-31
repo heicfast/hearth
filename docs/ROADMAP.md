@@ -10,15 +10,17 @@ only when a milestone starts; nothing here is a promise of schedule.
 - [x] `hearth-gpu`: driver bindings with typed errors; context, module, memory, launch, timing.
 - [x] `hearth-device`: SIMT primitives (warp vote/shuffle, barriers, shared memory, scoped atomics and fences, read-only loads, wide stores).
 - [x] Build script compiles the device crate to PTX; `ptxas` validates it for `sm_75`.
-- [ ] CI on GitHub: format, lint, host tests, device build, secret scan, dependency audit.
-- [ ] Kaggle runner: snapshot → dataset → notebook → results, with a quota log.
+- [x] CI on GitHub: format, lint, host tests, device build, secret scan, dependency audit.
+- [x] Kaggle runner: snapshot → dataset → notebook → results, with a quota log and a
+      check that the kernel ran the uploaded snapshot.
 
 ## M1 — GPU lexer
 
-- [ ] Token stream identical to the host reference lexer on every file of the test
-      corpus and on every generated boundary case (token straddling a chunk boundary at
-      each offset, unterminated literals, nested comment endings, digraphs, whitespace-free
-      runs longer than a chunk).
+- [x] Token stream identical to the host reference lexer on `tests/data/boundary.c`
+      (first verified run `results/20261231T212655Z-a2-test`, 0 of 397 tokens differ).
+- [ ] The same on a generated corpus: every token form placed at every offset inside a
+      chunk, unterminated literals, nested comment endings, digraphs, whitespace-free
+      runs longer than a chunk.
 - [ ] Throughput measured on T4 for 64 KiB … 16 MiB inputs, warm and cold, with sample
       counts and raw data committed.
 - [ ] The reference project's lexing stage measured on the same T4 in the same session,

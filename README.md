@@ -12,7 +12,7 @@ the CUDA driver at run time. The design and its constraints are recorded in
 
 | Stage | State |
 |---|---|
-| Lexical scan and tokenization on the GPU | implemented; differential tests against the host reference lexer; benchmarked on NVIDIA T4 |
+| Lexical scan and tokenization on the GPU | implemented; token stream verified identical to the host reference lexer on the boundary corpus on an NVIDIA T4 (first run 2027-01-01); throughput measurement and the comparison with the reference project are open |
 | Preprocessing, parsing, code generation, ELF emission | not started; see `docs/ROADMAP.md` |
 
 ## Requirements
