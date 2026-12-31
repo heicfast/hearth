@@ -12,10 +12,16 @@ fn repo_root() -> PathBuf {
 
 /// Runs `program` with `args` in the repository root and fails loudly.
 fn step(name: &str, program: &str, args: &[&str], env: &[(&str, &str)]) -> Result<(), String> {
+    step_in("", name, program, args, env)
+}
+
+/// Like [`step`], run inside `directory` below the repository root. The working
+/// directory decides which `rust-toolchain.toml` applies.
+fn step_in(directory: &str, name: &str, program: &str, args: &[&str], env: &[(&str, &str)]) -> Result<(), String> {
     println!("==> {name}");
     let status = Command::new(program)
         .args(args)
-        .current_dir(repo_root())
+        .current_dir(repo_root().join(directory))
         .envs(env.iter().copied())
         .status()
         .map_err(|error| format!("cannot start {program}: {error}"))?;
