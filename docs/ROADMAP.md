@@ -23,8 +23,10 @@ only when a milestone starts; nothing here is a promise of schedule.
       runs longer than a chunk (`results/20261231T215513Z-a2-bench`).
 - [x] Throughput measured on T4 for 64 KiB … 16 MiB inputs, warm and cold, with sample
       counts and raw data committed (`docs/BENCHMARKS.md`).
-- [ ] The reference project's lexing stage measured on the same T4 in the same session,
-      with the input difference stated.
+- [x] The reference project's lexing stage measured on the same T4 in the same session,
+      with the input difference stated (`docs/BENCHMARKS.md`, comparison section).
+- [ ] Close the gap to the reference lexer on SQLite's source: the reference reaches
+      1.4–1.8 GB/s on its preprocessed input, Hearth 0.7 GB/s median on the raw file.
 - [x] No silent truncation: a token buffer that is too small produces an overflow error
       (`results/20261231T221447Z-a2-bench`, `overflow-probe.log`); inputs beyond the
       length limit are rejected before any launch.

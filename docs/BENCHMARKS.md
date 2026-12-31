@@ -113,6 +113,42 @@ What the series established:
   demand) made no difference beyond session noise.
 - The stage still walks every byte twice. Removing one pass is the next structural step.
 
+### 2026-01-01 — Comparison with the reference compiler's lexing stages
+
+Runs `results/20261231T231830Z-a2-bench/` (Hearth commit `3b27809`) and
+`results/20261231T232421Z-a2-bench/` (commit `11a8c0a`, after the specialized comment
+and literal skipping). The reference compiler (`gpucc`, commit `15c7fcf`, built with nvcc 13.2 for `sm_75`, Arch D)
+and Hearth ran on the same T4 in the same session. Its `--profile` output reports the
+DFA scan (`DFA`) and the tokenization (`Tok`) separately; both are listed.
+
+| Input | Reference: bytes lexed | DFA + Tok | Hearth: bytes lexed | Median (best) |
+|---|---|---|---|---|
+| `realistic.c` | 60 KB after its preprocessor | 0.04 + 0.30 = 0.34 ms (0.05 + 0.32 = 0.37 ms) | 70,952 raw | 0.14 ms (0.19 ms) |
+| `sqlite3.c` (SQLite 3.47.2 amalgamation, 9,195,458 bytes) | 2.58 MB after its preprocessor | 0.16 + 1.26 = 1.42 ms (0.25 + 1.54 = 1.79 ms) | 9,195,458 raw | 13.1 ms (14.0 ms); best 6.5 ms |
+
+Input difference, stated: the reference lexes the output of its own preprocessor, which
+strips comments and expands macros (9.2 MB become 2.58 MB, 645,353 tokens); Hearth
+lexes the raw file (1,127,737 tokens) because its preprocessor is a later milestone.
+Per byte of what each side lexes, the reference runs at 1.4–1.8 GB/s and Hearth at
+0.66–0.70 GB/s median on this file (1.4–1.6 GB/s in its best iterations), against about
+2 GB/s on Hearth's realistic corpus.
+
+Reading: on the small input Hearth's whole stage is faster than the reference's two
+lexing stages; on SQLite the reference's lexer is several times faster per byte when
+Hearth's median is compared, and equal per byte when Hearth's fastest iterations are.
+Hearth's iterations of this file fall into two groups exactly 2 ms apart in ratio,
+which is the signature of a change in the GPU's clock during the run rather than of
+the input; the reference reports one measurement per stage, taken in whatever clock
+state its process found. The clock state of every iteration is therefore recorded
+from the runs of 2027-01-01 on (`run.json`, `bench_clock_mhz`); until that record
+exists, the size of the gap is not settled.
+
+The reference's host link step fails on inputs without `main`, so its exit code is 1
+although its GPU stages completed and the profile was printed; its complete SQLite
+pipeline in these sessions: preprocess 62–98 ms, declarations 29–48 ms, sort 35 ms,
+parse to IR 34–50 ms, register allocation 4–5 ms, lowering 8–11 ms, ELF 0.7 ms; GPU
+total 0.2 s.
+
 ### Earlier runs of the same day
 
 The result directories before the run above record failures on the way to it: the driver
