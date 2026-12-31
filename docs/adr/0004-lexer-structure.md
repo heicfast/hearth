@@ -33,7 +33,13 @@ tokenize, and it must produce tokens in source order with correct line numbers.
    last whitespace byte that lies in the normal state (its safe point). Thread `c`
    tokenizes the bytes after the latest safe point at or before chunk `c-1` up to and
    including the safe point of chunk `c`. Every token therefore belongs to exactly one
-   region and no token is cut; a chunk without a safe point owns nothing.
+   region and no token is cut; a chunk without a safe point owns nothing. The latest
+   safe point before a chunk is found through stored prefix maxima: the safe-point
+   kernel scans the positions within each block and a further kernel prefixes the
+   block maxima, so the start of a region is two loads. (Until 2027-01-01 each thread
+   walked back chunk by chunk, which cost as much as the comment before it: comment
+   text holds no safe points, and the SQLite amalgamation begins with a comment block
+   of thousands of lines.)
 
 5. **Count, then emit.** A kernel counts the tokens of every region without writing
    them; a block scan turns the counts into output offsets; the host sizes the token

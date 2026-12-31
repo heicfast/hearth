@@ -234,6 +234,8 @@ pub struct BenchRun {
     /// Wall-clock time (milliseconds since the Unix epoch) at the start of each
     /// iteration, so that a sample can be related to a GPU clock log taken beside it.
     pub wall_ms: Vec<u128>,
+    /// Runs of the warm-up that preceded the timed iterations.
+    pub warmup_iterations: u32,
     /// Driver-measured time of each kernel per iteration, in [`KERNEL_NAMES`] order.
     pub kernel_samples: Vec<[Duration; KERNEL_NAMES.len()]>,
     pub token_count: u32,
@@ -303,9 +305,10 @@ impl GpuLexer {
     /// Times each probe kernel on `src` `iterations` times, after a complete counting
     /// pass so that the regions are known. Returns the samples per probe in
     /// [`PROBE_NAMES`] order.
-    pub fn probe(&mut self, src: &[u8], iterations: u32) -> Result<Vec<Vec<Duration>>> {
+    pub fn probe(&mut self, src: &[u8], iterations: u32, warmup: Duration) -> Result<Vec<Vec<Duration>>> {
         let len = self.prepare(src)?;
         self.run_count(len)?;
+        self.warm_up(len, warmup)?;
         let slots = self.chunks as usize * 16;
         let buffer = self.context.alloc::<Token>(slots)?;
         let params = LexParams { tokens: buffer.as_ptr(), ..self.count_params(len) };
@@ -419,10 +422,28 @@ impl GpuLexer {
         Ok(LexOutput { tokens, timing: Timing { upload, kernels, download, total } })
     }
 
+    /// Loads the device with the stage for at least `warmup`, so that the timed
+    /// iterations run in the sustained clock state rather than during the clock's
+    /// ramp-up. Returns the number of runs.
+    fn warm_up(&mut self, len: u32, warmup: Duration) -> Result<u32> {
+        let started = Instant::now();
+        let mut runs = 0;
+        loop {
+            self.run_count(len)?;
+            self.run_emit(len)?;
+            self.context.synchronize()?;
+            runs += 1;
+            if started.elapsed() >= warmup {
+                return Ok(runs);
+            }
+        }
+    }
+
     /// Runs the stage `iterations` times over `src` with warm scratch buffers and
     /// returns the kernel time of every iteration together with the final token
-    /// stream. The first run sizes the token buffer; later runs reuse it.
-    pub fn bench(&mut self, src: &[u8], iterations: u32) -> Result<BenchRun> {
+    /// stream. The first run sizes the token buffer, a warm-up of `warmup` brings the
+    /// device into its sustained state, and the timed iterations reuse the buffers.
+    pub fn bench(&mut self, src: &[u8], iterations: u32, warmup: Duration) -> Result<BenchRun> {
         let len = self.prepare(src)?;
         self.run_count(len)?;
         let mut counters = [0u32; 2];
@@ -432,6 +453,7 @@ impl GpuLexer {
             .capacity_limit
             .map_or(self.scratch.tokens.len() as u32, |cap| (self.scratch.tokens.len() as u32).min(cap));
 
+        let warmup_iterations = self.warm_up(len, warmup)?;
         let mut samples = Vec::with_capacity(iterations as usize);
         let mut wall_ms = Vec::with_capacity(iterations as usize);
         let mut kernel_samples = Vec::with_capacity(iterations as usize);
@@ -463,7 +485,7 @@ impl GpuLexer {
         self.scratch.counters.download(&mut counters)?;
         let (tokens, status) = self.collect(counters[0])?;
         check_status(status, counters[0], self.token_capacity)?;
-        Ok(BenchRun { tokens, samples, wall_ms, kernel_samples, token_count: counters[0] })
+        Ok(BenchRun { tokens, samples, wall_ms, warmup_iterations, kernel_samples, token_count: counters[0] })
     }
 
     fn prepare(&mut self, src: &[u8]) -> Result<u32> {

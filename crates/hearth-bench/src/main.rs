@@ -44,9 +44,13 @@ enum Command {
         /// Repeat factor for inputs without their own :N suffix.
         #[arg(long, default_value_t = 1)]
         tile: usize,
-        /// Timed iterations per input after warm-up.
+        /// Timed iterations per input.
         #[arg(long, default_value_t = 20)]
         iterations: u32,
+        /// Load the device with the input for this long before the timed iterations,
+        /// so that they run in the sustained clock state.
+        #[arg(long, default_value_t = 1000)]
+        warmup_ms: u64,
         /// Compare the GPU tokens with the reference lexer.
         #[arg(long)]
         verify: bool,
@@ -63,6 +67,9 @@ enum Command {
         /// Timed launches per probe.
         #[arg(long, default_value_t = 20)]
         iterations: u32,
+        /// Load the device with the input for this long before the timed launches.
+        #[arg(long, default_value_t = 1000)]
+        warmup_ms: u64,
     },
     /// Describe the GPU and the kernel module without running anything.
     Info,
@@ -102,6 +109,8 @@ struct InputResult {
     samples_ns: Vec<u128>,
     /// Unix time in milliseconds at the start of each iteration.
     sample_wall_ms: Vec<u128>,
+    /// Runs of the warm-up before the timed iterations.
+    warmup_iterations: u32,
     /// Driver-measured time of each kernel; one entry per kernel.
     kernels: Vec<KernelTimes>,
     mismatches: Option<usize>,
@@ -222,7 +231,7 @@ fn nanos(duration: Duration) -> u128 {
 
 /// Times the probe kernels on each input and prints their medians.
 fn probe(cli: &Cli) -> Result<(), Box<dyn std::error::Error>> {
-    let Command::Probe { inputs, iterations } = &cli.command else {
+    let Command::Probe { inputs, iterations, warmup_ms } = &cli.command else {
         return Err("probe called without the probe command".into());
     };
     let (context, module) = hearth_gpu::open_device(cli.device)?;
@@ -234,7 +243,7 @@ fn probe(cli: &Cli) -> Result<(), Box<dyn std::error::Error>> {
         for _ in 0..repeats {
             source.extend_from_slice(&base);
         }
-        let samples = lexer.probe(&source, *iterations)?;
+        let samples = lexer.probe(&source, *iterations, Duration::from_millis(*warmup_ms))?;
         println!("{}:{repeats}: {} bytes", path.display(), source.len());
         for (name, times) in hearth_frontend::PROBE_NAMES.iter().zip(samples) {
             let mut micros = times.iter().map(|t| t.as_secs_f64() * 1e6).collect::<Vec<_>>();
@@ -260,7 +269,7 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
     });
     let mut results = Vec::new();
 
-    if let Command::Lex { inputs, tile, iterations, verify, token_capacity } = &cli.command {
+    if let Command::Lex { inputs, tile, iterations, warmup_ms, verify, token_capacity } = &cli.command {
         for path in inputs {
             let (path, repeats) = input_spec(path, *tile)?;
             let base = std::fs::read(&path)?;
@@ -319,7 +328,7 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
             }
             let stage_differences = stage_differences(&mut lexer, &source);
             let arrays = StageArrays::from(lexer.diagnostics()?);
-            let bench = lexer.bench(&source, *iterations)?;
+            let bench = lexer.bench(&source, *iterations, Duration::from_millis(*warmup_ms))?;
             results.push(InputResult {
                 path: format!("{}:{repeats}", path.display()),
                 bytes: source.len(),
@@ -332,6 +341,7 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
                 },
                 samples_ns: bench.samples.iter().map(|sample| nanos(*sample)).collect(),
                 sample_wall_ms: bench.wall_ms.clone(),
+                warmup_iterations: bench.warmup_iterations,
                 kernels: kernel_times(&bench),
                 mismatches,
                 mismatch_details: details,

@@ -33,7 +33,7 @@ host (stable Rust 1.101)                         device (nightly Rust → PTX)
 | Stage | Input → output | Parallelisation |
 |---|---|---|
 | 1. Scan and tokenize | source bytes → tokens | prefix scan over per-chunk state functions, then one thread per region |
-| 2. Preprocess | tokens → expanded text | per translation unit with shared header cache |
+| 2. Preprocess | tokens → preprocessed tokens | directive decode in parallel, one sequential walk per translation unit, expansion in parallel over token ranges (`docs/adr/0005-preprocessor-structure.md`) |
 | 3. Structural index | tokens → brace match table | depth prefix sum, radix sort |
 | 4. Declaration pass | tokens → types, layouts, symbol tables | one warp per translation unit |
 | 5. Parse to IR | tokens + declarations → IR per function | work stealing, one warp per function, giant functions split |
@@ -57,26 +57,39 @@ Only stage 1 is implemented at the time of writing; see `docs/ROADMAP.md`.
 
 ## Stage 1: scan and tokenize
 
-Lexical state is one of eight values: normal, line comment, block comment, block comment
-after `*`, string, string after `\`, character literal, character literal after `\`. The
-per-byte transition is a total function on these states, so a run of bytes is itself a
-function from entry state to exit state. Eight states need three bits each; a function
-is 24 bits and fits in a `u32`.
+Lexical state is one of thirteen values (normal, backslash, slash, slash then backslash,
+line comment, line comment then backslash, block comment, block comment after `*`, block
+comment after `*` then backslash, string, string after `\`, character, character after
+`\`). A carriage return is transparent in the backslash states, so `\r\n` splices a line
+inside every context. The per-byte transition is a total function on these states, so a
+run of bytes is itself a function from entry state to exit state: 13 × 4 bits in a `u64`.
+The machine and the tokenizer are shared code (`hearth-abi`), used by the device kernels,
+the host tests and the reference comparison.
 
-1. `scan_chunks`: thread `c` reduces its 16-byte chunk to `func[c]` and the block
-   performs an inclusive scan of these functions; the block's total is written to
-   `block_func[]`.
-2. `scan_blocks`: one block turns block totals into exclusive prefixes.
-3. `find_regions`: with entry states known, thread `c` records the last whitespace byte
-   in the normal state in its chunk (`safe[c]`), or "none".
-4. `tokenize`: thread `c` owns the bytes after the latest safe point before `c` up to and
-   including `safe[c]`. It walks the bytes with the same transition function, so comments
-   and literals are skipped exactly as the scan classified them, and emits tokens through
-   warp-level compaction.
+Six kernels produce the tokens, in launch order:
 
-A token is eight bytes: `offset: u32`, `kind: u8`, `flags: u8`, `len: u16`. Tokens are
-ordered by offset within each warp's batch and batches are ordered by warp; the host or
-the next stage sorts by offset if strict order is required (one radix pass).
+| Kernel | Grid | Work |
+|---|---|---|
+| `hearth_lex_scan_chunks` | one thread per 16-byte chunk | chunk function and newline count; block scans give the block totals |
+| `hearth_lex_scan_blocks` | one block | exclusive prefixes of the block totals |
+| `hearth_lex_safe_points` | one thread per chunk | last whitespace byte in the normal state per chunk, its prefix maximum over the block, newline prefix |
+| `hearth_lex_safe_blocks` | one block | exclusive prefix of the blocks' largest safe positions |
+| `hearth_lex_count_tokens` | one thread per chunk | tokens in the chunk's region, reduced per block |
+| `hearth_lex_scan_counts` | one block | exclusive token prefix per block |
+| `hearth_lex_emit_tokens` | one thread per chunk | walks the regions again and stores the tokens in source order |
+
+Thread `c` tokenizes the bytes after the last safe point before chunk `c` up to and
+including its own safe point. Every token belongs to exactly one region and no token is
+cut. The last safe point before a chunk is the larger of two stored values (the prefix
+of earlier blocks and the prefix inside the block), so no thread searches for it.
+
+A token is 16 bytes: `off: u32`, `len: u32`, `line: u32`, `kind: u16`, `flags: u16`. Kernels
+store it with one vector instruction. The counting pass sizes the token buffer exactly
+before the emitting pass runs; a buffer that is too small produces an overflow status,
+never a truncated stream.
+
+Every intermediate array has a host model (`hearth-frontend/src/model.rs`) that the
+benchmark compares with the device's after a run. See `docs/adr/0004-lexer-structure.md`.
 
 ## Toolchain constraints
 

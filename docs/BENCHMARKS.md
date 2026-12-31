@@ -134,20 +134,49 @@ Per byte of what each side lexes, the reference runs at 1.4–1.8 GB/s and Heart
 2 GB/s on Hearth's realistic corpus.
 
 Reading: on the small input Hearth's whole stage is faster than the reference's two
-lexing stages; on SQLite the reference's lexer is several times faster per byte when
-Hearth's median is compared, and equal per byte when Hearth's fastest iterations are.
-Hearth's iterations of this file fall into two groups exactly 2 ms apart in ratio,
-which is the signature of a change in the GPU's clock during the run rather than of
-the input; the reference reports one measurement per stage, taken in whatever clock
-state its process found. The clock state of every iteration is therefore recorded
-from the runs of 2027-01-01 on (`run.json`, `bench_clock_mhz`); until that record
-exists, the size of the gap is not settled.
+lexing stages. On SQLite the comparison depends on the GPU's clock during Hearth's
+iterations, which the earlier runs did not record; the next section settles it.
 
 The reference's host link step fails on inputs without `main`, so its exit code is 1
 although its GPU stages completed and the profile was printed; its complete SQLite
 pipeline in these sessions: preprocess 62–98 ms, declarations 29–48 ms, sort 35 ms,
 parse to IR 34–50 ms, register allocation 4–5 ms, lowering 8–11 ms, ELF 0.7 ms; GPU
 total 0.2 s.
+
+### 2027-01-01 — The GPU's clock during a run, and the order of inputs
+
+Run `results/20261231T233532Z-a3-bench/` (commit `062296e`): two inputs of the same
+size in one session, with the clock, power and throttle state of the T4 sampled every
+200 ms beside the benchmark and the clock of every iteration looked up from it
+(`run.json`: `clocks`, `bench_clock_mhz`). Both inputs: 0 mismatches.
+
+| Input | Bytes | Clock of all 20 iterations | Median | Kernels: count / emit |
+|---|---|---|---|---|
+| `sqlite3.c` (measured first) | 9,195,458 | 930 MHz | 8.41 ms | 3.65 / 3.99 ms |
+| `realistic.c:128` (measured second) | 9,081,856 | 1590 MHz | 1.88 ms | 0.59 / 0.79 ms |
+
+The clock log of the benchmark step shows the device raising its clock under load in
+steps: one row at 300 MHz (reported as idle), one at 585 MHz, six at 930 MHz, then
+1575 and 1590 MHz, with no throttle reason reported. In the earlier runs of this file
+the iterations fell into two groups a factor of two apart (13.1 ms and 6.5 ms); that
+factor is the clock, not the input. The reference compiler measures each stage once,
+in the clock state its process finds, which at the start of a process is the low one.
+
+Reading of the comparison above with the clock known: at 930 MHz Hearth lexes the raw
+SQLite file in 8.4 ms; scaled by the clock to 1590 MHz that is 4.9 ms, or 1.9 GB/s,
+above the reference's 1.4–1.8 GB/s for the stages that lex its preprocessed 2.58 MB.
+A direct measurement of this file at 1590 MHz is still to be made; the benchmark will
+warm the device before its first input so that every input is measured in the
+sustained clock state.
+
+What remains is a difference between the two inputs at the same clock. The probes ran
+at 1590 MHz on both: the counting walk takes 1.84 ms on `sqlite3.c` and 0.59 ms on
+`realistic.c:128` for the same number of bytes, and the search for the regions'
+starts took 98 µs against 15 µs. The latter had a cause and is fixed (the next
+section); the former is open. The files differ in composition: 44% of the SQLite
+file's bytes are comments against 12% in the generated corpus, which has 24%
+whitespace against 15%, and the corpus carries 2.1 million tokens against 1.1
+million.
 
 ### Earlier runs of the same day
 
