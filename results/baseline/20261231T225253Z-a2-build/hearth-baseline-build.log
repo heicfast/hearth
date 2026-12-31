@@ -1,0 +1,18 @@
+[{"stream_name":"stdout","time":3.027986553,"data":"[baseline 22:53:43] cuda-fetch: /usr/bin/python3 /kaggle/input/gpucc-src-20261231t225253z/fetch_cuda.py --prefix /root/.cache/hearth/cuda\n"}
+,{"stream_name":"stdout","time":40.421823796,"data":"[baseline 22:54:20] cuda-fetch: exit 0 in 37.4s\n"}
+,{"stream_name":"stdout","time":40.421855335,"data":"[baseline 22:54:20] gcc-version: gcc --version\n"}
+,{"stream_name":"stdout","time":40.476468154,"data":"[baseline 22:54:20] gcc-version: exit 0 in 0.1s\n"}
+,{"stream_name":"stdout","time":40.47649226,"data":"[baseline 22:54:20] nvcc-version: nvcc --version\n"}
+,{"stream_name":"stdout","time":40.480254299,"data":"[baseline 22:54:20] nvcc-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":40.480276701,"data":"[baseline 22:54:20] build: make -j4 NVCC=nvcc -I/root/.cache/hearth/cuda/include/cccl GPU_ARCH=sm_75 build/gpucc\n"}
+,{"stream_name":"stdout","time":777.6167316,"data":"[baseline 23:06:38] build: exit 0 in 737.1s\n"}
+,{"stream_name":"stdout","time":777.621747607,"data":"[baseline 23:06:38] gpucc-help: /kaggle/working/gpucc --help\n"}
+,{"stream_name":"stdout","time":777.637057042,"data":"[baseline 23:06:38] gpucc-help: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":777.637211692,"data":"[baseline 23:06:38] done: ok=True\n"}
+,{"stream_name":"stderr","time":780.292469287,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":780.292505824,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":780.628401144,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":780.628431161,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":781.644238453,"data":"[NbConvertApp] Converting notebook __script__.ipynb to html\n"}
+,{"stream_name":"stderr","time":782.889357977,"data":"[NbConvertApp] Writing 293423 bytes to __results__.html\n"}
+]

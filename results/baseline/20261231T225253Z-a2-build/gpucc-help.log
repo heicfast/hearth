@@ -1,0 +1,21 @@
+Usage: gpucc [options] file1.c [file2.c ...] [@filelist.txt]
+
+Common options:
+  -o <file>              Output executable (or object file with -c)
+  -c                     Compile to .o object file(s) without linking
+  --outdir <dir>         Write compiled .o files into <dir>
+  --emit-archive <a.a>   Write compiled objects directly to a GNU ar archive
+  -I<dir>, -isystem <d>  Add header search path
+  -D<name[=val]>         Define preprocessor macro
+  -include <header>      Force-include header before compilation
+  -l<lib>, -L<dir>       Pass library / search path to linker
+  --profile              Print per-stage GPU pipeline timings
+  -h, --help             Show this help message
+
+Advanced & daemon options:
+  --arch=A|B|C|D         Select GPU backend architecture (default: D)
+  --batch-size <N>       Max translation units per GPU wave (default: 96)
+  --daemon               Run persistent GPU compiler daemon
+  --client               Compile via resident daemon (or set GPUCC_DAEMON=1)
+  --daemon-stop          Stop running daemon
+  --daemon-sock <path>   Custom Unix socket path for daemon

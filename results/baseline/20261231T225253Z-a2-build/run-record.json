@@ -1,0 +1,9 @@
+{
+ "run_id": "20261231T225253Z-a2-build",
+ "account": 2,
+ "username": "heicfast",
+ "reference_commit": "15c7fcf",
+ "status": "COMPLETE",
+ "binary_sha256": "6ec316e7c55da3cb9b4d445429bfd7235d99e169b840ce3c2b329573aab46a5c",
+ "binary_bytes": 15311808
+}

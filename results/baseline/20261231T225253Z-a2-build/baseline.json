@@ -1,0 +1,13 @@
+{
+ "steps": {
+  "cuda-fetch": 37.4,
+  "build": 737.1
+ },
+ "source": "/kaggle/input/gpucc-src-20261231t225253z",
+ "gcc": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+ "nvcc": "Build cuda_13.2.r13.2/compiler.37434383_0",
+ "cpu_count": 4,
+ "binary_bytes": 15311808,
+ "help": "Usage: gpucc [options] file1.c [file2.c ...] [@filelist.txt]\n\nCommon options:\n  -o <file>              Output executable (or object file with -c)\n  -c                     Compile to .o object file(s) without linking\n  --outdir <dir>         Write compiled .o files into <dir>\n  --emit-archive <a.a>   Write compiled objects directly to a GNU ar archive\n  -I<dir>, -isystem <d>  Add header search path\n  -D<name[=val]>         Define preprocessor macro\n  -include <header>      Force-include header before compilation\n  -l<lib>, -L<dir>       Pass library / search path to linker\n  --profile              Print per-stage GPU pipeline timings\n  -h, --help             Show this help message\n\nAdvanced & daemon options:\n  --arch=A|B|C|D         Select GPU backend architecture (default: D)\n  --batch-size <N>       Max translation units per GPU wave (default: 96)\n  --daemon               Run persistent GPU compiler daemon\n  --client               Compile via resident daemon (or set GPUCC_DAEMON=1)\n  --daemon-stop          Stop running daemon\n  --daemon-sock <path>   Custom Unix socket path for daemon\n",
+ "ok": true
+}

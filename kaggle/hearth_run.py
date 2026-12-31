@@ -82,6 +82,19 @@ def install_toolchains() -> dict:
 
 
 SQLITE_URL = "https://www.sqlite.org/2024/sqlite-amalgamation-3470200.zip"
+SQLITE = WORKING / "sqlite-amalgamation-3470200" / "sqlite3.c"
+
+
+def fetch_sqlite() -> Path:
+    """SQLite's amalgamation from a pinned release; a real, self-contained C file."""
+    import urllib.request
+    import zipfile
+
+    archive = WORKING / "sqlite.zip"
+    urllib.request.urlretrieve(SQLITE_URL, archive)
+    with zipfile.ZipFile(archive) as zipped:
+        zipped.extract("sqlite-amalgamation-3470200/sqlite3.c", WORKING)
+    return WORKING / "sqlite-amalgamation-3470200" / "sqlite3.c"
 
 
 def find_baseline() -> Path | None:
@@ -141,6 +154,9 @@ def main() -> int:
         shutil.copy(ptx, WORKING / "hearth_device.ptx")
 
         mode = RUN_CONFIG.get("mode", "info")
+        # Inputs that this session has to fetch first.
+        if any("sqlite-amalgamation" in str(path) for path in RUN_CONFIG.get("inputs", [])) or find_baseline() is not None:
+            fetch_sqlite()
         bench = str(SOURCE / "target/release/hearth-bench")
         common = ["--device", "0", "--trace", "--json", str(WORKING / "bench.json"), "--label", RUN_CONFIG.get("label", "")]
         if mode == "info":
@@ -156,17 +172,9 @@ def main() -> int:
 
         if mode == "bench":
             run("probe", [bench, "--device", "0", "probe", "--input", "tests/data/realistic.c:64", "--iterations", "20"], SOURCE, build_env, timeout=600)
-        # The reference compiler on the same device and session, when its binary is
-        # attached, on SQLite's amalgamation and on Hearth's realistic corpus.
         comparison = None
         if find_baseline() is not None:
-            import urllib.request
-            import zipfile
-            archive = WORKING / "sqlite.zip"
-            urllib.request.urlretrieve(SQLITE_URL, archive)
-            with zipfile.ZipFile(archive) as zipped:
-                zipped.extract("sqlite-amalgamation-3470200/sqlite3.c", WORKING)
-            comparison = compare(bench, build_env, [WORKING / "sqlite-amalgamation-3470200" / "sqlite3.c", SOURCE / "tests/data/realistic.c"])
+            comparison = compare(bench, build_env, [SQLITE, SOURCE / "tests/data/realistic.c"])
         summary["comparison"] = comparison
         # A token buffer that is too small must produce an error, never a truncated
         # token stream.

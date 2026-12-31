@@ -1,0 +1,6 @@
+mkdir -p build
+nvcc -I/root/.cache/hearth/cuda/include/cccl -O3 --ptxas-options=-O3 -arch=sm_75 -std=c++17 -c src/frontend.cu -o build/frontend.o
+nvcc -I/root/.cache/hearth/cuda/include/cccl -O2 --ptxas-options=-O1 -arch=sm_75 -std=c++17 -c src/arch_abc.cu -o build/arch_abc.o
+nvcc -I/root/.cache/hearth/cuda/include/cccl -O3 -Xcompiler -O3,-mavx2 --ptxas-options=-O2 -arch=sm_75 -std=c++17 -c src/arch_d.cu -o build/arch_d.o
+nvcc -I/root/.cache/hearth/cuda/include/cccl -O3 -Xcompiler -O3,-mavx2 --ptxas-options=-O1 -arch=sm_75 -std=c++17 -c src/main.cu -o build/main.o
+nvcc -I/root/.cache/hearth/cuda/include/cccl -O2 --ptxas-options=-O1 -arch=sm_75 -std=c++17 build/frontend.o build/arch_abc.o build/arch_d.o build/main.o -o build/gpucc
