@@ -11,7 +11,7 @@ use crate::simt::{DeviceSource, block_idx, thread_idx};
 use hearth_abi::tokenizer::Source as _;
 use hearth_abi::{lex_state, tokenizer};
 use hearth_abi::{
-    LEX_BLOCK, LEX_CHUNK, LEX_NO_SAFE_POINT, LEX_STATUS_BAD_LENGTH, LEX_STATUS_TOKEN_OVERFLOW, LexParams, Token,
+    LEX_BLOCK, LEX_CHUNK, LEX_NO_SAFE_POINT, LEX_STATUS_BAD_LENGTH, LEX_STATUS_TOKEN_OVERFLOW, LexParams, Token, TokenKind,
 };
 
 /// # Safety
@@ -276,5 +276,81 @@ pub extern "ptx-kernel" fn hearth_lex_emit_tokens(p: LexParams) {
         let src = DeviceSource::new(p.src);
         let produced = tokenizer::walk_region(src, p.len, start, end, line, starts_line, &mut emit);
         debug_assert_eq!(produced, count);
+    }
+}
+
+/// Probe: region lookup only. Measures the fixed cost of finding a chunk's region.
+///
+/// # Safety
+///
+/// As `hearth_lex_count_tokens`; `hearth_lex_safe_points` must have run.
+#[unsafe(no_mangle)]
+pub extern "ptx-kernel" fn hearth_probe_bounds(p: LexParams) {
+    unsafe {
+        let c = block_idx() * LEX_BLOCK + thread_idx();
+        if c < p.chunk_count && let Some((start, end)) = region_bounds(p, c) {
+            core::hint::black_box((start, end));
+        }
+    }
+}
+
+/// Probe: walk the regions of the counting pass without the block scan.
+///
+/// # Safety
+///
+/// As `hearth_lex_count_tokens`; `hearth_lex_safe_points` must have run.
+#[unsafe(no_mangle)]
+pub extern "ptx-kernel" fn hearth_probe_walk_count(p: LexParams) {
+    unsafe {
+        let c = block_idx() * LEX_BLOCK + thread_idx();
+        if c < p.chunk_count && let Some((start, end)) = region_bounds(p, c) {
+            let mut sink = |_: Token| {};
+            let src = DeviceSource::new(p.src);
+            core::hint::black_box(tokenizer::walk_region(src, p.len, start, end, 0, false, &mut sink));
+        }
+    }
+}
+
+/// Probe: the walking part of the emitting pass, with the first-line lookup but
+/// without the block scan and the capacity check. Tokens go to the slot of chunk `c`
+/// times sixteen, a buffer the host provides.
+///
+/// # Safety
+///
+/// As `hearth_lex_count_tokens`, with `tokens` addressing sixteen slots per chunk.
+#[unsafe(no_mangle)]
+pub extern "ptx-kernel" fn hearth_probe_walk_emit(p: LexParams) {
+    unsafe {
+        let c = block_idx() * LEX_BLOCK + thread_idx();
+        if c < p.chunk_count && let Some((start, end)) = region_bounds(p, c) {
+            let (line, starts_line) = region_start_line(p, start);
+            let out = p.tokens.add((c * 16) as usize);
+            let mut written = 0u32;
+            let mut emit = |token: Token| {
+                *out.add(written as usize) = token;
+                written += 1;
+            };
+            let src = DeviceSource::new(p.src);
+            tokenizer::walk_region(src, p.len, start, end, line, starts_line, &mut emit);
+        }
+    }
+}
+
+/// Probe: store the region's token count in dummy tokens without walking.
+///
+/// # Safety
+///
+/// As `hearth_probe_walk_emit`.
+#[unsafe(no_mangle)]
+pub extern "ptx-kernel" fn hearth_probe_store(p: LexParams) {
+    unsafe {
+        let c = block_idx() * LEX_BLOCK + thread_idx();
+        if c < p.chunk_count && let Some((start, end)) = region_bounds(p, c) {
+            let out = p.tokens.add((c * 16) as usize);
+            let count = *p.chunk_tokens.add(c as usize);
+            for k in 0..count.min(16) {
+                *out.add(k as usize) = Token { off: start, len: end - start, line: 0, kind: TokenKind::Identifier, flags: 0 };
+            }
+        }
     }
 }

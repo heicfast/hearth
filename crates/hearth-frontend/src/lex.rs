@@ -9,6 +9,10 @@ use std::time::{Duration, Instant};
 use hearth_abi::{LEX_BLOCK, LEX_CHUNK, LEX_STATUS_TOKEN_OVERFLOW, LexParams, Token};
 use hearth_gpu::{Context, DeviceBuffer, Event, Function, Module};
 
+/// Probe kernels that isolate cost components of the region walkers.
+pub const PROBE_NAMES: [&str; 4] =
+    ["hearth_probe_bounds", "hearth_probe_walk_count", "hearth_probe_walk_emit", "hearth_probe_store"];
+
 /// Names of the lexer kernels in launch order.
 pub const KERNEL_NAMES: [&str; 6] = [
     "hearth_lex_scan_chunks",
@@ -26,6 +30,7 @@ struct Kernels {
     count_tokens: Function,
     scan_counts: Function,
     emit_tokens: Function,
+    probes: [Function; 4],
 }
 
 impl Kernels {
@@ -36,6 +41,14 @@ impl Kernels {
             .collect::<hearth_gpu::Result<Vec<_>>>()?
             .into_iter();
         let mut next = || functions.next().expect("one function per name");
+        let probes = PROBE_NAMES
+            .iter()
+            .map(|name| module.function(&CString::new(*name).expect("probe names contain no NUL")))
+            .collect::<hearth_gpu::Result<Vec<_>>>()?
+            .into_iter();
+        let mut probes = probes.into_iter();
+        let mut probe = || probes.next().expect("one function per probe name");
+        let probes = [probe(), probe(), probe(), probe()];
         Ok(Self {
             scan_chunks: next(),
             scan_blocks: next(),
@@ -43,6 +56,7 @@ impl Kernels {
             count_tokens: next(),
             scan_counts: next(),
             emit_tokens: next(),
+            probes,
         })
     }
 }
@@ -245,6 +259,32 @@ impl GpuLexer {
     /// overflow. Used by tests of the overflow path.
     pub fn set_token_capacity_limit(&mut self, capacity: u32) {
         self.capacity_limit = Some(capacity);
+    }
+
+    /// Times each probe kernel on `src` `iterations` times, after a complete counting
+    /// pass so that the regions are known. Returns the samples per probe in
+    /// [`PROBE_NAMES`] order.
+    pub fn probe(&mut self, src: &[u8], iterations: u32) -> Result<Vec<Vec<Duration>>> {
+        let len = self.prepare(src)?;
+        self.run_count(len)?;
+        let slots = self.chunks as usize * 16;
+        let buffer = self.context.alloc::<Token>(slots)?;
+        let params = LexParams { tokens: buffer.as_ptr(), ..self.count_params(len) };
+        let mut results = Vec::new();
+        for function in &self.kernels.probes {
+            let mut samples = Vec::with_capacity(iterations as usize);
+            for _ in 0..iterations {
+                let start = self.context.event()?;
+                let end = self.context.event()?;
+                start.record()?;
+                unsafe { function.launch(self.chunks.div_ceil(LEX_BLOCK).max(1), LEX_BLOCK, 0, &params)? };
+                end.record()?;
+                end.synchronize()?;
+                samples.push(end.elapsed_since(&start)?);
+            }
+            results.push(samples);
+        }
+        Ok(results)
     }
 
     /// Downloads the arrays of the input prepared last. The last launch must have

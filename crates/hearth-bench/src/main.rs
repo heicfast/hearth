@@ -55,6 +55,15 @@ enum Command {
         #[arg(long)]
         token_capacity: Option<u32>,
     },
+    /// Time the probe kernels that isolate the region walkers' cost components.
+    Probe {
+        /// Source file, optionally followed by :N to repeat it N times.
+        #[arg(long = "input", required = true)]
+        inputs: Vec<String>,
+        /// Timed launches per probe.
+        #[arg(long, default_value_t = 20)]
+        iterations: u32,
+    },
     /// Describe the GPU and the kernel module without running anything.
     Info,
 }
@@ -201,6 +210,31 @@ fn kernel_times(bench: &BenchRun) -> Vec<KernelTimes> {
 
 fn nanos(duration: Duration) -> u128 {
     duration.as_nanos()
+}
+
+/// Times the probe kernels on each input and prints their medians.
+fn probe(cli: &Cli) -> Result<(), Box<dyn std::error::Error>> {
+    let Command::Probe { inputs, iterations } = &cli.command else {
+        return Err("probe called without the probe command".into());
+    };
+    let (context, module) = hearth_gpu::open_device(cli.device)?;
+    let mut lexer = GpuLexer::new(&context, &module)?;
+    for spec in inputs {
+        let (path, repeats) = input_spec(spec, 1)?;
+        let base = std::fs::read(&path)?;
+        let mut source = Vec::with_capacity(base.len() * repeats);
+        for _ in 0..repeats {
+            source.extend_from_slice(&base);
+        }
+        let samples = lexer.probe(&source, *iterations)?;
+        println!("{}:{repeats}: {} bytes", path.display(), source.len());
+        for (name, times) in hearth_frontend::PROBE_NAMES.iter().zip(samples) {
+            let mut micros = times.iter().map(|t| t.as_secs_f64() * 1e6).collect::<Vec<_>>();
+            micros.sort_by(f64::total_cmp);
+            println!("  {name:<28} median {:8.1} us  min {:8.1} us", micros[micros.len() / 2], micros[0]);
+        }
+    }
+    Ok(())
 }
 
 fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
@@ -483,6 +517,12 @@ fn main() -> std::process::ExitCode {
             println!("{line}");
         }
         return std::process::ExitCode::SUCCESS;
+    }
+    if let Command::Probe { .. } = cli.command {
+        return match probe(&cli) {
+            Ok(()) => std::process::ExitCode::SUCCESS,
+            Err(error) => failure(error),
+        };
     }
     let report = match run(cli) {
         Ok(report) => report,
