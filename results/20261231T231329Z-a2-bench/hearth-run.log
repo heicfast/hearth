@@ -1,0 +1,42 @@
+[{"stream_name":"stdout","time":24.915819182,"data":"[hearth 23:14:49] nvidia-smi: nvidia-smi --query-gpu=name,memory.total,compute_cap,driver_version --format=csv\n"}
+,{"stream_name":"stdout","time":24.952386675,"data":"[hearth 23:14:49] nvidia-smi: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":24.952516489,"data":"[hearth 23:14:49] rustup-init: sh /tmp/hearth/tools/bootstrap-rustup.sh\n"}
+,{"stream_name":"stdout","time":25.51370561,"data":"[hearth 23:14:50] rustup-init: exit 0 in 0.6s\n"}
+,{"stream_name":"stdout","time":25.513733694,"data":"[hearth 23:14:50] rust-stable: rustup toolchain install 1.101.0 --profile minimal -c rustfmt -c clippy\n"}
+,{"stream_name":"stdout","time":38.011724652,"data":"[hearth 23:15:02] rust-stable: exit 0 in 12.5s\n"}
+,{"stream_name":"stdout","time":38.011747751,"data":"[hearth 23:15:02] rust-nightly: rustup toolchain install nightly-2026-12-29 --profile minimal -c rust-src -c llvm-tools -c llvm-bitcode-linker\n"}
+,{"stream_name":"stdout","time":55.9408742,"data":"[hearth 23:15:20] rust-nightly: exit 0 in 17.9s\n"}
+,{"stream_name":"stdout","time":55.940899733,"data":"[hearth 23:15:20] rustc-stable-version: rustc +1.101.0 --version\n"}
+,{"stream_name":"stdout","time":55.95561718,"data":"[hearth 23:15:20] rustc-stable-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":55.955635031,"data":"[hearth 23:15:20] rustc-nightly-version: rustc +nightly-2026-12-29 --version\n"}
+,{"stream_name":"stdout","time":55.97014141,"data":"[hearth 23:15:20] rustc-nightly-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":55.970161312,"data":"[hearth 23:15:20] cuda-fetch: /usr/bin/python3 tools/cuda/fetch_cuda.py --prefix /root/.cache/hearth/cuda\n"}
+,{"stream_name":"stdout","time":70.90093469,"data":"[hearth 23:15:35] cuda-fetch: exit 0 in 14.9s\n"}
+,{"stream_name":"stdout","time":70.900961111,"data":"[hearth 23:15:35] host-tests: cargo test --workspace --release\n"}
+,{"stream_name":"stdout","time":96.227032723,"data":"[hearth 23:16:01] host-tests: exit 0 in 25.3s\n"}
+,{"stream_name":"stdout","time":96.227067108,"data":"[hearth 23:16:01] build: cargo build --workspace --release\n"}
+,{"stream_name":"stdout","time":100.291504183,"data":"[hearth 23:16:05] build: exit 0 in 4.1s\n"}
+,{"stream_name":"stdout","time":100.700047165,"data":"[hearth 23:16:05] bench: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/bench.json --label m1-baseline-comparison lex --input /kaggle/working/sqlite-amalgamation-3470200/sqlite3.c --input tests/data/realistic.c --tile 1 --iterations 20 --verify\n"}
+,{"stream_name":"stdout","time":102.957574274,"data":"[hearth 23:16:07] bench: exit 0 in 2.3s\n"}
+,{"stream_name":"stdout","time":102.957596382,"data":"[hearth 23:16:07] probe: /tmp/hearth/target/release/hearth-bench --device 0 probe --input tests/data/realistic.c:64 --iterations 20\n"}
+,{"stream_name":"stdout","time":103.481045689,"data":"[hearth 23:16:08] probe: exit 0 in 0.5s\n"}
+,{"stream_name":"stdout","time":103.485650272,"data":"[hearth 23:16:08] Traceback (most recent call last):\n"}
+,{"stream_name":"stdout","time":103.485671471,"data":"  File \"/kaggle/src/script.py\", line 176, in main\n"}
+,{"stream_name":"stdout","time":103.485676736,"data":"    if find_baseline() is not None:\n"}
+,{"stream_name":"stdout","time":103.485681137,"data":"       ~~~~~~~~~~~~~^^\n"}
+,{"stream_name":"stdout","time":103.485687084,"data":"  File \"/kaggle/src/script.py\", line 104, in find_baseline\n"}
+,{"stream_name":"stdout","time":103.48569325,"data":"    candidate.chmod(0o755)\n"}
+,{"stream_name":"stdout","time":103.485697774,"data":"    ~~~~~~~~~~~~~~~^^^^^^^\n"}
+,{"stream_name":"stdout","time":103.485702577,"data":"  File \"/usr/lib/python3.13/pathlib/_local.py\", line 738, in chmod\n"}
+,{"stream_name":"stdout","time":103.485720376,"data":"    os.chmod(self, mode, follow_symlinks=follow_symlinks)\n"}
+,{"stream_name":"stdout","time":103.485724723,"data":"    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":103.485728593,"data":"OSError: [Errno 30] Read-only file system: '/kaggle/input/gpucc-baseline/gpucc'\n"}
+,{"stream_name":"stdout","time":103.485732043,"data":"\n"}
+,{"stream_name":"stdout","time":103.486010196,"data":"[hearth 23:16:08] done: ok=False in 78.6s\n"}
+,{"stream_name":"stderr","time":105.910071641,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":105.910099929,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":106.224481231,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":106.224504755,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":108.094252126,"data":"[NbConvertApp] Converting notebook __script__.ipynb to html\n"}
+,{"stream_name":"stderr","time":109.198468346,"data":"[NbConvertApp] Writing 322371 bytes to __results__.html\n"}
+]

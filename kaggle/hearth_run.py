@@ -101,8 +101,11 @@ def find_baseline() -> Path | None:
     """The reference compiler's binary, attached as a dataset by tools/kaggle/baseline.py."""
     for candidate in Path("/kaggle/input").rglob("gpucc"):
         if candidate.is_file():
-            candidate.chmod(0o755)
-            return candidate
+            # Datasets mount read-only; the copy carries the executable bit.
+            binary = WORKING / "gpucc"
+            shutil.copyfile(candidate, binary)
+            binary.chmod(0o755)
+            return binary
     return None
 
 
