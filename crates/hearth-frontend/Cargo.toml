@@ -1,0 +1,14 @@
+[package]
+name = "hearth-frontend"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Front-end stages of Hearth and their reference implementations"
+
+[dependencies]
+hearth-abi.workspace = true
+hearth-gpu.workspace = true
+thiserror.workspace = true

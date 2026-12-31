@@ -1,0 +1,10 @@
+[package]
+name = "hearth-abi"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+license = "MIT"
+publish = false
+description = "Data types shared across the host/device boundary in Hearth"
+
+[dependencies]

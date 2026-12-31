@@ -1,0 +1,54 @@
+# Roadmap
+
+Each milestone lists what must be true before it is considered complete. Dates are set
+only when a milestone starts; nothing here is a promise of schedule.
+
+## M0 — Foundation
+
+- [x] Repository, governance documents, decision records.
+- [x] Stable/nightly toolchain split enforced by `rust-toolchain.toml` files.
+- [x] `hearth-gpu`: driver bindings with typed errors; context, module, memory, launch, timing.
+- [x] `hearth-device`: SIMT primitives (warp vote/shuffle, barriers, shared memory, scoped atomics and fences, read-only loads, wide stores).
+- [x] Build script compiles the device crate to PTX; `ptxas` validates it for `sm_75`.
+- [ ] CI on GitHub: format, lint, host tests, device build, secret scan, dependency audit.
+- [ ] Kaggle runner: snapshot → dataset → notebook → results, with a quota log.
+
+## M1 — GPU lexer
+
+- [ ] Token stream identical to the host reference lexer on every file of the test
+      corpus and on every generated boundary case (token straddling a chunk boundary at
+      each offset, unterminated literals, nested comment endings, digraphs, whitespace-free
+      runs longer than a chunk).
+- [ ] Throughput measured on T4 for 64 KiB … 16 MiB inputs, warm and cold, with sample
+      counts and raw data committed.
+- [ ] The reference project's lexing stage measured on the same T4 in the same session,
+      with the input difference stated.
+- [ ] No silent truncation: token overflow and malformed input produce errors.
+
+## M2 — Preprocessor on the GPU
+
+- [ ] Macro expansion, conditional compilation, includes, line splicing, stringification
+      and token pasting verified against a host reference on the corpus.
+
+## M3 — Structural index and declaration pass
+
+- [ ] Brace matching, type table, struct layouts, bitfields, initializers, weak and
+      alias bindings.
+
+## M4 — Parser to IR
+
+- [ ] C99 statements and expressions, GNU extensions used by the Linux kernel, inline
+      assembly, work-stealing scheduler.
+
+## M5 — Register allocation and x86-64 lowering
+
+- [ ] System V ABI, SSE2, kernel code model, `-mno-sse`, relocations.
+
+## M6 — ELF64 emission, driver, daemon
+
+- [ ] Objects accepted by GNU `ld`; bit-identical program output against `gcc -O0` on the
+      benchmark corpus; resident mode.
+
+## M7 — Optimizer tier and diagnostics
+
+- [ ] Peephole and inlining passes; source-mapped diagnostics with recovery.

@@ -1,0 +1,78 @@
+//! Compiles `hearth-device` to PTX with the toolchain pinned in that crate and embeds
+//! the result. The device crate is built into its own target directory so that this
+//! build script never contends with the outer cargo invocation.
+//!
+//! Environment:
+//! - `HEARTH_SM`: target architecture, `sm_` followed by digits (default `sm_75`).
+//! - `HEARTH_PTXAS`: optional path to `ptxas`; when set, the PTX must assemble.
+
+use std::env;
+use std::path::PathBuf;
+use std::process::Command;
+
+const DEFAULT_SM: &str = "sm_75";
+
+fn fail(message: impl AsRef<str>) -> ! {
+    panic!("hearth-gpu build: {}", message.as_ref())
+}
+
+fn target_arch() -> String {
+    let sm = env::var("HEARTH_SM").unwrap_or_else(|_| DEFAULT_SM.to_owned());
+    if !sm.strip_prefix("sm_").is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())) {
+        fail(format!("HEARTH_SM must look like sm_75, got {sm:?}"));
+    }
+    sm
+}
+
+fn main() {
+    println!("cargo:rerun-if-env-changed=HEARTH_SM");
+    println!("cargo:rerun-if-env-changed=HEARTH_PTXAS");
+    let crate_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
+    let device_dir = crate_dir.parent().unwrap().join("hearth-device");
+    println!("cargo:rerun-if-changed={}", device_dir.display());
+
+    let out_dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let device_target = out_dir.join("device-target");
+    let sm = target_arch();
+    let output = Command::new("cargo")
+        .args(["rustc", "--target", "nvptx64-nvidia-cuda", "-Zbuild-std=core", "--release", "--target-dir"])
+        .arg(&device_target)
+        .env("RUSTFLAGS", format!("-C target-cpu={sm}"))
+        // The outer cargo exports its own toolchain (stable, or clippy's driver).
+        // The device crate's rust-toolchain.toml must decide alone.
+        .env_remove("RUSTUP_TOOLCHAIN")
+        .env_remove("RUSTC")
+        .env_remove("RUSTDOC")
+        .env_remove("RUSTC_WRAPPER")
+        .env_remove("RUSTC_WORKSPACE_WRAPPER")
+        .env_remove("CLIPPY_ARGS")
+        .current_dir(&device_dir)
+        .output()
+        .unwrap_or_else(|error| fail(format!("cannot start cargo for the device crate: {error}")));
+    if !output.status.success() {
+        fail(format!(
+            "device crate build failed ({}):\n{}{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        ));
+    }
+
+    let ptx = device_target.join("nvptx64-nvidia-cuda/release/hearth_device.ptx");
+    if !ptx.is_file() {
+        fail(format!("expected PTX at {}", ptx.display()));
+    }
+    if let Some(ptxas) = env::var_os("HEARTH_PTXAS") {
+        let status = Command::new(&ptxas)
+            .args(["-arch", &sm, "-o"])
+            .arg(out_dir.join("hearth_device.cubin"))
+            .arg(&ptx)
+            .status()
+            .unwrap_or_else(|error| fail(format!("cannot start ptxas: {error}")));
+        if !status.success() {
+            fail(format!("ptxas rejected the device PTX for {sm}"));
+        }
+    }
+    println!("cargo:rustc-env=HEARTH_DEVICE_PTX={}", ptx.display());
+    println!("cargo:rustc-env=HEARTH_DEVICE_SM={sm}");
+}

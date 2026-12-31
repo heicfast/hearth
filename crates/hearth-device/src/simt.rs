@@ -1,0 +1,308 @@
+//! SIMT primitives for the `nvptx64-nvidia-cuda` target.
+//!
+//! Each function maps to one PTX instruction or special register. Upstream Rust has no
+//! intrinsics for warp operations, shared memory or scoped atomics on this target, so
+//! they are expressed as inline PTX. Memory ordering is explicit and GPU-scoped: a
+//! kernel in this crate never needs system-scope visibility, and the system-scope
+//! operations that `core::sync::atomic` emits cost extra barrier instructions.
+
+use core::arch::nvptx::{_block_dim_x, _block_idx_x, _grid_dim_x, _syncthreads, _thread_idx_x};
+
+/// Every lane participates in warp operations unless a kernel documents otherwise.
+pub const FULL_MASK: u32 = 0xffff_ffff;
+
+#[inline(always)]
+pub fn thread_idx() -> u32 {
+    unsafe { _thread_idx_x() }
+}
+
+#[inline(always)]
+pub fn block_idx() -> u32 {
+    unsafe { _block_idx_x() }
+}
+
+#[inline(always)]
+pub fn block_dim() -> u32 {
+    unsafe { _block_dim_x() }
+}
+
+#[inline(always)]
+pub fn grid_dim() -> u32 {
+    unsafe { _grid_dim_x() }
+}
+
+#[inline(always)]
+pub fn lane() -> u32 {
+    thread_idx() & 31
+}
+
+/// # Safety
+///
+/// Every lane in `mask` must reach the call.
+#[inline(always)]
+pub unsafe fn shfl(mask: u32, value: u32, source: u32) -> u32 {
+    let out: u32;
+    unsafe {
+        core::arch::asm!(
+            "shfl.sync.idx.b32 {0}, {1}, {2}, 0x1f1f, {3};",
+            out(reg32) out,
+            in(reg32) value,
+            in(reg32) source,
+            in(reg32) mask,
+            options(nostack, nomem),
+        );
+    }
+    out
+}
+
+/// # Safety
+///
+/// Every lane in `mask` must reach the call.
+#[inline(always)]
+pub unsafe fn shfl_up(mask: u32, value: u32, delta: u32) -> u32 {
+    let out: u32;
+    unsafe {
+        core::arch::asm!(
+            "shfl.sync.up.b32 {0}, {1}, {2}, 0x1f1f, {3};",
+            out(reg32) out,
+            in(reg32) value,
+            in(reg32) delta,
+            in(reg32) mask,
+            options(nostack, nomem),
+        );
+    }
+    out
+}
+
+/// # Safety
+///
+/// Every lane in `mask` must reach the call.
+#[inline(always)]
+pub unsafe fn shfl_up_u64(mask: u32, value: u64, delta: u32) -> u64 {
+    let lo = unsafe { shfl_up(mask, value as u32, delta) };
+    let hi = unsafe { shfl_up(mask, (value >> 32) as u32, delta) };
+    u64::from(hi) << 32 | u64::from(lo)
+}
+
+/// # Safety
+///
+/// Every lane in `mask` must reach the call.
+#[inline(always)]
+pub unsafe fn shfl_u64(mask: u32, value: u64, source: u32) -> u64 {
+    let lo = unsafe { shfl(mask, value as u32, source) };
+    let hi = unsafe { shfl(mask, (value >> 32) as u32, source) };
+    u64::from(hi) << 32 | u64::from(lo)
+}
+
+/// # Safety
+///
+/// Every lane in `mask` must reach the call.
+#[inline(always)]
+pub unsafe fn ballot(mask: u32, predicate: bool) -> u32 {
+    let out: u32;
+    unsafe {
+        core::arch::asm!(
+            "{{ .reg .pred p; setp.ne.u32 p, {1}, 0; vote.ballot.sync.b32 {0}, p, {2}; }}",
+            out(reg32) out,
+            in(reg32) predicate as u32,
+            in(reg32) mask,
+            options(nostack, nomem),
+        );
+    }
+    out
+}
+
+/// # Safety
+///
+/// Every thread of the block must reach the call.
+#[inline(always)]
+pub unsafe fn barrier() {
+    unsafe { _syncthreads() };
+}
+
+/// Read-only load through the texture cache. The caller guarantees that no thread
+/// writes `address` for the duration of the kernel.
+///
+/// # Safety
+///
+/// `address` must point to readable global memory.
+#[inline(always)]
+pub unsafe fn load_nc_u8(address: *const u8) -> u8 {
+    let out: u32;
+    unsafe {
+        core::arch::asm!(
+            "{{ .reg .b64 a; .reg .b16 t; cvta.to.global.u64 a, {1}; ld.global.nc.u8 t, [a]; cvt.u32.u16 {0}, t; }}",
+            out(reg32) out,
+            in(reg64) address as usize as u64,
+            options(nostack, nomem),
+        );
+    }
+    out as u8
+}
+
+/// # Safety
+///
+/// `address` must point to readable, 4-byte-aligned global memory that is not written
+/// during the kernel.
+#[inline(always)]
+pub unsafe fn load_nc_u32(address: *const u32) -> u32 {
+    let out: u32;
+    unsafe {
+        core::arch::asm!(
+            "{{ .reg .b64 a; cvta.to.global.u64 a, {1}; ld.global.nc.u32 {0}, [a]; }}",
+            out(reg32) out,
+            in(reg64) address as usize as u64,
+            options(nostack, nomem),
+        );
+    }
+    out
+}
+
+/// # Safety
+///
+/// `address` must point to readable, 8-byte-aligned global memory that is not written
+/// during the kernel.
+#[inline(always)]
+pub unsafe fn load_nc_u64(address: *const u64) -> u64 {
+    let out: u64;
+    unsafe {
+        core::arch::asm!(
+            "{{ .reg .b64 a; cvta.to.global.u64 a, {1}; ld.global.nc.u64 {0}, [a]; }}",
+            out(reg64) out,
+            in(reg64) address as usize as u64,
+            options(nostack, nomem),
+        );
+    }
+    out
+}
+
+/// Relaxed, GPU-scoped fetch-add. Returns the previous value.
+///
+/// # Safety
+///
+/// `address` must point to writable, 4-byte-aligned memory in global or shared space.
+#[inline(always)]
+pub unsafe fn atomic_add(address: *mut u32, value: u32) -> u32 {
+    let old: u32;
+    unsafe {
+        core::arch::asm!(
+            "atom.relaxed.gpu.add.u32 {0}, [{1}], {2};",
+            out(reg32) old,
+            in(reg64) address as usize as u64,
+            in(reg32) value,
+            options(nostack),
+        );
+    }
+    old
+}
+
+/// Relaxed, GPU-scoped compare-and-swap. Returns the previous value.
+///
+/// # Safety
+///
+/// `address` must point to writable, 4-byte-aligned memory in global or shared space.
+#[inline(always)]
+pub unsafe fn atomic_cas(address: *mut u32, expected: u32, desired: u32) -> u32 {
+    let old: u32;
+    unsafe {
+        core::arch::asm!(
+            "atom.relaxed.gpu.cas.b32 {0}, [{1}], {2}, {3};",
+            out(reg32) old,
+            in(reg64) address as usize as u64,
+            in(reg32) expected,
+            in(reg32) desired,
+            options(nostack),
+        );
+    }
+    old
+}
+
+/// Relaxed, GPU-scoped bitwise or. Returns the previous value.
+///
+/// # Safety
+///
+/// `address` must point to writable, 4-byte-aligned memory in global or shared space.
+#[inline(always)]
+pub unsafe fn atomic_or(address: *mut u32, value: u32) -> u32 {
+    let old: u32;
+    unsafe {
+        core::arch::asm!(
+            "atom.relaxed.gpu.or.b32 {0}, [{1}], {2};",
+            out(reg32) old,
+            in(reg64) address as usize as u64,
+            in(reg32) value,
+            options(nostack),
+        );
+    }
+    old
+}
+
+/// Orders all prior memory accesses of the calling thread before subsequent accesses of
+/// every thread on the device. Equivalent to `__threadfence()` in CUDA C++.
+#[inline(always)]
+pub unsafe fn thread_fence() {
+    unsafe { core::arch::asm!("membar.gl;", options(nostack)) };
+}
+
+#[inline(always)]
+pub unsafe fn nanosleep(ns: u32) {
+    unsafe { core::arch::asm!("nanosleep.u32 {0};", in(reg32) ns, options(nostack, nomem)) };
+}
+
+#[inline(always)]
+pub unsafe fn clock64() -> u64 {
+    let out: u64;
+    unsafe { core::arch::asm!("mov.u64 {0}, %clock64;", out(reg64) out, options(nostack, nomem)) };
+    out
+}
+
+#[inline(always)]
+pub unsafe fn smid() -> u32 {
+    let out: u32;
+    unsafe { core::arch::asm!("mov.u32 {0}, %smid;", out(reg32) out, options(nostack, nomem)) };
+    out
+}
+
+core::arch::global_asm!(
+    ".shared .align 16 .b8 HEARTH_SMEM_U64[2048];",
+    ".shared .align 16 .b8 HEARTH_SMEM_U32[1024];",
+);
+
+/// Number of `u64` slots in the per-block scratch shared by the scan helpers.
+pub const SMEM_U64_SLOTS: usize = 256;
+/// Number of `u32` slots in the per-block scratch shared by the scan helpers.
+pub const SMEM_U32_SLOTS: usize = 256;
+
+/// # Safety
+///
+/// Only valid inside a kernel; the returned memory is shared by the threads of one
+/// block and is not initialised.
+#[inline(always)]
+pub unsafe fn smem_u64() -> *mut u64 {
+    let mut generic: u64 = 0;
+    unsafe {
+        core::arch::asm!(
+            "mov.u64 {0}, HEARTH_SMEM_U64; cvta.shared.u64 {0}, {0};",
+            inout(reg64) generic,
+            options(nostack, nomem),
+        );
+    }
+    generic as *mut u64
+}
+
+/// # Safety
+///
+/// Only valid inside a kernel; the returned memory is shared by the threads of one
+/// block and is not initialised.
+#[inline(always)]
+pub unsafe fn smem_u32() -> *mut u32 {
+    let mut generic: u64 = 0;
+    unsafe {
+        core::arch::asm!(
+            "mov.u64 {0}, HEARTH_SMEM_U32; cvta.shared.u64 {0}, {0};",
+            inout(reg64) generic,
+            options(nostack, nomem),
+        );
+    }
+    generic as *mut u32
+}

@@ -1,0 +1,107 @@
+"""Hearth GPU validation notebook (Kaggle script kernel).
+
+Installs the pinned toolchains, builds Hearth, runs the host tests and the requested
+benchmark or verification mode, and writes machine-readable results to the notebook's
+working directory. The repository snapshot arrives as an attached private dataset; no
+credentials are present in this environment.
+
+The runner substitutes RUN_CONFIG with a JSON object before pushing the kernel.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import traceback
+from pathlib import Path
+
+RUN_CONFIG = json.loads(os.environ.get("HEARTH_RUN_CONFIG", "{}"))
+WORKING = Path("/kaggle/working")
+SOURCE = Path("/kaggle/input/hearth-src")
+RUSTUP = Path("/root/.cargo/bin")
+CUDA_PREFIX = Path("/root/.cache/hearth/cuda")
+
+
+def log(message: str) -> None:
+    print(f"[hearth {time.strftime('%H:%M:%S')}] {message}", flush=True)
+
+
+def run(name: str, command: list[str], cwd: Path, env: dict | None = None, check: bool = True) -> subprocess.CompletedProcess:
+    log(f"{name}: {' '.join(command)}")
+    started = time.time()
+    result = subprocess.run(command, cwd=cwd, env={**os.environ, **(env or {})}, capture_output=True, text=True)
+    (WORKING / f"{name}.log").write_text(result.stdout + result.stderr)
+    log(f"{name}: exit {result.returncode} in {time.time() - started:.1f}s")
+    if check and result.returncode != 0:
+        tail = (result.stdout + result.stderr)[-4000:]
+        raise RuntimeError(f"{name} failed:\n{tail}")
+    return result
+
+
+def install_toolchains() -> dict:
+    env = {"CARGO_HOME": "/root/.cargo", "RUSTUP_HOME": "/root/.rustup"}
+    if not (RUSTUP / "cargo").exists():
+        run("rustup-init", ["sh", str(SOURCE / "tools" / "bootstrap-rustup.sh")], WORKING, env)
+    run("rust-stable", ["rustup", "toolchain", "install", "1.101.0", "--profile", "minimal", "-c", "rustfmt", "-c", "clippy"], WORKING, env)
+    run("rust-nightly", ["rustup", "toolchain", "install", "nightly-2026-12-29", "--profile", "minimal", "-c", "rust-src", "-c", "llvm-tools", "-c", "llvm-bitcode-linker"], WORKING, env)
+    versions = {
+        "stable": run("rustc-stable-version", ["rustc", "+1.101.0", "--version"], WORKING, env).stdout.strip(),
+        "nightly": run("rustc-nightly-version", ["rustc", "+nightly-2026-12-29", "--version"], WORKING, env).stdout.strip(),
+    }
+    return env | versions
+
+
+def main() -> int:
+    started = time.time()
+    summary: dict = {"config": RUN_CONFIG, "steps": {}}
+    try:
+        gpus = run("nvidia-smi", ["nvidia-smi", "--query-gpu=name,memory.total,compute_cap,driver_version", "--format=csv"], WORKING).stdout
+        summary["gpus"] = gpus.strip().splitlines()
+        toolchains = install_toolchains()
+        summary.update({k: v for k, v in toolchains.items() if k in ("stable", "nightly")})
+        env = {"CARGO_HOME": toolchains["CARGO_HOME"], "RUSTUP_HOME": toolchains["RUSTUP_HOME"], "PATH": f"{RUSTUP}:{os.environ['PATH']}"}
+
+        def timed_step(name: str, command: list[str], extra: dict | None = None) -> None:
+            before = time.time()
+            run(name, command, SOURCE, env | (extra or {}))
+            summary["steps"][name] = round(time.time() - before, 1)
+
+        run("cuda-fetch", [sys.executable, "tools/cuda/fetch_cuda.py", "--prefix", str(CUDA_PREFIX)], SOURCE)
+        build_env = {"HEARTH_PTXAS": str(CUDA_PREFIX / "bin" / "ptxas"), "HEARTH_COMMIT": RUN_CONFIG.get("commit", "unknown")}
+        timed_step("host-tests", ["cargo", "test", "--workspace", "--release"])
+        timed_step("build", ["cargo", "build", "--workspace", "--release"], build_env)
+
+        mode = RUN_CONFIG.get("mode", "info")
+        bench = str(SOURCE / "target/release/hearth-bench")
+        common = ["--device", "0", "--json", str(WORKING / "bench.json"), "--label", RUN_CONFIG.get("label", "")]
+        if mode == "info":
+            run("bench", [bench, *common, "info"], SOURCE, build_env)
+        else:
+            inputs = []
+            for path in RUN_CONFIG.get("inputs", ["tests/data/boundary.c"]):
+                inputs += ["--input", path]
+            tile = str(RUN_CONFIG.get("tile", 1))
+            iterations = str(RUN_CONFIG.get("iterations", 20))
+            verify = ["--verify"] if mode == "test" else []
+            timed_step("bench", [bench, *common, "lex", *inputs, "--tile", tile, "--iterations", iterations, *verify], build_env)
+
+        verification = None
+        if (WORKING / "bench.json").exists():
+            report = json.loads((WORKING / "bench.json").read_text())
+            verification = [r["mismatches"] for r in report["results"]]
+        summary["verification_mismatches"] = verification
+        summary["ok"] = mode != "test" or bool(verification) and all(m == 0 for m in verification)
+    except Exception:
+        summary["ok"] = False
+        summary["error"] = traceback.format_exc()
+        log(summary["error"])
+    summary["wall_seconds"] = round(time.time() - started, 1)
+    (WORKING / "run.json").write_text(json.dumps(summary, indent=1))
+    log(f"done: ok={summary.get('ok')} in {summary['wall_seconds']}s")
+    return 0 if summary.get("ok") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

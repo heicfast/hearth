@@ -1,0 +1,76 @@
+name: gpu (kaggle)
+
+on:
+  workflow_dispatch:
+    inputs:
+      account:
+        description: Kaggle account to use (secret KAGGLE_API_TOKEN_<n>)
+        type: choice
+        options: ["1", "2", "3"]
+        default: "2"
+      mode:
+        description: test verifies against the reference lexer; bench only measures
+        type: choice
+        options: [test, bench, info]
+        default: test
+      iterations:
+        description: Timed iterations per input
+        type: number
+        default: "20"
+      tile:
+        description: Repetitions of each input to scale its size
+        type: number
+        default: "1"
+      commit_results:
+        description: Commit the result directory to main
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gpu-kaggle-${{ inputs.account }}
+
+jobs:
+  run:
+    name: "account ${{ inputs.account }}: ${{ inputs.mode }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install Kaggle CLI
+        run: pip install --disable-pip-version-check kaggle==2.2.6
+      - name: Run on Kaggle
+        env:
+          KAGGLE_API_TOKEN_1: ${{ secrets.KAGGLE_API_TOKEN_1 }}
+          KAGGLE_API_TOKEN_2: ${{ secrets.KAGGLE_API_TOKEN_2 }}
+          KAGGLE_API_TOKEN_3: ${{ secrets.KAGGLE_API_TOKEN_3 }}
+          KAGGLE_API_TOKEN: ${{ secrets[format('KAGGLE_API_TOKEN_{0}', inputs.account)] }}
+        run: |
+          python3 tools/kaggle/run.py --account "${{ inputs.account }}" --mode "${{ inputs.mode }}" \
+            --iterations "${{ inputs.iterations }}" --tile "${{ inputs.tile }}"
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kaggle-results-${{ inputs.account }}-${{ github.run_id }}
+          path: results/
+          if-no-files-found: warn
+      - name: Commit results
+        if: inputs.commit_results && success()
+        permissions:
+          contents: write
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add results/
+          if git diff --cached --quiet; then echo "no results to commit"; exit 0; fi
+          git commit -m "ci: add Kaggle ${{ inputs.mode }} results (account ${{ inputs.account }})"
+          git pull --rebase origin main
+          git push origin HEAD:main

@@ -1,0 +1,50 @@
+# Hearth
+
+Hearth is a C compiler whose pipeline runs on NVIDIA GPUs, written in Rust. It is
+pre-alpha software: the first pipeline stage, the lexer, exists and is verified against
+a reference implementation on real hardware. Nothing is compiled to object code yet.
+
+The kernels are Rust compiled to PTX by rustc; the host side is stable Rust that loads
+the CUDA driver at run time. The design and its constraints are recorded in
+`docs/ARCHITECTURE.md` and the decision records under `docs/adr/`.
+
+## Status
+
+| Stage | State |
+|---|---|
+| Lexical scan and tokenization on the GPU | implemented; differential tests against the host reference lexer; benchmarked on NVIDIA T4 |
+| Preprocessing, parsing, code generation, ELF emission | not started; see `docs/ROADMAP.md` |
+
+## Requirements
+
+- Linux x86-64 with an NVIDIA driver. No CUDA toolkit is needed to run.
+- To build: Rust `1.101.0`, the nightly pinned in `crates/hearth-device/rust-toolchain.toml`,
+  and `ptxas` from NVIDIA's redistributable archives:
+
+  ```sh
+  python3 tools/cuda/fetch_cuda.py
+  export HEARTH_CUDA_PREFIX=~/.cache/hearth/cuda
+  export HEARTH_PTXAS=$HEARTH_CUDA_PREFIX/bin/ptxas
+  cargo build --release
+  ```
+
+## Use
+
+```sh
+target/release/hearthc info                 # GPU, driver and kernel module
+target/release/hearthc lex file.c           # tokens from the GPU lexer
+target/release/hearthc verify file.c        # GPU lexer against the reference lexer
+target/release/hearth-bench lex --input file.c --iterations 50 --verify
+cargo run -p xtask -- gates                 # every gate a change must pass
+```
+
+## Development
+
+`docs/MASTER_PROMPT.md` is the standing brief, `docs/QUALITY_POLICY.md` defines done,
+and `docs/SOP.md` is the working loop. GPU validation runs on Kaggle through
+`tools/kaggle/run.py` or the `gpu (kaggle)` GitHub workflow; every run is logged in
+`results/quota-log.jsonl` and its raw data is committed under `results/`.
+
+## License
+
+MIT. See `LICENSE`.

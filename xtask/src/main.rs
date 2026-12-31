@@ -1,0 +1,73 @@
+//! Build orchestration for Hearth: `cargo run -p xtask -- <command>`.
+
+use std::env;
+use std::path::PathBuf;
+use std::process::{Command, ExitCode};
+
+const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+
+fn repo_root() -> PathBuf {
+    PathBuf::from(ROOT).parent().expect("xtask lives in the repository root").to_path_buf()
+}
+
+/// Runs `program` with `args` in the repository root and fails loudly.
+fn step(name: &str, program: &str, args: &[&str], env: &[(&str, &str)]) -> Result<(), String> {
+    println!("==> {name}");
+    let status = Command::new(program)
+        .args(args)
+        .current_dir(repo_root())
+        .envs(env.iter().copied())
+        .status()
+        .map_err(|error| format!("cannot start {program}: {error}"))?;
+    if status.success() { Ok(()) } else { Err(format!("{name} failed with {status}")) }
+}
+
+/// Format check, lint, host tests and the device build with PTX validation.
+fn gates() -> Result<(), String> {
+    let ptxas = env::var("HEARTH_PTXAS").ok();
+    let mut build_env = Vec::new();
+    if let Some(path) = &ptxas {
+        build_env.push(("HEARTH_PTXAS", path.as_str()));
+    }
+    step("fmt", "cargo", &["fmt", "--all", "--check"], &[])?;
+    step("clippy", "cargo", &["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"], &[])?;
+    step("test", "cargo", &["test", "--workspace"], &[])?;
+    if ptxas.is_none() {
+        return Err(
+            "HEARTH_PTXAS is not set: fetch CUDA with tools/cuda/fetch_cuda.py and point HEARTH_PTXAS at its bin/ptxas"
+                .into(),
+        );
+    }
+    step("device build + ptxas", "cargo", &["build", "--workspace", "--release"], &build_env)?;
+    step(
+        "device clippy",
+        "cargo",
+        &[
+            "clippy",
+            "--manifest-path",
+            "crates/hearth-device/Cargo.toml",
+            "--target",
+            "nvptx64-nvidia-cuda",
+            "-Zbuild-std=core",
+            "--",
+            "-D",
+            "warnings",
+        ],
+        &[],
+    )
+}
+
+fn main() -> ExitCode {
+    let command = env::args().nth(1).unwrap_or_default();
+    let result = match command.as_str() {
+        "gates" => gates(),
+        other => Err(format!("unknown command {other:?}; expected `gates`")),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("xtask: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}

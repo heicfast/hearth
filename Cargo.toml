@@ -1,0 +1,30 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/hearth-abi",
+    "crates/hearth-gpu",
+    "crates/hearth-frontend",
+    "crates/hearth-bench",
+    "crates/hearthc",
+    "xtask",
+]
+# The device crate needs a nightly toolchain and builds to PTX; hearth-gpu's build
+# script compiles it separately.
+exclude = ["crates/hearth-device"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+license = "MIT"
+repository = "https://github.com/heicfast/hearth"
+publish = false
+
+[workspace.dependencies]
+hearth-abi = { path = "crates/hearth-abi" }
+hearth-gpu = { path = "crates/hearth-gpu" }
+hearth-frontend = { path = "crates/hearth-frontend" }
+clap = { version = "4.6.10", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.158"
+thiserror = "2.0.28"

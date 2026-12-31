@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Run Hearth's GPU validation on Kaggle.
+
+Snapshots the working tree, uploads it as a private dataset owned by the selected
+account, pushes the validation notebook with two T4 GPUs, waits for it, and copies the
+results into results/<run-id>/. The Kaggle token is read from KAGGLE_API_TOKEN_<n>.
+
+Usage: python3 tools/kaggle/run.py --account 2 --mode test|bench|info
+                                    [--input FILE ...] [--tile N] [--iterations N]
+                                    [--timeout-min 90] [--label TEXT]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+DATASET_SLUG = "hearth-src"
+KERNEL_SLUG = "hearth-run"
+SECRET_PATTERNS = (re.compile(rb"ghp_[A-Za-z0-9]{20,}"), re.compile(rb"KGAT_[0-9a-f]{32}"), re.compile(rb"github_pat_[A-Za-z0-9_]{20,}"))
+
+
+def fail(message: str) -> None:
+    print(f"run.py: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
+def token_for(account: int) -> str:
+    token = os.environ.get(f"KAGGLE_API_TOKEN_{account}") or os.environ.get("KAGGLE_API_TOKEN")
+    if not token:
+        fail(f"set KAGGLE_API_TOKEN_{account}")
+    return token
+
+
+class Kaggle:
+    """Thin wrapper over the official CLI with an isolated configuration directory."""
+
+    def __init__(self, account: int, workdir: Path):
+        self.account = account
+        self.workdir = workdir
+        self.env = {"KAGGLE_API_TOKEN": token_for(account), "KAGGLE_CONFIG_DIR": str(workdir / "config"), "PATH": os.environ["PATH"]}
+
+    def cli(self, *args: str) -> str:
+        result = subprocess.run([sys.executable, "-I", "-m", "kaggle", *args], env=self.env, capture_output=True, text=True)
+        if result.returncode != 0:
+            fail(f"kaggle {' '.join(args)} failed:\n{result.stdout}\n{result.stderr}")
+        return result.stdout
+
+    def username(self) -> str:
+        rows = self.cli("kernels", "list", "--mine", "--page-size", "1", "--csv")
+        for line in rows.splitlines()[1:]:
+            if line.strip():
+                return line.split(",")[0].split("/")[0]
+        # An account without kernels still owns datasets; ask for any dataset list.
+        rows = self.cli("datasets", "list", "--mine", "--page-size", "1", "--csv")
+        for line in rows.splitlines()[1:]:
+            if line.strip():
+                return line.split(",")[0].split("/")[0]
+        return fail("cannot determine the Kaggle username of the account")
+
+
+def snapshot(destination: Path) -> str:
+    """Zips tracked and untracked (non-ignored) files; refuses to ship secrets."""
+    listing = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "-z"], cwd=ROOT, capture_output=True, check=True).stdout
+    files = sorted(set(p.decode() for p in listing.split(b"\0") if p))
+    if not files:
+        fail("git produced an empty file list")
+    with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name in files:
+            data = (ROOT / name).read_bytes()
+            if any(pattern.search(data) for pattern in SECRET_PATTERNS):
+                fail(f"refusing to upload {name}: it contains a credential pattern")
+            info = zipfile.ZipInfo(name, date_time=(2027, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, data)
+    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True)
+    return commit.stdout.strip() if commit.returncode == 0 else "unknown"
+
+
+def write_metadata(folder: Path, username: str, config: dict) -> None:
+    (folder / "dataset-metadata.json").write_text(json.dumps({
+        "title": DATASET_SLUG,
+        "id": f"{username}/{DATASET_SLUG}",
+        "licenses": [{"name": "other"}],
+    }))
+    kernel = folder / "kernel"
+    kernel.mkdir()
+    (kernel / "kernel-metadata.json").write_text(json.dumps({
+        "id": f"{username}/{KERNEL_SLUG}",
+        "title": KERNEL_SLUG,
+        "code_file": "hearth_run.py",
+        "language": "python",
+        "kernel_type": "script",
+        "is_private": "true",
+        "enable_gpu": "true",
+        "machine_shape": "NvidiaTeslaT4",
+        "enable_internet": "true",
+        "dataset_sources": [f"{username}/{DATASET_SLUG}"],
+        "competition_sources": [],
+        "kernel_sources": [],
+    }))
+    script = (ROOT / "kaggle" / "hearth_run.py").read_text()
+    substituted = script.replace('json.loads(os.environ.get("HEARTH_RUN_CONFIG", "{}"))', f"json.loads({json.dumps(json.dumps(config))!r})")
+    if substituted == script:
+        fail("could not inject the run configuration into the kernel script")
+    (kernel / "hearth_run.py").write_text(substituted)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--account", type=int, required=True)
+    parser.add_argument("--mode", choices=("test", "bench", "info"), default="test")
+    parser.add_argument("--input", action="append", default=None)
+    parser.add_argument("--tile", type=int, default=1)
+    parser.add_argument("--iterations", type=int, default=20)
+    parser.add_argument("--timeout-min", type=int, default=90)
+    parser.add_argument("--label", default="")
+    args = parser.parse_args()
+
+    started = time.time()
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    run_id = f"{stamp}-a{args.account}-{args.mode}"
+    with tempfile.TemporaryDirectory(prefix="hearth-kaggle-") as temporary:
+        workdir = Path(temporary)
+        commit = snapshot(workdir / "source.zip")
+        config = {"mode": args.mode, "inputs": args.input or ["tests/data/boundary.c"], "tile": args.tile, "iterations": args.iterations, "label": args.label or run_id, "commit": commit}
+        kaggle = Kaggle(args.account, workdir)
+        username = kaggle.username()
+        print(f"account {args.account}: {username}; snapshot {commit}", flush=True)
+
+        upload = workdir / "upload"
+        (upload / DATASET_SLUG).mkdir(parents=True)
+        with zipfile.ZipFile(workdir / "source.zip") as archive:
+            archive.extractall(upload / DATASET_SLUG)
+        write_metadata(upload, username, config)
+        kernel_dir = upload / "kernel"
+        dataset_dir = upload / DATASET_SLUG
+        existing = subprocess.run([sys.executable, "-I", "-m", "kaggle", "datasets", "list", "--mine", "--csv"], env=kaggle.env, capture_output=True, text=True)
+        has_dataset = f"{username}/{DATASET_SLUG}" in existing.stdout
+        if has_dataset:
+            kaggle.cli("datasets", "version", "-p", str(dataset_dir), "-m", f"{run_id} {commit}", "--dir-mode", "zip")
+        else:
+            kaggle.cli("datasets", "create", "-p", str(dataset_dir), "--dir-mode", "zip")
+        print(kaggle.cli("kernels", "push", "-p", str(kernel_dir)).strip(), flush=True)
+
+        deadline = time.time() + args.timeout_min * 60
+        status = ""
+        while time.time() < deadline:
+            time.sleep(30)
+            status = kaggle.cli("kernels", "status", f"{username}/{KERNEL_SLUG}").strip()
+            if status.endswith("COMPLETE") or status.endswith("ERROR") or status.endswith("CANCEL"):
+                break
+            print(f"waiting: {status}", flush=True)
+        else:
+            fail(f"kernel did not finish within {args.timeout_min} minutes; last status {status}")
+
+        output = ROOT / "results" / run_id
+        output.mkdir(parents=True)
+        kaggle.cli("kernels", "output", f"{username}/{KERNEL_SLUG}", "-p", str(output))
+        quota_seconds = None
+        run_json = output / "run.json"
+        if run_json.exists():
+            quota_seconds = json.loads(run_json.read_text()).get("wall_seconds")
+        record = {"run_id": run_id, "account": args.account, "username": username, "commit": commit, "config": config, "status": status, "wall_seconds": quota_seconds, "runner_seconds": round(time.time() - started, 1)}
+        (output / "run-record.json").write_text(json.dumps(record, indent=1))
+        with (ROOT / "results" / "quota-log.jsonl").open("a") as handle:
+            handle.write(json.dumps(record) + "\n")
+        print(json.dumps(record, indent=1))
+        if not status.endswith("COMPLETE"):
+            sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,246 @@
+//! Benchmark harness for Hearth. Every run writes a JSON record with the environment it
+//! ran in and all raw samples; `docs/BENCHMARKS.md` numbers must cite such a record.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use clap::{Parser, Subcommand};
+use hearth_frontend::{GpuLexer, reference};
+use serde::Serialize;
+
+#[derive(Parser)]
+#[command(name = "hearth-bench", version, about = "Measure Hearth stages on a GPU")]
+struct Cli {
+    /// CUDA device ordinal.
+    #[arg(long, default_value_t = 0)]
+    device: u32,
+    /// Write the full report to this file.
+    #[arg(long)]
+    json: Option<PathBuf>,
+    /// Label stored in the report, for example the run id.
+    #[arg(long, default_value = "ad-hoc")]
+    label: String,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Tokenize files on the GPU, optionally checking the result against the reference
+    /// lexer, and time repeated runs.
+    Lex {
+        /// Source file; repeat with the flag for several inputs.
+        #[arg(long = "input", required = true)]
+        inputs: Vec<PathBuf>,
+        /// Repeat each input this many times to reach a larger size.
+        #[arg(long, default_value_t = 1)]
+        tile: usize,
+        /// Timed iterations per input after warm-up.
+        #[arg(long, default_value_t = 20)]
+        iterations: u32,
+        /// Compare the GPU tokens with the reference lexer.
+        #[arg(long)]
+        verify: bool,
+    },
+    /// Describe the GPU and the kernel module without running anything.
+    Info,
+}
+
+#[derive(Serialize)]
+struct Report {
+    schema: u32,
+    label: String,
+    environment: Environment,
+    results: Vec<InputResult>,
+}
+
+#[derive(Serialize)]
+struct Environment {
+    device_ordinal: u32,
+    device_name: String,
+    compute_capability: String,
+    multiprocessors: u32,
+    driver_version: u32,
+    kernel_target: String,
+    host: String,
+    rustc: String,
+    commit: String,
+}
+
+#[derive(Serialize)]
+struct InputResult {
+    path: String,
+    bytes: usize,
+    tokens: usize,
+    /// Wall time of upload, kernel launches with synchronisation, and download for one
+    /// call of `GpuLexer::lex`, in nanoseconds.
+    single_call_ns: SingleCall,
+    /// Kernel time per iteration (launches plus synchronisation), in nanoseconds.
+    samples_ns: Vec<u128>,
+    mismatches: Option<usize>,
+}
+
+#[derive(Serialize, Default)]
+struct SingleCall {
+    upload_ns: u128,
+    kernels_ns: u128,
+    download_ns: u128,
+    total_ns: u128,
+}
+
+fn nanos(duration: Duration) -> u128 {
+    duration.as_nanos()
+}
+
+fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
+    let (context, module) = hearth_gpu::open_device(cli.device)?;
+    let device = context.device();
+    let (major, minor) = device.compute_capability()?;
+    let mut lexer = GpuLexer::new(&context, &module)?;
+    let mut results = Vec::new();
+
+    if let Command::Lex { inputs, tile, iterations, verify } = &cli.command {
+        for path in inputs {
+            let base = std::fs::read(path)?;
+            let mut source = Vec::with_capacity(base.len() * tile);
+            for _ in 0..*tile {
+                source.extend_from_slice(&base);
+            }
+            let single = lexer.lex(&source)?;
+            let mismatches = if *verify {
+                let expected = reference::lex(&source);
+                Some(count_mismatches(&expected, &single.tokens))
+            } else {
+                None
+            };
+            let bench = lexer.bench(&source, *iterations)?;
+            results.push(InputResult {
+                path: path.display().to_string(),
+                bytes: source.len(),
+                tokens: bench.token_count as usize,
+                single_call_ns: SingleCall {
+                    upload_ns: nanos(single.timing.upload),
+                    kernels_ns: nanos(single.timing.kernels),
+                    download_ns: nanos(single.timing.download),
+                    total_ns: nanos(single.timing.total),
+                },
+                samples_ns: bench.samples.iter().map(|sample| nanos(*sample)).collect(),
+                mismatches,
+            });
+        }
+    }
+
+    Ok(Report {
+        schema: 1,
+        label: cli.label,
+        environment: Environment {
+            device_ordinal: device.ordinal(),
+            device_name: device.name()?,
+            compute_capability: format!("sm_{major}{minor}"),
+            multiprocessors: device.multiprocessors()?,
+            driver_version: device.driver().version()?,
+            kernel_target: hearth_gpu::TARGET_SM.to_owned(),
+            host: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
+            rustc: option_env!("HEARTH_RUSTC_VERSION").unwrap_or("unknown").to_owned(),
+            commit: option_env!("HEARTH_COMMIT").unwrap_or("unknown").to_owned(),
+        },
+        results,
+    })
+}
+
+fn count_mismatches(expected: &[hearth_abi::Token], actual: &[hearth_abi::Token]) -> usize {
+    let positional = expected.iter().zip(actual).filter(|(e, a)| e != a).count();
+    positional + expected.len().abs_diff(actual.len())
+}
+
+fn print_summary(report: &Report) {
+    let environment = &report.environment;
+    println!(
+        "{} ({}, {} SMs), driver {}, kernels for {}",
+        environment.device_name,
+        environment.compute_capability,
+        environment.multiprocessors,
+        environment.driver_version,
+        environment.kernel_target
+    );
+    for result in &report.results {
+        let mut samples = result.samples_ns.clone();
+        samples.sort_unstable();
+        let median = samples[samples.len() / 2];
+        let best = samples[0];
+        let gbps = |ns: u128| result.bytes as f64 / ns as f64;
+        println!(
+            "{}: {} bytes, {} tokens; median {} us ({:.2} GB/s), best {} us ({:.2} GB/s), single call {} us",
+            result.path,
+            result.bytes,
+            result.tokens,
+            median / 1000,
+            gbps(median),
+            best / 1000,
+            gbps(best),
+            result.single_call_ns.total_ns / 1000,
+        );
+        if let Some(mismatches) = result.mismatches {
+            println!("  verification: {} mismatching tokens", mismatches);
+        }
+    }
+}
+
+fn main() -> std::process::ExitCode {
+    let cli = Cli::parse();
+    let json_path = cli.json.clone();
+    if let Command::Info = cli.command {
+        let (context, _) = match hearth_gpu::open_device(cli.device) {
+            Ok(opened) => opened,
+            Err(error) => return failure(error),
+        };
+        let device = context.device();
+        for line in [
+            format!("device {}: {}", device.ordinal(), device.name().unwrap_or_default()),
+            format!("compute capability: {:?}", device.compute_capability().unwrap_or_default()),
+            format!("multiprocessors: {}", device.multiprocessors().unwrap_or_default()),
+            format!("driver version: {}", device.driver().version().unwrap_or_default()),
+            format!("kernel module: PTX for {}, {} bytes", hearth_gpu::TARGET_SM, hearth_gpu::DEVICE_PTX.len()),
+        ] {
+            println!("{line}");
+        }
+        return std::process::ExitCode::SUCCESS;
+    }
+    let report = match run(cli) {
+        Ok(report) => report,
+        Err(error) => return failure(error),
+    };
+    print_summary(&report);
+    if let Some(path) = json_path {
+        let json = match serde_json::to_string_pretty(&report) {
+            Ok(json) => json,
+            Err(error) => return failure(error),
+        };
+        if let Err(error) = std::fs::write(&path, json.as_bytes()) {
+            return failure(error);
+        }
+        eprintln!("report written to {}", path.display());
+    }
+    std::process::ExitCode::SUCCESS
+}
+
+/// Prints `error` and returns the failure exit code.
+fn failure(error: impl std::fmt::Display) -> std::process::ExitCode {
+    eprintln!("hearth-bench: {error}");
+    std::process::ExitCode::FAILURE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::count_mismatches;
+    use hearth_abi::{Token, TokenKind};
+
+    #[test]
+    fn mismatch_count_covers_values_and_lengths() {
+        let a = vec![Token::EMPTY; 2];
+        let b = vec![Token::EMPTY, Token { kind: TokenKind::If, ..Token::EMPTY }, Token::EMPTY];
+        assert_eq!(count_mismatches(&a, &b), 2);
+        assert_eq!(count_mismatches(&a, &b[..2]), 1);
+        assert_eq!(count_mismatches(&a, &a), 0);
+    }
+}

@@ -1,0 +1,16 @@
+[package]
+name = "hearth-device"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.103"
+license = "MIT"
+publish = false
+description = "GPU kernels and SIMT primitives for Hearth (nvptx64-nvidia-cuda)"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+hearth-abi = { path = "../hearth-abi" }
+
+[workspace]

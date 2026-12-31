@@ -1,0 +1,366 @@
+//! GPU lexer stage: allocates scratch, launches the kernels in order and returns the
+//! token stream. Scratch buffers persist across calls so that repeated runs measure the
+//! kernels rather than the allocator.
+
+use std::ffi::CString;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use hearth_abi::{LEX_BLOCK, LEX_CHUNK, LEX_STATUS_TOKEN_OVERFLOW, LexParams, Token};
+use hearth_gpu::{Context, DeviceBuffer, Function, Module};
+
+const KERNEL_NAMES: [&str; 6] = [
+    "hearth_lex_scan_chunks",
+    "hearth_lex_scan_blocks",
+    "hearth_lex_safe_points",
+    "hearth_lex_count_tokens",
+    "hearth_lex_scan_counts",
+    "hearth_lex_emit_tokens",
+];
+
+struct Kernels {
+    scan_chunks: Function,
+    scan_blocks: Function,
+    safe_points: Function,
+    count_tokens: Function,
+    scan_counts: Function,
+    emit_tokens: Function,
+}
+
+impl Kernels {
+    fn load(module: &Arc<Module>) -> hearth_gpu::Result<Self> {
+        let mut functions = KERNEL_NAMES
+            .iter()
+            .map(|name| module.function(&CString::new(*name).expect("kernel names contain no NUL")))
+            .collect::<hearth_gpu::Result<Vec<_>>>()?
+            .into_iter();
+        let mut next = || functions.next().expect("one function per name");
+        Ok(Self {
+            scan_chunks: next(),
+            scan_blocks: next(),
+            safe_points: next(),
+            count_tokens: next(),
+            scan_counts: next(),
+            emit_tokens: next(),
+        })
+    }
+}
+
+/// Device arrays sized by the input. Buffers only grow, and only those whose
+/// requirement grew are reallocated.
+struct Scratch {
+    chunks: u32,
+    source: DeviceBuffer<u8>,
+    chunk_func: DeviceBuffer<u64>,
+    chunk_newlines: DeviceBuffer<u32>,
+    chunk_safe: DeviceBuffer<u32>,
+    chunk_line_prefix: DeviceBuffer<u32>,
+    chunk_tokens: DeviceBuffer<u32>,
+    block_func: DeviceBuffer<u64>,
+    block_newlines: DeviceBuffer<u32>,
+    block_func_prefix: DeviceBuffer<u64>,
+    block_newline_prefix: DeviceBuffer<u32>,
+    block_tokens: DeviceBuffer<u32>,
+    block_token_prefix: DeviceBuffer<u32>,
+    tokens: DeviceBuffer<Token>,
+    /// `token_count` in the first element, `status` in the second.
+    counters: DeviceBuffer<u32>,
+}
+
+impl Scratch {
+    fn new(context: &Arc<Context>) -> hearth_gpu::Result<Self> {
+        Ok(Self {
+            chunks: 0,
+            source: context.alloc::<u8>(1)?,
+            chunk_func: context.alloc::<u64>(1)?,
+            chunk_newlines: context.alloc::<u32>(1)?,
+            chunk_safe: context.alloc::<u32>(1)?,
+            chunk_line_prefix: context.alloc::<u32>(1)?,
+            chunk_tokens: context.alloc::<u32>(1)?,
+            block_func: context.alloc::<u64>(1)?,
+            block_newlines: context.alloc::<u32>(1)?,
+            block_func_prefix: context.alloc::<u64>(1)?,
+            block_newline_prefix: context.alloc::<u32>(1)?,
+            block_tokens: context.alloc::<u32>(1)?,
+            block_token_prefix: context.alloc::<u32>(1)?,
+            tokens: context.alloc::<Token>(1)?,
+            counters: context.alloc::<u32>(2)?,
+        })
+    }
+
+    fn ensure(&mut self, context: &Arc<Context>, bytes: usize, chunks: u32, blocks: u32) -> hearth_gpu::Result<()> {
+        if chunks > self.chunks {
+            self.chunks = chunks;
+            let (c, b) = (chunks as usize, blocks as usize);
+            self.chunk_func = context.alloc::<u64>(c)?;
+            self.chunk_newlines = context.alloc::<u32>(c)?;
+            self.chunk_safe = context.alloc::<u32>(c)?;
+            self.chunk_line_prefix = context.alloc::<u32>(c)?;
+            self.chunk_tokens = context.alloc::<u32>(c)?;
+            self.block_func = context.alloc::<u64>(b)?;
+            self.block_newlines = context.alloc::<u32>(b)?;
+            self.block_func_prefix = context.alloc::<u64>(b)?;
+            self.block_newline_prefix = context.alloc::<u32>(b)?;
+            self.block_tokens = context.alloc::<u32>(b)?;
+            self.block_token_prefix = context.alloc::<u32>(b)?;
+        }
+        if bytes > self.source.len() {
+            self.source = context.alloc::<u8>(bytes.max(1))?;
+        }
+        Ok(())
+    }
+
+    fn ensure_tokens(&mut self, context: &Arc<Context>, count: u32) -> hearth_gpu::Result<()> {
+        if count as usize > self.tokens.len() {
+            self.tokens = context.alloc::<Token>(count as usize)?;
+        }
+        Ok(())
+    }
+
+    fn params(&self, len: u32, token_capacity: u32, chunks: u32) -> LexParams {
+        LexParams {
+            src: self.source.as_ptr(),
+            len,
+            chunk_count: chunks,
+            tokens: self.tokens.as_ptr(),
+            token_capacity,
+            token_count: self.counters.as_ptr(),
+            status: unsafe { self.counters.as_ptr().add(1) },
+            chunk_func: self.chunk_func.as_ptr(),
+            chunk_newlines: self.chunk_newlines.as_ptr(),
+            chunk_safe: self.chunk_safe.as_ptr(),
+            chunk_line_prefix: self.chunk_line_prefix.as_ptr(),
+            chunk_tokens: self.chunk_tokens.as_ptr(),
+            block_func: self.block_func.as_ptr(),
+            block_newlines: self.block_newlines.as_ptr(),
+            block_func_prefix: self.block_func_prefix.as_ptr(),
+            block_newline_prefix: self.block_newline_prefix.as_ptr(),
+            block_tokens: self.block_tokens.as_ptr(),
+            block_token_prefix: self.block_token_prefix.as_ptr(),
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error(transparent)]
+    Gpu(#[from] hearth_gpu::Error),
+    #[error("input of {len} bytes exceeds the lexer limit of {limit} bytes")]
+    InputTooLarge { len: usize, limit: usize },
+    #[error("lexer kernels reported status {status:#x}")]
+    KernelStatus { status: u32 },
+    #[error("{count} tokens do not fit the token buffer of {capacity}")]
+    TokenOverflow { count: u32, capacity: u32 },
+}
+
+type Result<T> = std::result::Result<T, Error>;
+
+fn check_status(status: u32, count: u32, capacity: u32) -> Result<()> {
+    if status & LEX_STATUS_TOKEN_OVERFLOW != 0 || count > capacity {
+        return Err(Error::TokenOverflow { count, capacity });
+    }
+    if status != 0 {
+        return Err(Error::KernelStatus { status });
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Timing {
+    pub upload: Duration,
+    pub kernels: Duration,
+    pub download: Duration,
+    pub total: Duration,
+}
+
+#[derive(Debug)]
+pub struct LexOutput {
+    pub tokens: Vec<Token>,
+    pub timing: Timing,
+}
+
+#[derive(Debug)]
+pub struct BenchRun {
+    pub tokens: Vec<Token>,
+    /// Wall time of the kernel launches plus synchronisation, one per iteration.
+    pub samples: Vec<Duration>,
+    pub token_count: u32,
+}
+
+pub struct GpuLexer {
+    context: Arc<Context>,
+    kernels: Kernels,
+    scratch: Scratch,
+    token_capacity: u32,
+}
+
+impl GpuLexer {
+    pub fn new(context: &Arc<Context>, module: &Arc<Module>) -> Result<Self> {
+        Ok(Self {
+            context: Arc::clone(context),
+            kernels: Kernels::load(module)?,
+            scratch: Scratch::new(context)?,
+            token_capacity: 0,
+        })
+    }
+
+    /// Largest input the lexer accepts.
+    pub const fn max_input() -> usize {
+        (u32::MAX - LEX_CHUNK) as usize
+    }
+
+    /// Tokenizes `src` once, synchronising between the counting and emitting kernels
+    /// so that the token buffer is sized exactly.
+    pub fn lex(&mut self, src: &[u8]) -> Result<LexOutput> {
+        let start = Instant::now();
+        let len = self.prepare(src)?;
+        let upload = start.elapsed();
+
+        let kernel_start = Instant::now();
+        self.run_count(len)?;
+        let mut counters = [0u32; 2];
+        self.scratch.counters.download(&mut counters)?;
+        self.scratch.ensure_tokens(&self.context, counters[0])?;
+        self.token_capacity = self.scratch.tokens.len() as u32;
+        self.run_emit(len)?;
+        self.context.synchronize()?;
+        let kernels = kernel_start.elapsed();
+
+        let download_start = Instant::now();
+        let (tokens, status) = self.collect(counters[0])?;
+        check_status(status, counters[0], self.token_capacity)?;
+        let download = download_start.elapsed();
+        let total = start.elapsed();
+        Ok(LexOutput { tokens, timing: Timing { upload, kernels, download, total } })
+    }
+
+    /// Runs the stage `iterations` times over `src` with warm scratch buffers and
+    /// returns the kernel time of every iteration together with the final token
+    /// stream. The first run sizes the token buffer; later runs reuse it.
+    pub fn bench(&mut self, src: &[u8], iterations: u32) -> Result<BenchRun> {
+        let len = self.prepare(src)?;
+        self.run_count(len)?;
+        let mut counters = [0u32; 2];
+        self.scratch.counters.download(&mut counters)?;
+        self.scratch.ensure_tokens(&self.context, counters[0])?;
+        self.token_capacity = self.scratch.tokens.len() as u32;
+
+        let mut samples = Vec::with_capacity(iterations as usize);
+        for _ in 0..iterations {
+            self.scratch.counters.upload(&[0u32; 2])?;
+            self.context.synchronize()?;
+            let start = Instant::now();
+            self.run_count(len)?;
+            self.run_emit(len)?;
+            self.context.synchronize()?;
+            samples.push(start.elapsed());
+        }
+        self.scratch.counters.download(&mut counters)?;
+        let (tokens, status) = self.collect(counters[0])?;
+        check_status(status, counters[0], self.token_capacity)?;
+        Ok(BenchRun { tokens, samples, token_count: counters[0] })
+    }
+
+    fn prepare(&mut self, src: &[u8]) -> Result<u32> {
+        if src.len() > Self::max_input() {
+            return Err(Error::InputTooLarge { len: src.len(), limit: Self::max_input() });
+        }
+        let len = src.len() as u32;
+        let chunks = len.div_ceil(LEX_CHUNK);
+        let blocks = LexParams::block_count(chunks);
+        self.scratch.ensure(&self.context, src.len(), chunks.max(1), blocks.max(1))?;
+        self.scratch.counters.upload(&[0u32; 2])?;
+        if len != 0 {
+            self.scratch.source.upload(src)?;
+        }
+        Ok(len)
+    }
+
+    fn params(&self, len: u32) -> LexParams {
+        let chunks = len.div_ceil(LEX_CHUNK);
+        self.scratch.params(len, self.token_capacity, chunks)
+    }
+
+    /// Kernels up to and including the token count.
+    fn run_count(&self, len: u32) -> Result<()> {
+        let blocks = LexParams::block_count(len.div_ceil(LEX_CHUNK));
+        if blocks == 0 {
+            return Ok(());
+        }
+        let params = self.params(len);
+        self.launch(&self.kernels.scan_chunks, blocks, &params)?;
+        self.launch(&self.kernels.scan_blocks, 1, &params)?;
+        self.launch(&self.kernels.safe_points, blocks, &params)?;
+        self.launch(&self.kernels.count_tokens, blocks, &params)?;
+        self.launch(&self.kernels.scan_counts, 1, &params)?;
+        Ok(())
+    }
+
+    fn run_emit(&self, len: u32) -> Result<()> {
+        let blocks = LexParams::block_count(len.div_ceil(LEX_CHUNK));
+        if blocks == 0 {
+            return Ok(());
+        }
+        let params = self.params(len);
+        self.launch(&self.kernels.emit_tokens, blocks, &params)
+    }
+
+    fn launch(&self, function: &Function, grid: u32, params: &LexParams) -> Result<()> {
+        unsafe { function.launch(grid, LEX_BLOCK, 0, params)? };
+        Ok(())
+    }
+
+    fn collect(&self, count: u32) -> Result<(Vec<Token>, u32)> {
+        let mut tokens = vec![Token::EMPTY; count as usize];
+        self.scratch.tokens.download_prefix(&mut tokens)?;
+        let mut counters = [0u32; 2];
+        self.scratch.counters.download(&mut counters)?;
+        Ok((tokens, counters[1]))
+    }
+}
+
+/// First position at which the two token streams differ, if any.
+pub fn first_mismatch<'a>(
+    expected: &'a [Token],
+    actual: &'a [Token],
+) -> Option<(usize, Option<&'a Token>, Option<&'a Token>)> {
+    let index = expected
+        .iter()
+        .zip(actual)
+        .position(|(e, a)| e != a)
+        .or_else(|| (expected.len() != actual.len()).then_some(expected.len().min(actual.len())));
+    index.map(|i| (i, expected.get(i), actual.get(i)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::first_mismatch;
+    use hearth_abi::{Token, TokenKind};
+
+    fn token(off: u32, kind: TokenKind) -> Token {
+        Token { off, len: 1, line: 1, kind, flags: 0 }
+    }
+
+    #[test]
+    fn mismatch_reports_first_difference() {
+        let a = [token(0, TokenKind::Int), token(1, TokenKind::Identifier)];
+        let b = [token(0, TokenKind::Int), token(1, TokenKind::If)];
+        let (index, expected, actual) = first_mismatch(&a, &b).expect("streams differ");
+        assert_eq!(index, 1);
+        assert_eq!(expected.map(|t| t.kind), Some(TokenKind::Identifier));
+        assert_eq!(actual.map(|t| t.kind), Some(TokenKind::If));
+    }
+
+    #[test]
+    fn equal_streams_match() {
+        let a = [token(0, TokenKind::Int)];
+        assert!(first_mismatch(&a, &a).is_none());
+    }
+
+    #[test]
+    fn length_difference_is_a_mismatch() {
+        let a = [token(0, TokenKind::Int)];
+        assert!(first_mismatch(&a, &[]).is_some());
+        assert!(first_mismatch(&[], &a).is_some());
+    }
+}

@@ -1,0 +1,137 @@
+//! Command-line interface of Hearth.
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+use hearth_frontend::{GpuLexer, reference};
+
+#[derive(Parser)]
+#[command(name = "hearthc", version, about = "C compiler with a GPU-resident pipeline")]
+struct Cli {
+    /// CUDA device ordinal to run on.
+    #[arg(long, default_value_t = 0)]
+    device: u32,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Tokenize a C source file on the GPU and print the tokens.
+    Lex {
+        file: PathBuf,
+        /// Print tokens as JSON objects instead of text.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Check the GPU lexer against the reference lexer on a file.
+    Verify { file: PathBuf },
+    /// Describe the GPU and the embedded kernel module.
+    Info,
+}
+
+fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
+    let (context, module) = hearth_gpu::open_device(cli.device)?;
+    let mut lexer = GpuLexer::new(&context, &module)?;
+    match cli.command {
+        Command::Info => print_info(&context, module.as_ref()),
+        Command::Lex { file, json } => {
+            let source = std::fs::read(&file)?;
+            let output = lexer.lex(&source)?;
+            if json {
+                print_tokens_json(&output.tokens, &source);
+            } else {
+                print_tokens(&output.tokens, &source);
+            }
+            eprintln!(
+                "{} tokens from {} bytes in {:?} (kernels {:?})",
+                output.tokens.len(),
+                source.len(),
+                output.timing.total,
+                output.timing.kernels,
+            );
+        }
+        Command::Verify { file } => {
+            let source = std::fs::read(&file)?;
+            let output = lexer.lex(&source)?;
+            let expected = reference::lex(&source);
+            match hearth_frontend::first_mismatch(&expected, &output.tokens) {
+                None => {
+                    println!("{}: {} tokens match the reference lexer", file.display(), expected.len());
+                }
+                Some((index, expected, actual)) => {
+                    eprintln!("{}: mismatch at token {index}: expected {expected:?}, got {actual:?}", file.display());
+                    return Err("GPU lexer disagrees with the reference lexer".into());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn print_info(context: &std::sync::Arc<hearth_gpu::Context>, module: &hearth_gpu::Module) {
+    let device = context.device();
+    println!("device {}: {}", device.ordinal(), device.name().unwrap_or_default());
+    println!("compute capability: {:?}", device.compute_capability().unwrap_or_default());
+    println!("multiprocessors: {}", device.multiprocessors().unwrap_or_default());
+    println!("device memory: {}", context.memory().map(|m| m.to_string()).unwrap_or_default());
+    println!("driver version: {}", device.driver().version().unwrap_or_default());
+    println!("kernel module: PTX for {}, {} bytes", hearth_gpu::TARGET_SM, hearth_gpu::DEVICE_PTX.len());
+    let _ = module;
+}
+
+fn print_tokens(tokens: &[hearth_abi::Token], source: &[u8]) {
+    for token in tokens {
+        let text = String::from_utf8_lossy(&source[token.off as usize..(token.off + token.len) as usize]);
+        println!("{}:{} {:<14} {}", token.line, token.off, token.kind.name(), text);
+    }
+}
+
+fn print_tokens_json(tokens: &[hearth_abi::Token], source: &[u8]) {
+    println!("[");
+    for (index, token) in tokens.iter().enumerate() {
+        let text = String::from_utf8_lossy(&source[token.off as usize..(token.off + token.len) as usize]);
+        let comma = if index + 1 == tokens.len() { "" } else { "," };
+        println!(
+            "  {{\"off\":{},\"len\":{},\"line\":{},\"kind\":\"{}\",\"flags\":{},\"text\":{}}}{comma}",
+            token.off,
+            token.len,
+            token.line,
+            token.kind.name(),
+            token.flags,
+            json_string(&text),
+        );
+    }
+    println!("]");
+}
+
+/// JSON string literal with the minimal escaping needed for token text.
+fn json_string(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for character in text.chars() {
+        match character {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            control if control.is_control() => out.push_str(&format!("\\u{:04x}", control as u32)),
+            other => out.push(other),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match run(cli) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("hearthc: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
