@@ -384,9 +384,19 @@ impl<T> DeviceBuffer<T> {
         self.address as *mut T
     }
 
-    /// Copies `data` to the buffer. The lengths must match.
+    /// Copies `data`, which must be exactly as long as the buffer.
     pub fn upload(&self, data: &[T]) -> Result<()> {
-        self.check_len(data.len())?;
+        if data.len() != self.count {
+            return Err(Error::SizeMismatch { expected: self.count, actual: data.len() });
+        }
+        self.upload_prefix(data)
+    }
+
+    /// Copies `data` into the start of the buffer, which must be at least as long.
+    pub fn upload_prefix(&self, data: &[T]) -> Result<()> {
+        if data.len() > self.count {
+            return Err(Error::SizeMismatch { expected: self.count, actual: data.len() });
+        }
         self.enter_copy("cuMemcpyHtoD_v2", |api| {
             api.memcpy_htod(self.address, data.as_ptr().cast(), std::mem::size_of_val(data))
         })

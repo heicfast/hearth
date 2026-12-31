@@ -202,9 +202,21 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
             let single = match lexer.lex(&source) {
                 Ok(output) => output,
                 Err(error) => {
-                    let differences = stage_differences(&mut lexer, &source);
+                    // Only a kernel status can be located in the intermediate arrays;
+                    // after a host-side failure they belong to the previous input.
+                    let differences = match &error {
+                        hearth_frontend::Error::TokenOverflow { .. } | hearth_frontend::Error::KernelStatus { .. } => {
+                            stage_differences(&mut lexer, &source)
+                        }
+                        _ => Vec::new(),
+                    };
                     let listed = differences.iter().take(16).cloned().collect::<Vec<_>>().join("; ");
-                    return Err(format!("{error}; stage differences: {listed}").into());
+                    return Err(if listed.is_empty() {
+                        error.to_string()
+                    } else {
+                        format!("{error}; stage differences: {listed}")
+                    }
+                    .into());
                 }
             };
             let (mismatches, details) = if *verify {

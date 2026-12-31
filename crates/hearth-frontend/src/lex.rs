@@ -347,7 +347,7 @@ impl GpuLexer {
         self.scratch.ensure(&self.context, src.len(), chunks.max(1), blocks.max(1))?;
         self.scratch.counters.upload(&[0u32; 2])?;
         if len != 0 {
-            self.scratch.source.upload(src)?;
+            self.scratch.source.upload_prefix(src)?;
         }
         Ok(len)
     }
