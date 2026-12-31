@@ -118,7 +118,7 @@ def main() -> int:
                 inputs += ["--input", path]
             tile = str(RUN_CONFIG.get("tile", 1))
             iterations = str(RUN_CONFIG.get("iterations", 20))
-            verify = ["--verify"] if mode == "test" else []
+            verify = ["--verify"]
             timed_step("bench", [bench, *common, "lex", *inputs, "--tile", tile, "--iterations", iterations, *verify], build_env, timeout=900)
 
         verification = None

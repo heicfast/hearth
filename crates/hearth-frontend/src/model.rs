@@ -89,15 +89,26 @@ pub fn model_stages(src: &[u8]) -> StageModel {
         *last = len;
     }
 
+    // Regions are disjoint and in source order, as are the tokens: one pass with a
+    // moving cursor assigns every token to the region that owns it.
     let mut region_start = 0u32;
+    let mut cursor = 0;
     for c in 0..chunks {
         let safe = chunk_safe[c];
         if safe == LEX_NO_SAFE_POINT {
             continue;
         }
         let region_end = (safe + 1).min(len);
+        let first = cursor;
+        while let Some(token) = tokens.get(cursor) {
+            if token.off >= region_end {
+                break;
+            }
+            cursor += 1;
+        }
         chunk_tokens[c] =
-            tokens.iter().filter(|token| token.off >= region_start && token.off < region_end).count() as u32;
+            tokens[first..cursor].iter().filter(|token| token.off >= region_start && token.off < region_end).count()
+                as u32;
         region_start = safe + 1;
     }
 

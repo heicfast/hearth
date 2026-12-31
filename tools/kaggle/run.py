@@ -131,6 +131,16 @@ def write_metadata(folder: Path, username: str, config: dict) -> None:
     (kernel / "hearth_run.py").write_text(substituted)
 
 
+# Every run verifies the token stream against the reference lexer. `test` covers the
+# corpora; `bench` adds realistic code repeated to 64 KiB ... 16 MiB.
+CORPUS = sorted(f"tests/data/{name}" for name in ("boundary.c", "boundary_offsets.c", "comments_literals.c", "whitespace_runs.c"))
+DEFAULT_INPUTS = {
+    "test": CORPUS,
+    "bench": CORPUS + [f"tests/data/realistic.c:{tile}" for tile in (1, 4, 16, 64, 256)],
+    "info": [],
+}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--account", type=int, required=True)
@@ -148,7 +158,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="hearth-kaggle-") as temporary:
         workdir = Path(temporary)
         commit = snapshot(workdir / "source.zip")
-        config = {"mode": args.mode, "inputs": args.input or ["tests/data/boundary.c"], "tile": args.tile, "iterations": args.iterations, "label": args.label or run_id, "commit": commit}
+        config = {"mode": args.mode, "inputs": args.input or DEFAULT_INPUTS[args.mode], "tile": args.tile, "iterations": args.iterations, "label": args.label or run_id, "commit": commit}
         kaggle = Kaggle(args.account, workdir)
         username = kaggle.username()
         print(f"account {args.account}: {username}; snapshot {commit}", flush=True)

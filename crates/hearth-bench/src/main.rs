@@ -36,10 +36,11 @@ enum Command {
     /// Tokenize files on the GPU, optionally checking the result against the reference
     /// lexer, and time repeated runs.
     Lex {
-        /// Source file; repeat with the flag for several inputs.
+        /// Source file, optionally followed by :N to repeat it N times; repeat the
+        /// flag for several inputs.
         #[arg(long = "input", required = true)]
-        inputs: Vec<PathBuf>,
-        /// Repeat each input this many times to reach a larger size.
+        inputs: Vec<String>,
+        /// Repeat factor for inputs without their own :N suffix.
         #[arg(long, default_value_t = 1)]
         tile: usize,
         /// Timed iterations per input after warm-up.
@@ -109,18 +110,24 @@ struct StageArrays {
     counters: [u32; 2],
 }
 
+/// At most this many leading entries of each intermediate array are recorded; the
+/// differences against the model are listed in full regardless.
+const ARRAY_RECORD_LIMIT: usize = 4096;
+
 impl From<hearth_frontend::StageDiagnostics> for StageArrays {
     fn from(run: hearth_frontend::StageDiagnostics) -> Self {
-        let hex = |values: &[u64]| values.iter().map(|v| format!("{v:#018x}")).collect::<Vec<_>>();
+        let hex =
+            |values: &[u64]| values.iter().take(ARRAY_RECORD_LIMIT).map(|v| format!("{v:#018x}")).collect::<Vec<_>>();
+        let head = |values: Vec<u32>| values.into_iter().take(ARRAY_RECORD_LIMIT).collect::<Vec<_>>();
         Self {
             chunk_func: hex(&run.chunk_func),
             block_func: hex(&run.block_func),
             block_func_prefix: hex(&run.block_func_prefix),
-            chunk_newlines: run.chunk_newlines,
-            chunk_safe: run.chunk_safe,
-            chunk_tokens: run.chunk_tokens,
-            block_tokens: run.block_tokens,
-            block_token_prefix: run.block_token_prefix,
+            chunk_newlines: head(run.chunk_newlines),
+            chunk_safe: head(run.chunk_safe),
+            chunk_tokens: head(run.chunk_tokens),
+            block_tokens: head(run.block_tokens),
+            block_token_prefix: head(run.block_token_prefix),
             counters: run.counters,
         }
     }
@@ -186,9 +193,10 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
 
     if let Command::Lex { inputs, tile, iterations, verify } = &cli.command {
         for path in inputs {
-            let base = std::fs::read(path)?;
-            let mut source = Vec::with_capacity(base.len() * tile);
-            for _ in 0..*tile {
+            let (path, repeats) = input_spec(path, *tile)?;
+            let base = std::fs::read(&path)?;
+            let mut source = Vec::with_capacity(base.len() * repeats);
+            for _ in 0..repeats {
                 source.extend_from_slice(&base);
             }
             let single = match lexer.lex(&source) {
@@ -212,7 +220,7 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
             let arrays = StageArrays::from(lexer.diagnostics()?);
             let bench = lexer.bench(&source, *iterations)?;
             results.push(InputResult {
-                path: path.display().to_string(),
+                path: format!("{}:{repeats}", path.display()),
                 bytes: source.len(),
                 tokens: bench.token_count as usize,
                 single_call_ns: SingleCall {
@@ -283,6 +291,21 @@ impl Watchdog {
 
     fn enter(&self, stage: &'static str) {
         *self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = (stage, Instant::now());
+    }
+}
+
+/// Splits `FILE[:N]` into the path and its repeat factor; without a suffix the default
+/// applies.
+fn input_spec(spec: &str, default_tile: usize) -> Result<(PathBuf, usize), Box<dyn std::error::Error>> {
+    match spec.rsplit_once(':') {
+        Some((path, count))
+            if !count.is_empty()
+                && count.bytes().all(|b| b.is_ascii_digit())
+                && count.parse::<usize>().is_ok_and(|n| n > 0) =>
+        {
+            Ok((PathBuf::from(path), count.parse::<usize>()?))
+        }
+        _ => Ok((PathBuf::from(spec), default_tile)),
     }
 }
 
@@ -421,8 +444,17 @@ fn failure(error: impl std::fmt::Display) -> std::process::ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::count_mismatches;
+    use super::{count_mismatches, input_spec};
     use hearth_abi::{Token, TokenKind};
+
+    #[test]
+    fn input_specification_defaults_and_suffixes() {
+        let parse = |spec: &str, tile| input_spec(spec, tile).map(|(p, n)| (p.display().to_string(), n));
+        assert_eq!(parse("a.c", 3).ok(), Some(("a.c".to_owned(), 3)));
+        assert_eq!(parse("a.c:16", 3).ok(), Some(("a.c".to_owned(), 16)));
+        assert_eq!(parse("dir/x.c:0", 3).ok(), Some(("dir/x.c:0".to_owned(), 3)));
+        assert_eq!(parse("dir:x/y.c", 3).ok(), Some(("dir:x/y.c".to_owned(), 3)));
+    }
 
     #[test]
     fn mismatch_count_covers_values_and_lengths() {
