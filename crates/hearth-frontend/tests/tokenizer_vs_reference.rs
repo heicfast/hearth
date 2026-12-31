@@ -55,7 +55,7 @@ fn corpus_files_match_the_reference_lexer() {
 #[test]
 fn generated_inputs_match_the_reference_lexer() {
     let mut cases: Vec<(String, Vec<u8>)> = Vec::new();
-    for needle in [
+    let needles: Vec<String> = [
         "a--b",
         "a++b",
         "x<<=2",
@@ -75,7 +75,23 @@ fn generated_inputs_match_the_reference_lexer() {
         "`",
         "\u{0}",
         "a\\\nb",
-    ] {
+    ]
+    .iter()
+    .map(|needle| (*needle).to_owned())
+    // Splices and escapes inside comments and literals, where the specialized
+    // skipping loops must follow the state machine exactly.
+    .chain([
+        "/* a *\\\n/ b */ c".to_owned(),
+        "/* *\\\r\n/ */ x".to_owned(),
+        "\"e\\\\\n\" z".to_owned(),
+        "\"x\\\ny\" w".to_owned(),
+        "'\\\n' q".to_owned(),
+        "/* \" * / \" */ r".to_owned(),
+        "\"\\\" s".to_owned(),
+        "/* \\ */ t".to_owned(),
+    ])
+    .collect::<Vec<_>>();
+    for needle in needles.iter().map(String::as_str) {
         for pad in [0usize, 1, 14, 15, 16, 17, 31] {
             let mut src = vec![b' '; pad];
             src.extend_from_slice(needle.as_bytes());

@@ -10,7 +10,7 @@
 //! Line splices are consumed where they occur, including inside identifiers, numbers
 //! and multi-character operators.
 
-use crate::lex_state::{self, BLOCK_COMMENT, CHAR, NORMAL, STRING};
+use crate::lex_state;
 use crate::{FLAG_STARTS_LINE, Token, TokenKind};
 
 /// Internal marker for a comment, which produces no token.
@@ -118,22 +118,29 @@ unsafe fn logical<S: Source + ?Sized>(src: &mut S, len: u32, mut i: u32) -> (u8,
 unsafe fn skip_line_comment<S: Source + ?Sized>(src: &mut S, len: u32, mut i: u32, line: &mut u32) -> u32 {
     unsafe {
         while i < len {
-            let splice = splice_len(&mut *src, len, i);
-            if splice != 0 {
-                *line += 1;
-                i += splice;
-            } else if src.byte(i) == b'\n' {
-                return i;
-            } else {
-                i += 1;
+            let byte = src.byte(i);
+            if byte == b'\\' {
+                let splice = splice_len(&mut *src, len, i);
+                if splice != 0 {
+                    *line += 1;
+                    i += splice;
+                    continue;
+                }
             }
+            if byte == b'\n' {
+                return i;
+            }
+            i += 1;
         }
         i
     }
 }
 
 /// End index of the block comment whose body starts at `i` (in the comment state), or
-/// the end of the input when the comment is unterminated.
+/// the end of the input when the comment is unterminated. The comment ends at `*`
+/// followed by `/`, where a line splice may lie between the two. This is the state
+/// machine's rule, written as two comparisons per byte because comments are a large
+/// share of real source text.
 ///
 /// # Safety
 ///
@@ -141,17 +148,17 @@ unsafe fn skip_line_comment<S: Source + ?Sized>(src: &mut S, len: u32, mut i: u3
 #[inline(always)]
 unsafe fn skip_block_comment<S: Source + ?Sized>(src: &mut S, len: u32, mut i: u32, line: &mut u32) -> u32 {
     unsafe {
-        let mut state = BLOCK_COMMENT;
         while i < len {
             let byte = src.byte(i);
             if byte == b'\n' {
                 *line += 1;
+            } else if byte == b'*' {
+                let (next, next_index) = logical(&mut *src, len, i + 1);
+                if next == b'/' {
+                    return next_index + 1;
+                }
             }
-            state = lex_state::step(state, byte);
             i += 1;
-            if state == NORMAL {
-                return i;
-            }
         }
         i
     }
@@ -159,6 +166,8 @@ unsafe fn skip_block_comment<S: Source + ?Sized>(src: &mut S, len: u32, mut i: u
 
 /// End index of the literal whose opening quote is at `i - 1`, or the newline that
 /// ends an unterminated literal (the newline itself is left to whitespace handling).
+/// A backslash consumes the next byte, a newline included; a backslash that starts a
+/// line splice does not.
 ///
 /// # Safety
 ///
@@ -166,20 +175,29 @@ unsafe fn skip_block_comment<S: Source + ?Sized>(src: &mut S, len: u32, mut i: u
 #[inline(always)]
 unsafe fn skip_literal<S: Source + ?Sized>(src: &mut S, len: u32, quote: u8, mut i: u32, line: &mut u32) -> u32 {
     unsafe {
-        let mut state = if quote == b'"' { STRING } else { CHAR };
         while i < len {
             let byte = src.byte(i);
-            if byte == b'\n' && matches!(state, STRING | CHAR) {
-                break;
+            if byte == quote {
+                return i + 1;
             }
             if byte == b'\n' {
-                *line += 1;
+                break;
             }
-            state = lex_state::step(state, byte);
+            if byte == b'\\' {
+                let splice = splice_len(&mut *src, len, i);
+                if splice != 0 {
+                    *line += 1;
+                    i += splice;
+                    continue;
+                }
+                i += 1;
+                if i < len {
+                    *line += u32::from(src.byte(i) == b'\n');
+                    i += 1;
+                }
+                continue;
+            }
             i += 1;
-            if state == NORMAL {
-                return i;
-            }
         }
         i
     }
