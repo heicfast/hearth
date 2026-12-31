@@ -9,6 +9,8 @@ import importlib.util
 import tempfile
 import time
 import unittest
+import zipfile
+from unittest import mock
 from datetime import datetime
 from pathlib import Path
 
@@ -104,6 +106,64 @@ class ClockAtSample(unittest.TestCase):
     def test_iteration_outside_the_monitor_is_reported_as_unknown(self):
         self.assertIsNone(self.session.clock_at_sample(self.rows, -200))
         self.assertIsNone(self.session.clock_at_sample(self.rows, 3000))
+
+
+class Downloader:
+    """Stands in for urllib.request.urlretrieve; `failures` calls raise before any download."""
+
+    def __init__(self, folder: Path, failures: int = 0):
+        archive = folder / "release.zip"
+        with zipfile.ZipFile(archive, "w") as zipped:
+            zipped.writestr("sqlite-amalgamation-3470200/sqlite3.c", "int sqlite3_main(void) { return 0; }\n")
+        self.archive = archive
+        self.failures = failures
+        self.calls = 0
+
+    def __call__(self, url: str, target: Path) -> None:
+        self.calls += 1
+        if self.calls <= self.failures:
+            raise OSError(101, "Network is unreachable")
+        Path(target).write_bytes(self.archive.read_bytes())
+
+
+class FetchSqlite(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="hearth-sqlite-")
+        self.session = load_session(Path(self.tmp.name))
+        self.session.SQLITE = Path(self.tmp.name) / "sqlite-amalgamation-3470200" / "sqlite3.c"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def downloads(self, failures: int = 0) -> Downloader:
+        """A downloader that writes the release archive and counts its calls."""
+        return Downloader(Path(self.tmp.name), failures)
+
+    def test_downloads_and_extracts_the_amalgamation(self):
+        download = self.downloads()
+        with mock.patch("urllib.request.urlretrieve", download), mock.patch("time.sleep") as sleep:
+            path = self.session.fetch_sqlite()
+        self.assertEqual(path, self.session.SQLITE)
+        self.assertIn(b"sqlite3_main", path.read_bytes())
+        self.assertEqual(download.calls, 1)
+        sleep.assert_not_called()
+
+    def test_a_failed_download_is_retried(self):
+        download = self.downloads(failures=1)
+        with mock.patch("urllib.request.urlretrieve", download), mock.patch("time.sleep") as sleep:
+            path = self.session.fetch_sqlite()
+        self.assertIn(b"sqlite3_main", path.read_bytes())
+        self.assertEqual(download.calls, 2)
+        sleep.assert_called_once_with(self.session.FETCH_RETRY_SECONDS)
+
+    def test_a_download_that_keeps_failing_is_reported(self):
+        download = self.downloads(failures=self.session.FETCH_ATTEMPTS)
+        with mock.patch("urllib.request.urlretrieve", download), mock.patch("time.sleep") as sleep:
+            with self.assertRaises(OSError):
+                self.session.fetch_sqlite()
+        self.assertEqual(download.calls, self.session.FETCH_ATTEMPTS)
+        self.assertEqual(sleep.call_count, self.session.FETCH_ATTEMPTS - 1)
+        self.assertFalse(self.session.SQLITE.exists())
 
 
 class ClockMonitor(unittest.TestCase):

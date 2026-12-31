@@ -155,13 +155,30 @@ SQLITE_URL = "https://www.sqlite.org/2024/sqlite-amalgamation-3470200.zip"
 SQLITE = WORKING / "sqlite-amalgamation-3470200" / "sqlite3.c"
 
 
+FETCH_ATTEMPTS = 3
+FETCH_RETRY_SECONDS = 10
+
+
 def fetch_sqlite() -> Path:
-    """SQLite's amalgamation from a pinned release; a real, self-contained C file."""
+    """SQLite's amalgamation from a pinned release; a real, self-contained C file.
+
+    The download is attempted `FETCH_ATTEMPTS` times: a session that has already
+    built the project must not be lost to a momentary failure of the container's
+    network. The last failure is raised.
+    """
     import urllib.request
     import zipfile
 
     archive = WORKING / "sqlite.zip"
-    urllib.request.urlretrieve(SQLITE_URL, archive)
+    for attempt in range(1, FETCH_ATTEMPTS + 1):
+        try:
+            urllib.request.urlretrieve(SQLITE_URL, archive)
+            break
+        except OSError as error:
+            log(f"sqlite download, attempt {attempt} of {FETCH_ATTEMPTS}: {error}")
+            if attempt == FETCH_ATTEMPTS:
+                raise
+            time.sleep(FETCH_RETRY_SECONDS)
     with zipfile.ZipFile(archive) as zipped:
         zipped.extract("sqlite-amalgamation-3470200/sqlite3.c", WORKING)
     return WORKING / "sqlite-amalgamation-3470200" / "sqlite3.c"
