@@ -1,0 +1,21 @@
+{
+ "run_id": "20261231T235341Z-a2-bench",
+ "account": 2,
+ "username": "heicfast",
+ "commit": "14c1b5b",
+ "snapshot_match": true,
+ "config": {
+  "mode": "bench",
+  "inputs": [
+   "/kaggle/working/sqlite-amalgamation-3470200/sqlite3.c",
+   "tests/data/realistic.c:128"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "m1-safe-prefix-warm",
+  "commit": "14c1b5b"
+ },
+ "status": "COMPLETE",
+ "wall_seconds": 147.3,
+ "runner_seconds": 236.9
+}

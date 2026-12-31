@@ -165,9 +165,8 @@ in the clock state its process finds, which at the start of a process is the low
 Reading of the comparison above with the clock known: at 930 MHz Hearth lexes the raw
 SQLite file in 8.4 ms; scaled by the clock to 1590 MHz that is 4.9 ms, or 1.9 GB/s,
 above the reference's 1.4–1.8 GB/s for the stages that lex its preprocessed 2.58 MB.
-A direct measurement of this file at 1590 MHz is still to be made; the benchmark will
-warm the device before its first input so that every input is measured in the
-sustained clock state.
+The benchmark now warms the device before its first input so that every input is
+measured in the sustained clock state; the direct measurement is in the next section.
 
 What remains is a difference between the two inputs at the same clock. The probes ran
 at 1590 MHz on both: the counting walk takes 1.84 ms on `sqlite3.c` and 0.59 ms on
@@ -177,6 +176,31 @@ section); the former is open. The files differ in composition: 44% of the SQLite
 file's bytes are comments against 12% in the generated corpus, which has 24%
 whitespace against 15%, and the corpus carries 2.1 million tokens against 1.1
 million.
+
+### 2027-01-01 — Region starts in constant time; the comparison at the sustained clock
+
+Run `results/20261231T235341Z-a2-bench/` (commit `14c1b5b`), after two changes: the
+search for a region's start became two loads (a prefix maximum over the safe
+positions, see ADR 0004) and the benchmark warms the device for one second before
+its timed iterations. Both inputs: 0 token mismatches and 0 differences in the
+eleven intermediate arrays the host models.
+
+| Input | Bytes | Clock of all 20 iterations | Median | Count / emit walk |
+|---|---|---|---|---|
+| `sqlite3.c` | 9,195,458 | 1590 MHz | 4.77 ms | 2.05 / 2.24 ms |
+| `realistic.c:128` | 9,081,856 | 1485 MHz (power cap) | 2.19 ms | 0.69 / 0.92 ms |
+
+The probe of the region-start search takes 19 µs on the SQLite file (98 µs before)
+and 21 µs on the generated corpus: the walk-back through comment text is gone. The
+seventh kernel costs 10 µs.
+
+Reading against the reference (section above): measured directly at 1590 MHz,
+Hearth lexes the raw 9.2 MB file at 1.93 GB/s; the reference lexes its preprocessed
+2.58 MB at 1.44–1.82 GB/s on the same device. The two lex different inputs, and
+Hearth's figure includes the comments and inactive text that the reference's
+preprocessor removed first. The per-byte difference between the two inputs of the
+table remains (the counting walk: 1.73 ms against 0.61 ms in the probes of this
+session) and is recorded as open.
 
 ### Earlier runs of the same day
 

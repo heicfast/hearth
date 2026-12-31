@@ -25,8 +25,12 @@ only when a milestone starts; nothing here is a promise of schedule.
       counts and raw data committed (`docs/BENCHMARKS.md`).
 - [x] The reference project's lexing stage measured on the same T4 in the same session,
       with the input difference stated (`docs/BENCHMARKS.md`, comparison section).
-- [ ] Close the gap to the reference lexer on SQLite's source: the reference reaches
-      1.4–1.8 GB/s on its preprocessed input, Hearth 0.7 GB/s median on the raw file.
+- [x] Hearth's lexer measured at the GPU's sustained clock on SQLite's source and
+      compared per byte with the reference's lexer on the same device: 1.93 GB/s against
+      1.44–1.82 GB/s (`docs/BENCHMARKS.md`), with the input difference stated.
+- [ ] The counting walk is three times slower per byte on the SQLite file than on the
+      generated corpus at the same clock; find why or record it as a property of the
+      input.
 - [x] No silent truncation: a token buffer that is too small produces an overflow error
       (`results/20261231T221447Z-a2-bench`, `overflow-probe.log`); inputs beyond the
       length limit are rejected before any launch.
