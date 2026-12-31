@@ -4,6 +4,9 @@
 //! that is a multiple of the warp size. Threads without work pass the operator's
 //! identity so that they still take part in the shuffles and barriers.
 //!
+//! The exclusive prefix of a lane has two parts: everything before its warp, and the
+//! lanes before it inside its warp. Lane 0 has none of the second part.
+//!
 //! Every warp shuffle here is executed by all 32 lanes of its warp: the hardware waits
 //! for each lane named in the member mask, so a shuffle that some of those lanes never
 //! reach deadlocks the warp. Values that only some lanes need are selected after the
@@ -64,7 +67,7 @@ pub unsafe fn block_scan_sum(value: u32) -> Scan32 {
         barrier();
         let warp_prefix = if warp == 0 { 0 } else { *totals.add(warp as usize - 1) };
         let neighbour = shfl(FULL_MASK, inclusive, (lane + 31) & 31);
-        let previous = if lane == 0 { warp_prefix } else { neighbour };
+        let previous = warp_prefix + if lane == 0 { 0 } else { neighbour };
         Scan32 { exclusive: previous, total: *totals.add(warps as usize - 1) }
     }
 }
@@ -105,7 +108,7 @@ pub unsafe fn block_scan_compose(value: u64) -> Scan64 {
         barrier();
         let warp_prefix = if warp == 0 { super::state::IDENTITY } else { *totals.add(warp as usize - 1) };
         let neighbour = shfl_u64(FULL_MASK, inclusive, (lane + 31) & 31);
-        let previous = if lane == 0 { warp_prefix } else { neighbour };
+        let previous = super::state::then(warp_prefix, if lane == 0 { super::state::IDENTITY } else { neighbour });
         Scan64 { exclusive: previous, total: *totals.add(warps as usize - 1) }
     }
 }

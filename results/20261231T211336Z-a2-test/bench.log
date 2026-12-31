@@ -1,0 +1,159 @@
+hearth-bench: prepare
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: download counters
+hearth-bench: allocate tokens
+hearth-bench: emit_tokens
+hearth-bench: synchronise
+hearth-bench: download tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+Tesla T4 (sm_75, 40 SMs), driver 13000, kernels for sm_75
+tests/data/boundary.c: 4065 bytes, 399 tokens; median 1403 us (0.00 GB/s), best 1391 us (0.00 GB/s), single call 3482 us
+  stage difference: chunk_safe[253]: expected 4294967295, got 4056
+  stage difference: chunk_tokens[254]: expected 0, got 2
+  stage difference: block_tokens[0]: expected 397, got 399
+  verification: 371 mismatching tokens
+    #0 expected 170+3, got 4057+6
+    #1 expected 174+1, got 4063+1
+    #20 expected 272+1, got 635+1
+    #21 expected 274+6, got 637+1
+    #24 expected 287+1, got 1059+1
+    #27 expected 292+52, got 649+1
+    #28 expected 344+1, got 651+1
+    #29 expected 346+4, got 653+1
+    #30 expected 351+1, got 1065+1
+    #31 expected 353+1, got 1066+1
+    #36 expected 365+4, got 1073+2
+    #37 expected 369+1, got 1075+1
+    #38 expected 371+1, got 1076+2
+    #39 expected 373+1, got 1078+1
+    #42 expected 536+3, got 1082+2
+    #43 expected 540+1, got 1084+1
+report written to /kaggle/working/bench.json

@@ -1,0 +1,34 @@
+{
+ "config": {
+  "mode": "test",
+  "inputs": [
+   "tests/data/boundary.c"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "m1-lexer-first-run",
+  "commit": "8ed443d"
+ },
+ "steps": {
+  "host-tests": 27.8,
+  "build": 3.4,
+  "bench": 1.4
+ },
+ "snapshot": {
+  "run_id": "20261231T211336Z-a2-test",
+  "commit": "8ed443d",
+  "sha256": "42583f0c7060c8ec25938f2a9a6fb8040f6c0266969e202efb107f776a32c63e"
+ },
+ "gpus": [
+  "name, memory.total [MiB], compute_cap, driver_version",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04"
+ ],
+ "stable": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+ "nightly": "rustc 1.103.0-nightly (543beefeb 2026-12-28)",
+ "verification_mismatches": [
+  371
+ ],
+ "ok": false,
+ "wall_seconds": 81.6
+}
