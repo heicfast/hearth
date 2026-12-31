@@ -188,10 +188,11 @@ pub extern "ptx-kernel" fn hearth_lex_count_tokens(p: LexParams) {
         let active = c < p.chunk_count;
         let mut count = 0;
         if active && let Some((start, end)) = region_bounds(p, c) {
-            let (line, starts_line) = region_start_line(p, start);
+            // Counting needs no line numbers, so the backward scan for the region's
+            // first line is skipped here.
             let mut sink = |_: Token| {};
             let src = DeviceSource::new(p.src);
-            count = tokenizer::walk_region(src, p.len, start, end, line, starts_line, &mut sink);
+            count = tokenizer::walk_region(src, p.len, start, end, 0, false, &mut sink);
         }
         let counts = scan::block_scan_sum(count);
         if active {

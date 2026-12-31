@@ -410,7 +410,10 @@ unsafe fn lex_punctuator<S: Source + ?Sized>(
 unsafe fn lex_at<S: Source + ?Sized>(src: &mut S, len: u32, i: u32, line: &mut u32) -> (u16, u32) {
     unsafe {
         let byte = src.byte(i);
-        let (next, next_index) = logical(&mut *src, len, i + 1);
+        // The successor byte decides only comments, `.` and punctuators; identifiers,
+        // numbers and literals are lexed without it.
+        let simple = is_ident_start(byte) || byte.is_ascii_digit() || matches!(byte, b'"' | b'\'');
+        let (next, next_index) = if simple { (0, i + 1) } else { logical(&mut *src, len, i + 1) };
         if byte == b'/' {
             if next == b'/' {
                 return (KIND_COMMENT, skip_line_comment(&mut *src, len, next_index + 1, line));
