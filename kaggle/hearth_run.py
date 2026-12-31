@@ -158,8 +158,11 @@ def main() -> int:
 
         mode = RUN_CONFIG.get("mode", "info")
         # Inputs that this session has to fetch first.
+        sqlite = SQLITE
         if any("sqlite-amalgamation" in str(path) for path in RUN_CONFIG.get("inputs", [])) or find_baseline() is not None:
             fetch_sqlite()
+        else:
+            sqlite = SOURCE / "tests" / "data" / "realistic.c"
         bench = str(SOURCE / "target/release/hearth-bench")
         common = ["--device", "0", "--trace", "--json", str(WORKING / "bench.json"), "--label", RUN_CONFIG.get("label", "")]
         if mode == "info":
@@ -174,7 +177,10 @@ def main() -> int:
             timed_step("bench", [bench, *common, "lex", *inputs, "--tile", tile, "--iterations", iterations, *verify], build_env, timeout=900)
 
         if mode == "bench":
-            run("probe", [bench, "--device", "0", "probe", "--input", "tests/data/realistic.c:64", "--iterations", "20"], SOURCE, build_env, timeout=600)
+            probes = ["--input", "tests/data/realistic.c:64", "--iterations", "20"]
+            if sqlite.is_file():
+                probes = ["--input", str(sqlite), "--input", "tests/data/realistic.c:128", "--iterations", "20"]
+            run("probe", [bench, "--device", "0", "probe", *probes], SOURCE, build_env, timeout=600)
         comparison = None
         if find_baseline() is not None:
             comparison = compare(bench, build_env, [SQLITE, SOURCE / "tests/data/realistic.c"])

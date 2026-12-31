@@ -1,0 +1,62 @@
+{
+ "config": {
+  "mode": "bench",
+  "inputs": [
+   "/kaggle/working/sqlite-amalgamation-3470200/sqlite3.c",
+   "tests/data/realistic.c"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "m1-baseline-comparison-2",
+  "commit": "11a8c0a"
+ },
+ "steps": {
+  "host-tests": 28.5,
+  "build": 4.8,
+  "bench": 2.2
+ },
+ "snapshot": {
+  "run_id": "20261231T232421Z-a2-bench",
+  "commit": "11a8c0a",
+  "sha256": "b2635328001a1426d360f350a242380384e9a9921eff1a0d7a7b77e0c1691e5c"
+ },
+ "gpus": [
+  "name, memory.total [MiB], compute_cap, driver_version",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04"
+ ],
+ "stable": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+ "nightly": "rustc 1.103.0-nightly (543beefeb 2026-12-28)",
+ "comparison": {
+  "available": true,
+  "inputs": [
+   {
+    "path": "/kaggle/working/sqlite-amalgamation-3470200/sqlite3.c",
+    "bytes": 9195458,
+    "sha256": "b947b84b8c45d1513ecf2df8f46bf099d9f6d7a0acac0928061ddbb4ea6fe54b",
+    "gpucc_exit": 1,
+    "gpucc_profile": [
+     "[gpucc profile] Arch=D TUs=1 Waves=1 Funcs=2538 Tokens=645353 PP=2.58MB Code=1849.6KB",
+     "HostVFS+H2D=3.01ms | PP=61.62ms | DFA=0.16ms | Tok=1.26ms | Idx=0.56ms | Decl=29.42ms | Sort=36.52ms | ParseIR=34.09ms | OptRA=3.89ms | Lower=7.82ms | ELF=0.72ms | D2H=2.37ms | Disk=1.41ms"
+    ]
+   },
+   {
+    "path": "/tmp/hearth/tests/data/realistic.c",
+    "bytes": 70952,
+    "sha256": "46760ce12500698ea03df57bc8c70c8b163f31f4a0b07a1d54f84b487fb59427",
+    "gpucc_exit": 1,
+    "gpucc_profile": [
+     "[gpucc profile] Arch=D TUs=1 Waves=1 Funcs=252 Tokens=16517 PP=0.06MB Code=0.0KB",
+     "HostVFS+H2D=0.26ms | PP=5.78ms | DFA=0.04ms | Tok=0.30ms | Idx=0.28ms | Decl=0.96ms | Sort=35.13ms | ParseIR=1.24ms | OptRA=0.01ms | Lower=0.02ms | ELF=0.26ms | D2H=0.03ms | Disk=0.13ms"
+    ]
+   }
+  ]
+ },
+ "overflow_reported": true,
+ "verification_mismatches": [
+  0,
+  0
+ ],
+ "ok": true,
+ "wall_seconds": 88.6
+}
