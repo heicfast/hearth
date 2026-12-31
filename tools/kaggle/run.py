@@ -116,7 +116,7 @@ def wait_for_dataset(kaggle: "Kaggle", reference: str) -> None:
         time.sleep(5)
 
 
-def write_metadata(folder: Path, username: str, slug: str, config: dict) -> None:
+def write_metadata(folder: Path, username: str, slug: str, config: dict, extra_datasets: list[str]) -> None:
     (folder / slug / "dataset-metadata.json").write_text(json.dumps({
         "title": slug,
         "id": f"{username}/{slug}",
@@ -134,7 +134,7 @@ def write_metadata(folder: Path, username: str, slug: str, config: dict) -> None
         "enable_gpu": "true",
         "machine_shape": "NvidiaTeslaT4",
         "enable_internet": "true",
-        "dataset_sources": [f"{username}/{slug}"],
+        "dataset_sources": [f"{username}/{slug}", *extra_datasets],
         "competition_sources": [],
         "kernel_sources": [],
     }))
@@ -164,6 +164,7 @@ def main() -> None:
     parser.add_argument("--iterations", type=int, default=20)
     parser.add_argument("--timeout-min", type=int, default=90)
     parser.add_argument("--label", default="")
+    parser.add_argument("--baseline", action="store_true", help="attach the published reference compiler for the comparison")
     args = parser.parse_args()
 
     started = time.time()
@@ -186,7 +187,7 @@ def main() -> None:
         # attributed to source it did not use.
         identity = {"run_id": run_id, "commit": commit, "sha256": hashlib.sha256((workdir / "source.zip").read_bytes()).hexdigest()}
         (upload / slug / "SNAPSHOT.json").write_text(json.dumps(identity))
-        write_metadata(upload, username, slug, config)
+        write_metadata(upload, username, slug, config, [f"{username}/gpucc-baseline"] if args.baseline else [])
         kernel_dir = upload / "kernel"
         dataset_dir = upload / slug
         remove_stale_datasets(kaggle, username, slug)

@@ -8,6 +8,7 @@ credentials are present in this environment.
 The runner substitutes RUN_CONFIG with a JSON object before pushing the kernel.
 """
 
+import hashlib
 import json
 import os
 import shutil
@@ -80,6 +81,38 @@ def install_toolchains() -> dict:
     return env | versions
 
 
+SQLITE_URL = "https://www.sqlite.org/2024/sqlite-amalgamation-3470200.zip"
+
+
+def find_baseline() -> Path | None:
+    """The reference compiler's binary, attached as a dataset by tools/kaggle/baseline.py."""
+    for candidate in Path("/kaggle/input").rglob("gpucc"):
+        if candidate.is_file():
+            candidate.chmod(0o755)
+            return candidate
+    return None
+
+
+def compare(bench: str, env: dict, inputs: list[Path]) -> dict:
+    """Runs the reference compiler and Hearth on the same files in this session.
+
+    The reference lexes the output of its own preprocessor; Hearth lexes the raw
+    file. Its profile reports the preprocessed size, so the difference is on record.
+    """
+    gpucc = find_baseline()
+    if gpucc is None:
+        return {"available": False}
+    record: dict = {"available": True, "inputs": []}
+    for path in inputs:
+        entry: dict = {"path": str(path), "bytes": path.stat().st_size, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+        result = subprocess.run([str(gpucc), "--profile", str(path)], cwd=WORKING, env={**os.environ, **env}, capture_output=True, text=True, timeout=900)
+        (WORKING / f"gpucc-{path.name}.log").write_text(result.stdout + result.stderr)
+        entry["gpucc_exit"] = result.returncode
+        entry["gpucc_profile"] = [line.strip() for line in result.stdout.splitlines() if "DFA=" in line or "[gpucc profile]" in line]
+        record["inputs"].append(entry)
+    return record
+
+
 def main() -> int:
     started = time.time()
     summary: dict = {"config": RUN_CONFIG, "steps": {}}
@@ -123,6 +156,18 @@ def main() -> int:
 
         if mode == "bench":
             run("probe", [bench, "--device", "0", "probe", "--input", "tests/data/realistic.c:64", "--iterations", "20"], SOURCE, build_env, timeout=600)
+        # The reference compiler on the same device and session, when its binary is
+        # attached, on SQLite's amalgamation and on Hearth's realistic corpus.
+        comparison = None
+        if find_baseline() is not None:
+            import urllib.request
+            import zipfile
+            archive = WORKING / "sqlite.zip"
+            urllib.request.urlretrieve(SQLITE_URL, archive)
+            with zipfile.ZipFile(archive) as zipped:
+                zipped.extract("sqlite-amalgamation-3470200/sqlite3.c", WORKING)
+            comparison = compare(bench, build_env, [WORKING / "sqlite-amalgamation-3470200" / "sqlite3.c", SOURCE / "tests/data/realistic.c"])
+        summary["comparison"] = comparison
         # A token buffer that is too small must produce an error, never a truncated
         # token stream.
         run("overflow-probe", [bench, "--device", "0", "lex", "--input", "tests/data/boundary.c", "--token-capacity", "100"], SOURCE, build_env, timeout=600)
