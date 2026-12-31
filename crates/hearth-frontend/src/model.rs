@@ -11,8 +11,14 @@ use hearth_abi::{LEX_BLOCK, LEX_CHUNK, LEX_NO_SAFE_POINT, lex_state};
 /// Arrays the kernels write for one input, in kernel order.
 #[derive(Debug, PartialEq, Eq)]
 pub struct StageModel {
+    /// `hearth_lex_scan_chunks`: transition function of each chunk, four bits per state.
+    pub chunk_func: Vec<u64>,
     /// `hearth_lex_scan_chunks`: newline bytes per chunk.
     pub chunk_newlines: Vec<u32>,
+    /// `hearth_lex_scan_chunks`: transition function of each block's chunks.
+    pub block_func: Vec<u64>,
+    /// `hearth_lex_scan_blocks`: transition function of all chunks before each block.
+    pub block_func_prefix: Vec<u64>,
     /// `hearth_lex_safe_points`: last whitespace byte in the normal state per chunk.
     pub chunk_safe: Vec<u32>,
     /// `hearth_lex_count_tokens`: tokens owned by each chunk's region.
@@ -38,6 +44,22 @@ fn entry_states(src: &[u8]) -> Vec<u32> {
     states
 }
 
+/// Composition of `functions`, first operand applied first.
+fn compose(functions: &[u64]) -> u64 {
+    functions.iter().fold(lex_state::IDENTITY, |f, g| lex_state::then(f, *g))
+}
+
+/// Exclusive prefix of `functions` under composition.
+fn compose_prefixes(functions: &[u64]) -> Vec<u64> {
+    let mut prefixes = Vec::with_capacity(functions.len());
+    let mut running = lex_state::IDENTITY;
+    for function in functions {
+        prefixes.push(running);
+        running = lex_state::then(running, *function);
+    }
+    prefixes
+}
+
 /// Computes the arrays for `src`.
 pub fn model_stages(src: &[u8]) -> StageModel {
     let len = src.len() as u32;
@@ -45,6 +67,7 @@ pub fn model_stages(src: &[u8]) -> StageModel {
     let entries = entry_states(src);
     let tokens = crate::reference::lex(src);
 
+    let mut chunk_func = vec![lex_state::IDENTITY; chunks];
     let mut chunk_newlines = vec![0; chunks];
     let mut chunk_safe = vec![LEX_NO_SAFE_POINT; chunks];
     let mut chunk_tokens = vec![0; chunks];
@@ -58,6 +81,7 @@ pub fn model_stages(src: &[u8]) -> StageModel {
                 chunk_safe[c as usize] = i;
             }
             chunk_newlines[c as usize] += u32::from(byte == b'\n');
+            chunk_func[c as usize] = lex_state::then(chunk_func[c as usize], lex_state::BYTE_FUNCTION[byte as usize]);
             state = lex_state::step(state, byte);
         }
     }
@@ -77,18 +101,28 @@ pub fn model_stages(src: &[u8]) -> StageModel {
         region_start = safe + 1;
     }
 
-    let blocks = chunks.div_ceil(LEX_BLOCK as usize);
-    let mut block_tokens = Vec::with_capacity(blocks);
+    let block_func: Vec<u64> = chunk_func.chunks(LEX_BLOCK as usize).map(compose).collect();
+    let block_func_prefix = compose_prefixes(&block_func);
+    let mut block_tokens = Vec::with_capacity(block_func.len());
     for block in chunk_tokens.chunks(LEX_BLOCK as usize) {
         block_tokens.push(block.iter().sum());
     }
-    let mut block_token_prefix = Vec::with_capacity(blocks);
+    let mut block_token_prefix = Vec::with_capacity(block_tokens.len());
     let mut running = 0u32;
     for total in &block_tokens {
         block_token_prefix.push(running);
         running += total;
     }
-    StageModel { chunk_newlines, chunk_safe, chunk_tokens, block_tokens, block_token_prefix }
+    StageModel {
+        chunk_func,
+        chunk_newlines,
+        block_func,
+        block_func_prefix,
+        chunk_safe,
+        chunk_tokens,
+        block_tokens,
+        block_token_prefix,
+    }
 }
 
 /// One differing array entry.
@@ -96,38 +130,54 @@ pub fn model_stages(src: &[u8]) -> StageModel {
 pub struct StageMismatch {
     pub array: &'static str,
     pub index: usize,
-    pub expected: u32,
-    pub actual: u32,
+    pub expected: u64,
+    pub actual: u64,
+    /// The entries are transition functions, shown in hexadecimal.
+    pub function: bool,
 }
 
 impl std::fmt::Display for StageMismatch {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}[{}]: expected {}, got {}", self.array, self.index, self.expected, self.actual)
+        let [expected, actual] = [self.expected, self.actual];
+        if self.function {
+            write!(f, "{}[{}]: expected {expected:#018x}, got {actual:#018x}", self.array, self.index)
+        } else {
+            write!(f, "{}[{}]: expected {expected}, got {actual}", self.array, self.index)
+        }
     }
 }
 
-/// Differences between a run's arrays and the model, at most eight per array, in kernel
-/// order. An empty result means every kernel produced the modelled values.
+/// At most this many differing entries are reported per array.
+const PER_ARRAY_LIMIT: usize = 8;
+
+/// Differences between a run's arrays and the model, in kernel order. An empty result
+/// means every kernel produced the modelled values.
 pub fn compare_stages(run: &crate::lex::StageDiagnostics, model: &StageModel) -> Vec<StageMismatch> {
+    let counts = |values: &[u32]| values.iter().copied().map(u64::from).collect::<Vec<_>>();
+    let arrays: [(&'static str, bool, Vec<u64>, Vec<u64>); 8] = [
+        ("chunk_func", true, model.chunk_func.clone(), run.chunk_func.clone()),
+        ("chunk_newlines", false, counts(&model.chunk_newlines), counts(&run.chunk_newlines)),
+        ("block_func", true, model.block_func.clone(), run.block_func.clone()),
+        ("block_func_prefix", true, model.block_func_prefix.clone(), run.block_func_prefix.clone()),
+        ("chunk_safe", false, counts(&model.chunk_safe), counts(&run.chunk_safe)),
+        ("chunk_tokens", false, counts(&model.chunk_tokens), counts(&run.chunk_tokens)),
+        ("block_tokens", false, counts(&model.block_tokens), counts(&run.block_tokens)),
+        ("block_token_prefix", false, counts(&model.block_token_prefix), counts(&run.block_token_prefix)),
+    ];
     let mut mismatches: Vec<StageMismatch> = Vec::new();
-    for (array, expected, actual) in [
-        ("chunk_newlines", &model.chunk_newlines, &run.chunk_newlines),
-        ("chunk_safe", &model.chunk_safe, &run.chunk_safe),
-        ("chunk_tokens", &model.chunk_tokens, &run.chunk_tokens),
-        ("block_tokens", &model.block_tokens, &run.block_tokens),
-        ("block_token_prefix", &model.block_token_prefix, &run.block_token_prefix),
-    ] {
-        for (index, (e, a)) in expected.iter().zip(actual).enumerate() {
-            if e != a && mismatches.iter().filter(|m| m.array == array).count() < 8 {
-                mismatches.push(StageMismatch { array, index, expected: *e, actual: *a });
+    for (array, function, expected, actual) in arrays {
+        for (index, (e, a)) in expected.iter().zip(actual.iter()).enumerate() {
+            if e != a && mismatches.iter().filter(|m| m.array == array).count() < PER_ARRAY_LIMIT {
+                mismatches.push(StageMismatch { array, index, expected: *e, actual: *a, function });
             }
         }
         if expected.len() != actual.len() {
             mismatches.push(StageMismatch {
                 array,
                 index: expected.len().min(actual.len()),
-                expected: expected.len() as u32,
-                actual: actual.len() as u32,
+                expected: expected.len() as u64,
+                actual: actual.len() as u64,
+                function,
             });
         }
     }
@@ -161,6 +211,20 @@ mod tests {
     }
 
     #[test]
+    fn block_functions_are_the_composition_of_their_chunks() {
+        let src = b"/* a */ b \"c d\" e";
+        let model = model_stages(src);
+        let composed = hearth_abi::lex_state::then(model.chunk_func[0], model.chunk_func[1]);
+        assert_eq!(model.block_func, vec![composed]);
+        assert_eq!(model.block_func_prefix, vec![hearth_abi::lex_state::IDENTITY]);
+        let mut stepped = hearth_abi::lex_state::NORMAL;
+        for byte in src {
+            stepped = hearth_abi::lex_state::step(stepped, *byte);
+        }
+        assert_eq!(hearth_abi::lex_state::apply(composed, hearth_abi::lex_state::NORMAL), stepped);
+    }
+
+    #[test]
     fn regions_account_for_every_reference_token_exactly_once() {
         let src = b"int main(void) {\n\treturn x /* c */ + \"s\";\n}\n";
         let model = model_stages(src);
@@ -186,6 +250,9 @@ mod tests {
 
     fn run_of(model: &super::StageModel) -> StageDiagnostics {
         StageDiagnostics {
+            chunk_func: model.chunk_func.clone(),
+            block_func: model.block_func.clone(),
+            block_func_prefix: model.block_func_prefix.clone(),
             chunk_newlines: model.chunk_newlines.clone(),
             chunk_safe: model.chunk_safe.clone(),
             chunk_tokens: model.chunk_tokens.clone(),
@@ -202,8 +269,11 @@ mod tests {
         assert!(compare_stages(&run_of(&model), &model).is_empty());
         let mut run = run_of(&model);
         run.chunk_tokens[0] += 1;
+        run.chunk_func[0] ^= 1;
         let found = compare_stages(&run, &model);
-        assert_eq!(found.len(), 1);
-        assert_eq!((found[0].array, found[0].index), ("chunk_tokens", 0));
+        assert_eq!(found.len(), 2);
+        assert_eq!((found[0].array, found[0].index), ("chunk_func", 0));
+        assert_eq!((found[1].array, found[1].index), ("chunk_tokens", 0));
+        assert!(found[0].to_string().contains("0x"));
     }
 }

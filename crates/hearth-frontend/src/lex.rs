@@ -204,6 +204,9 @@ pub struct GpuLexer {
 /// [`model_stages`](crate::model_stages) to locate a fault to one kernel.
 #[derive(Debug)]
 pub struct StageDiagnostics {
+    pub chunk_func: Vec<u64>,
+    pub block_func: Vec<u64>,
+    pub block_func_prefix: Vec<u64>,
     pub chunk_newlines: Vec<u32>,
     pub chunk_safe: Vec<u32>,
     pub chunk_tokens: Vec<u32>,
@@ -230,19 +233,35 @@ impl GpuLexer {
     pub fn diagnostics(&self) -> Result<StageDiagnostics> {
         let blocks = LexParams::block_count(self.chunks) as usize;
         let chunks = self.chunks as usize;
+        let mut chunk_func = vec![0; chunks];
+        let mut block_func = vec![0; blocks];
+        let mut block_func_prefix = vec![0; blocks];
         let mut chunk_newlines = vec![0; chunks];
         let mut chunk_safe = vec![0; chunks];
         let mut chunk_tokens = vec![0; chunks];
         let mut block_tokens = vec![0; blocks];
         let mut block_token_prefix = vec![0; blocks];
         let mut counters = [0; 2];
+        self.scratch.chunk_func.download_prefix(&mut chunk_func)?;
+        self.scratch.block_func.download_prefix(&mut block_func)?;
+        self.scratch.block_func_prefix.download_prefix(&mut block_func_prefix)?;
         self.scratch.chunk_newlines.download_prefix(&mut chunk_newlines)?;
         self.scratch.chunk_safe.download_prefix(&mut chunk_safe)?;
         self.scratch.chunk_tokens.download_prefix(&mut chunk_tokens)?;
         self.scratch.block_tokens.download_prefix(&mut block_tokens)?;
         self.scratch.block_token_prefix.download_prefix(&mut block_token_prefix)?;
         self.scratch.counters.download(&mut counters)?;
-        Ok(StageDiagnostics { chunk_newlines, chunk_safe, chunk_tokens, block_tokens, block_token_prefix, counters })
+        Ok(StageDiagnostics {
+            chunk_func,
+            block_func,
+            block_func_prefix,
+            chunk_newlines,
+            chunk_safe,
+            chunk_tokens,
+            block_tokens,
+            block_token_prefix,
+            counters,
+        })
     }
 
     /// Installs `hook`, which is then called with a stage name before every upload,

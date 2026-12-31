@@ -92,6 +92,38 @@ struct InputResult {
     stage_differences: Vec<String>,
     /// `token_count` and `status` after the run.
     counters: Option<[u32; 2]>,
+    /// Every intermediate array of the run, transition functions in hexadecimal.
+    arrays: Option<StageArrays>,
+}
+
+#[derive(Serialize)]
+struct StageArrays {
+    chunk_func: Vec<String>,
+    block_func: Vec<String>,
+    block_func_prefix: Vec<String>,
+    chunk_newlines: Vec<u32>,
+    chunk_safe: Vec<u32>,
+    chunk_tokens: Vec<u32>,
+    block_tokens: Vec<u32>,
+    block_token_prefix: Vec<u32>,
+    counters: [u32; 2],
+}
+
+impl From<hearth_frontend::StageDiagnostics> for StageArrays {
+    fn from(run: hearth_frontend::StageDiagnostics) -> Self {
+        let hex = |values: &[u64]| values.iter().map(|v| format!("{v:#018x}")).collect::<Vec<_>>();
+        Self {
+            chunk_func: hex(&run.chunk_func),
+            block_func: hex(&run.block_func),
+            block_func_prefix: hex(&run.block_func_prefix),
+            chunk_newlines: run.chunk_newlines,
+            chunk_safe: run.chunk_safe,
+            chunk_tokens: run.chunk_tokens,
+            block_tokens: run.block_tokens,
+            block_token_prefix: run.block_token_prefix,
+            counters: run.counters,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -179,7 +211,7 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
                 (None, Vec::new())
             };
             let stage_differences = stage_differences(&mut lexer, &source);
-            let counters = lexer.diagnostics()?.counters;
+            let arrays = StageArrays::from(lexer.diagnostics()?);
             let bench = lexer.bench(&source, *iterations)?;
             results.push(InputResult {
                 path: path.display().to_string(),
@@ -195,7 +227,8 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
                 mismatches,
                 mismatch_details: details,
                 stage_differences,
-                counters: Some(counters),
+                counters: Some(arrays.counters),
+                arrays: Some(arrays),
             });
         }
     }

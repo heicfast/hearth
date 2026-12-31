@@ -83,6 +83,8 @@ def install_toolchains() -> dict:
 def main() -> int:
     started = time.time()
     summary: dict = {"config": RUN_CONFIG, "steps": {}}
+    # Identity of the source snapshot, written by the runner into the dataset.
+    summary["snapshot"] = json.loads((SOURCE / "SNAPSHOT.json").read_text())
     try:
         gpus = run("nvidia-smi", ["nvidia-smi", "--query-gpu=name,memory.total,compute_cap,driver_version", "--format=csv"], WORKING).stdout
         summary["gpus"] = gpus.strip().splitlines()

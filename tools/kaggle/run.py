@@ -13,6 +13,7 @@ Usage: python3 tools/kaggle/run.py --account 2 --mode test|bench|info
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -87,6 +88,20 @@ def snapshot(destination: Path) -> str:
     return commit.stdout.strip() if commit.returncode == 0 else "unknown"
 
 
+def wait_for_dataset(kaggle: "Kaggle", reference: str) -> None:
+    """Waits until the latest dataset version is processed. A kernel attaches whichever
+    version is current when it is pushed."""
+    deadline = time.time() + 180
+    while True:
+        state = kaggle.cli("datasets", "status", reference).strip()
+        if state == "ready":
+            return
+        if time.time() > deadline:
+            fail(f"dataset {reference} is not ready: {state}")
+        print(f"dataset: {state}", flush=True)
+        time.sleep(5)
+
+
 def write_metadata(folder: Path, username: str, config: dict) -> None:
     (folder / DATASET_SLUG / "dataset-metadata.json").write_text(json.dumps({
         "title": DATASET_SLUG,
@@ -142,6 +157,10 @@ def main() -> None:
         (upload / DATASET_SLUG).mkdir(parents=True)
         with zipfile.ZipFile(workdir / "source.zip") as archive:
             archive.extractall(upload / DATASET_SLUG)
+        # The kernel reports the snapshot it actually read, so a run can never be
+        # attributed to source it did not use.
+        identity = {"run_id": run_id, "commit": commit, "sha256": hashlib.sha256((workdir / "source.zip").read_bytes()).hexdigest()}
+        (upload / DATASET_SLUG / "SNAPSHOT.json").write_text(json.dumps(identity))
         write_metadata(upload, username, config)
         kernel_dir = upload / "kernel"
         dataset_dir = upload / DATASET_SLUG
@@ -151,6 +170,7 @@ def main() -> None:
             kaggle.cli("datasets", "version", "-p", str(dataset_dir), "-m", f"{run_id} {commit}", "--dir-mode", "zip")
         else:
             kaggle.cli("datasets", "create", "-p", str(dataset_dir), "--dir-mode", "zip")
+        wait_for_dataset(kaggle, f"{username}/{DATASET_SLUG}")
         print(kaggle.cli("kernels", "push", "-p", str(kernel_dir)).strip(), flush=True)
 
         deadline = time.time() + args.timeout_min * 60
@@ -170,14 +190,20 @@ def main() -> None:
         output.mkdir(parents=True)
         kaggle.cli("kernels", "output", f"{username}/{KERNEL_SLUG}", "-p", str(output))
         quota_seconds = None
+        snapshot_used = None
         run_json = output / "run.json"
         if run_json.exists():
-            quota_seconds = json.loads(run_json.read_text()).get("wall_seconds")
-        record = {"run_id": run_id, "account": args.account, "username": username, "commit": commit, "config": config, "status": status, "wall_seconds": quota_seconds, "runner_seconds": round(time.time() - started, 1)}
+            run_summary = json.loads(run_json.read_text())
+            quota_seconds = run_summary.get("wall_seconds")
+            snapshot_used = run_summary.get("snapshot")
+        snapshot_match = snapshot_used == identity
+        record = {"run_id": run_id, "account": args.account, "username": username, "commit": commit, "snapshot_match": snapshot_match, "config": config, "status": status, "wall_seconds": quota_seconds, "runner_seconds": round(time.time() - started, 1)}
         (output / "run-record.json").write_text(json.dumps(record, indent=1))
         with (ROOT / "results" / "quota-log.jsonl").open("a") as handle:
             handle.write(json.dumps(record) + "\n")
         print(json.dumps(record, indent=1))
+        if not snapshot_match:
+            fail(f"the kernel did not run the uploaded snapshot (used {snapshot_used}, uploaded {identity})")
         if status != "COMPLETE":
             sys.exit(2)
 

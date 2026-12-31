@@ -159,3 +159,53 @@ pub const fn then(first: u64, second: u64) -> u64 {
 pub const fn apply(function: u64, state: u32) -> u32 {
     ((function >> (STATE_BITS * state)) & 0xf) as u32
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{BYTE_FUNCTION, IDENTITY, STATE_COUNT, apply, step, then};
+
+    fn composed(bytes: &[u8]) -> u64 {
+        bytes.iter().fold(IDENTITY, |f, byte| then(f, BYTE_FUNCTION[*byte as usize]))
+    }
+
+    #[test]
+    fn composed_functions_agree_with_stepping() {
+        let samples: [&[u8]; 8] = [
+            b"int x = 1; /* c */",
+            b"\"str\\\" a",
+            b"a\\\nb // c\\\nd",
+            b"'\\z' // x",
+            b"/* **/ *\\\n/ y",
+            b"..0x1p+3 <:%>",
+            &[0xff, b'/', b'*', b'\n', b'*', b'/', b'\r', b'\n'],
+            &[],
+        ];
+        for bytes in samples {
+            let function = composed(bytes);
+            for state in 0..STATE_COUNT {
+                let mut stepped = state;
+                for byte in bytes {
+                    stepped = step(stepped, *byte);
+                }
+                assert_eq!(apply(function, state), stepped, "entry {state} for {bytes:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn composition_is_associative_and_identity_neutral() {
+        let (a, b, c) = (BYTE_FUNCTION[b'/' as usize], BYTE_FUNCTION[b'*' as usize], BYTE_FUNCTION[b'\n' as usize]);
+        assert_eq!(then(then(a, b), c), then(a, then(b, c)));
+        assert_eq!(then(IDENTITY, a), a);
+        assert_eq!(then(a, IDENTITY), a);
+    }
+
+    #[test]
+    fn every_byte_function_is_well_formed() {
+        for function in BYTE_FUNCTION {
+            for state in 0..STATE_COUNT {
+                assert!(apply(function, state) < STATE_COUNT);
+            }
+        }
+    }
+}
