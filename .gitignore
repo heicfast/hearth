@@ -5,3 +5,8 @@
 __pycache__/
 *.pyc
 .DS_Store
+# Measurement inputs and baselines are identified by checksum in the run records,
+# not stored: the SQLite amalgamation and the reference compiler's binary.
+results/**/gpucc
+results/**/sqlite.zip
+results/**/sqlite-amalgamation-3470200/

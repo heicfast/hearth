@@ -205,7 +205,8 @@ def compare(env: dict, inputs: list[Path]) -> dict:
     gpucc = find_baseline()
     if gpucc is None:
         return {"available": False}
-    record: dict = {"available": True, "inputs": []}
+    # The binary itself is not part of the results; its checksum is.
+    record: dict = {"available": True, "baseline_sha256": hashlib.sha256(gpucc.read_bytes()).hexdigest(), "inputs": []}
     for path in inputs:
         entry: dict = {"path": str(path), "bytes": path.stat().st_size, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
         result = subprocess.run([str(gpucc), "--profile", str(path)], cwd=WORKING, env={**os.environ, **env}, capture_output=True, text=True, timeout=900)
@@ -307,6 +308,10 @@ def main() -> int:
         summary["error"] = traceback.format_exc()
         log(summary["error"])
     summary["wall_seconds"] = round(time.time() - started, 1)
+    # The inputs are identified by checksum in this record; the copies would only
+    # slow the download of the results.
+    for path in (WORKING / "gpucc", WORKING / "sqlite.zip", SQLITE):
+        path.unlink(missing_ok=True)
     (WORKING / "run.json").write_text(json.dumps(summary, indent=1))
     log(f"done: ok={summary.get('ok')} in {summary['wall_seconds']}s")
     return 0 if summary.get("ok") else 1
