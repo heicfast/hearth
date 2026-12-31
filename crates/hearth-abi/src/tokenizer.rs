@@ -16,23 +16,41 @@ use crate::{FLAG_STARTS_LINE, Token, TokenKind};
 /// Internal marker for a comment, which produces no token.
 pub const KIND_COMMENT: u16 = 0xfffe;
 
-/// Byte access to the source text. The host reads a slice; the device reads through
-/// the read-only cache.
+/// Byte access to the source text, passed by value so that an implementation can keep
+/// a cache in registers. The host reads a slice; the device loads aligned groups
+/// through the read-only cache.
 pub trait Source {
     /// # Safety
     ///
     /// `index` must be inside the source.
-    unsafe fn byte(&self, index: u32) -> u8;
+    unsafe fn byte(&mut self, index: u32) -> u8;
 }
 
 impl Source for [u8] {
-    unsafe fn byte(&self, index: u32) -> u8 {
+    #[inline(always)]
+    unsafe fn byte(&mut self, index: u32) -> u8 {
         unsafe { *self.get_unchecked(index as usize) }
     }
 }
 
 impl<const N: usize> Source for [u8; N] {
-    unsafe fn byte(&self, index: u32) -> u8 {
+    #[inline(always)]
+    unsafe fn byte(&mut self, index: u32) -> u8 {
+        unsafe { *self.get_unchecked(index as usize) }
+    }
+}
+
+/// A shared slice is a source as well: the walkers never write to it.
+impl Source for &[u8] {
+    #[inline(always)]
+    unsafe fn byte(&mut self, index: u32) -> u8 {
+        unsafe { *self.get_unchecked(index as usize) }
+    }
+}
+
+impl<const N: usize> Source for &[u8; N] {
+    #[inline(always)]
+    unsafe fn byte(&mut self, index: u32) -> u8 {
         unsafe { *self.get_unchecked(index as usize) }
     }
 }
@@ -53,7 +71,8 @@ fn is_ident_continue(byte: u8) -> bool {
 /// # Safety
 ///
 /// `src` must hold `len` bytes.
-pub unsafe fn splice_len<S: Source + ?Sized>(src: &S, len: u32, i: u32) -> u32 {
+#[inline(always)]
+pub unsafe fn splice_len<S: Source + ?Sized>(src: &mut S, len: u32, i: u32) -> u32 {
     unsafe {
         if i >= len || src.byte(i) != b'\\' {
             return 0;
@@ -72,13 +91,14 @@ pub unsafe fn splice_len<S: Source + ?Sized>(src: &S, len: u32, i: u32) -> u32 {
 /// # Safety
 ///
 /// `src` must hold `len` bytes.
-unsafe fn logical<S: Source + ?Sized>(src: &S, len: u32, mut i: u32) -> (u8, u32) {
+#[inline(always)]
+unsafe fn logical<S: Source + ?Sized>(src: &mut S, len: u32, mut i: u32) -> (u8, u32) {
     unsafe {
         loop {
             if i >= len {
                 return (0, i);
             }
-            let splice = splice_len(src, len, i);
+            let splice = splice_len(&mut *src, len, i);
             if splice == 0 {
                 return (src.byte(i), i);
             }
@@ -93,10 +113,11 @@ unsafe fn logical<S: Source + ?Sized>(src: &S, len: u32, mut i: u32) -> (u8, u32
 /// # Safety
 ///
 /// `src` must hold `len` bytes and `i` must be inside them.
-unsafe fn skip_line_comment<S: Source + ?Sized>(src: &S, len: u32, mut i: u32, line: &mut u32) -> u32 {
+#[inline(always)]
+unsafe fn skip_line_comment<S: Source + ?Sized>(src: &mut S, len: u32, mut i: u32, line: &mut u32) -> u32 {
     unsafe {
         while i < len {
-            let splice = splice_len(src, len, i);
+            let splice = splice_len(&mut *src, len, i);
             if splice != 0 {
                 *line += 1;
                 i += splice;
@@ -116,7 +137,8 @@ unsafe fn skip_line_comment<S: Source + ?Sized>(src: &S, len: u32, mut i: u32, l
 /// # Safety
 ///
 /// `src` must hold `len` bytes and `i` must be inside them.
-unsafe fn skip_block_comment<S: Source + ?Sized>(src: &S, len: u32, mut i: u32, line: &mut u32) -> u32 {
+#[inline(always)]
+unsafe fn skip_block_comment<S: Source + ?Sized>(src: &mut S, len: u32, mut i: u32, line: &mut u32) -> u32 {
     unsafe {
         let mut state = BLOCK_COMMENT;
         while i < len {
@@ -140,7 +162,8 @@ unsafe fn skip_block_comment<S: Source + ?Sized>(src: &S, len: u32, mut i: u32, 
 /// # Safety
 ///
 /// `src` must hold `len` bytes and `i` must be inside them.
-unsafe fn skip_literal<S: Source + ?Sized>(src: &S, len: u32, quote: u8, mut i: u32, line: &mut u32) -> u32 {
+#[inline(always)]
+unsafe fn skip_literal<S: Source + ?Sized>(src: &mut S, len: u32, quote: u8, mut i: u32, line: &mut u32) -> u32 {
     unsafe {
         let mut state = if quote == b'"' { STRING } else { CHAR };
         while i < len {
@@ -189,12 +212,13 @@ static KEYWORD_KEYS: [u128; TokenKind::KEYWORDS.len()] = {
 /// # Safety
 ///
 /// `src` must hold `len` bytes and `i` must be inside them.
-unsafe fn lex_identifier<S: Source + ?Sized>(src: &S, len: u32, mut i: u32, line: &mut u32) -> (TokenKind, u32) {
+#[inline(always)]
+unsafe fn lex_identifier<S: Source + ?Sized>(src: &mut S, len: u32, mut i: u32, line: &mut u32) -> (TokenKind, u32) {
     unsafe {
         let start = i;
         let mut key: u128 = 0;
         while i < len {
-            let splice = splice_len(src, len, i);
+            let splice = splice_len(&mut *src, len, i);
             if splice != 0 {
                 *line += 1;
                 i += splice;
@@ -230,12 +254,13 @@ unsafe fn lex_identifier<S: Source + ?Sized>(src: &S, len: u32, mut i: u32, line
 /// # Safety
 ///
 /// `src` must hold `len` bytes and `i` must be inside them.
-unsafe fn lex_number<S: Source + ?Sized>(src: &S, len: u32, mut i: u32, line: &mut u32) -> (TokenKind, u32) {
+#[inline(always)]
+unsafe fn lex_number<S: Source + ?Sized>(src: &mut S, len: u32, mut i: u32, line: &mut u32) -> (TokenKind, u32) {
     unsafe {
         let mut previous = src.byte(i);
         i += 1;
         while i < len {
-            let splice = splice_len(src, len, i);
+            let splice = splice_len(&mut *src, len, i);
             if splice != 0 {
                 *line += 1;
                 i += splice;
@@ -261,7 +286,14 @@ unsafe fn lex_number<S: Source + ?Sized>(src: &S, len: u32, mut i: u32, line: &m
 /// # Safety
 ///
 /// `src` must hold `len` bytes and `i` must be inside them.
-unsafe fn lex_punctuator<S: Source + ?Sized>(src: &S, len: u32, i: u32, next: u8, next_index: u32) -> (TokenKind, u32) {
+#[inline(always)]
+unsafe fn lex_punctuator<S: Source + ?Sized>(
+    src: &mut S,
+    len: u32,
+    i: u32,
+    next: u8,
+    next_index: u32,
+) -> (TokenKind, u32) {
     unsafe {
         use TokenKind::*;
         match src.byte(i) {
@@ -320,9 +352,9 @@ unsafe fn lex_punctuator<S: Source + ?Sized>(src: &S, len: u32, i: u32, next: u8
                 b'>' => (RBrace, next_index + 1),
                 b'=' => (PercentAssign, next_index + 1),
                 b':' => {
-                    let (third, third_index) = logical(src, len, next_index + 1);
+                    let (third, third_index) = logical(&mut *src, len, next_index + 1);
                     if third == b'%' {
-                        let (fourth, fourth_index) = logical(src, len, third_index + 1);
+                        let (fourth, fourth_index) = logical(&mut *src, len, third_index + 1);
                         if fourth == b':' { (HashHash, fourth_index + 1) } else { (Hash, third_index) }
                     } else {
                         (Hash, next_index + 1)
@@ -340,7 +372,7 @@ unsafe fn lex_punctuator<S: Source + ?Sized>(src: &S, len: u32, i: u32, next: u8
             },
             b'<' => match next {
                 b'<' => {
-                    let (third, third_index) = logical(src, len, next_index + 1);
+                    let (third, third_index) = logical(&mut *src, len, next_index + 1);
                     if third == b'=' { (ShiftLeftAssign, third_index + 1) } else { (ShiftLeft, next_index + 1) }
                 }
                 b'=' => (LessEqual, next_index + 1),
@@ -350,7 +382,7 @@ unsafe fn lex_punctuator<S: Source + ?Sized>(src: &S, len: u32, i: u32, next: u8
             },
             b'>' => match next {
                 b'>' => {
-                    let (third, third_index) = logical(src, len, next_index + 1);
+                    let (third, third_index) = logical(&mut *src, len, next_index + 1);
                     if third == b'=' { (ShiftRightAssign, third_index + 1) } else { (ShiftRight, next_index + 1) }
                 }
                 b'=' => (GreaterEqual, next_index + 1),
@@ -367,34 +399,35 @@ unsafe fn lex_punctuator<S: Source + ?Sized>(src: &S, len: u32, i: u32, next: u8
 /// # Safety
 ///
 /// `src` must hold `len` bytes and `i` must be inside them.
-unsafe fn lex_at<S: Source + ?Sized>(src: &S, len: u32, i: u32, line: &mut u32) -> (u16, u32) {
+#[inline(always)]
+unsafe fn lex_at<S: Source + ?Sized>(src: &mut S, len: u32, i: u32, line: &mut u32) -> (u16, u32) {
     unsafe {
         let byte = src.byte(i);
-        let (next, next_index) = logical(src, len, i + 1);
+        let (next, next_index) = logical(&mut *src, len, i + 1);
         if byte == b'/' {
             if next == b'/' {
-                return (KIND_COMMENT, skip_line_comment(src, len, next_index + 1, line));
+                return (KIND_COMMENT, skip_line_comment(&mut *src, len, next_index + 1, line));
             }
             if next == b'*' {
-                return (KIND_COMMENT, skip_block_comment(src, len, next_index + 1, line));
+                return (KIND_COMMENT, skip_block_comment(&mut *src, len, next_index + 1, line));
             }
         }
         match byte {
             b'"' | b'\'' => {
                 let kind = if byte == b'"' { TokenKind::StringLiteral } else { TokenKind::CharLiteral };
-                (kind as u16, skip_literal(src, len, byte, i + 1, line))
+                (kind as u16, skip_literal(&mut *src, len, byte, i + 1, line))
             }
             b if is_ident_start(b) => {
-                let (kind, end) = lex_identifier(src, len, i, line);
+                let (kind, end) = lex_identifier(&mut *src, len, i, line);
                 (kind as u16, end)
             }
             b'.' if next.is_ascii_digit() => {
-                let (kind, end) = lex_number(src, len, i, line);
+                let (kind, end) = lex_number(&mut *src, len, i, line);
                 (kind as u16, end)
             }
             b'.' => {
                 if next == b'.' {
-                    let (third, third_index) = logical(src, len, next_index + 1);
+                    let (third, third_index) = logical(&mut *src, len, next_index + 1);
                     if third == b'.' {
                         return (TokenKind::Ellipsis as u16, third_index + 1);
                     }
@@ -402,11 +435,11 @@ unsafe fn lex_at<S: Source + ?Sized>(src: &S, len: u32, i: u32, line: &mut u32) 
                 (TokenKind::Period as u16, i + 1)
             }
             b if b.is_ascii_digit() => {
-                let (kind, end) = lex_number(src, len, i, line);
+                let (kind, end) = lex_number(&mut *src, len, i, line);
                 (kind as u16, end)
             }
             _ => {
-                let (kind, end) = lex_punctuator(src, len, i, next, next_index);
+                let (kind, end) = lex_punctuator(&mut *src, len, i, next, next_index);
                 (kind as u16, end)
             }
         }
@@ -421,8 +454,8 @@ unsafe fn lex_at<S: Source + ?Sized>(src: &S, len: u32, i: u32, line: &mut u32) 
 /// # Safety
 ///
 /// `src` must hold `len` bytes with `start <= end <= len`.
-pub unsafe fn walk_region<S: Source + ?Sized, E>(
-    src: &S,
+pub unsafe fn walk_region<S: Source, E>(
+    src: S,
     len: u32,
     start: u32,
     end: u32,
@@ -434,6 +467,7 @@ where
     E: FnMut(Token),
 {
     unsafe {
+        let mut src = src;
         let mut i = start;
         let mut line = line;
         let mut first = starts_line;
@@ -448,14 +482,14 @@ where
                 i += 1;
                 continue;
             }
-            let splice = splice_len(src, len, i);
+            let splice = splice_len(&mut src, len, i);
             if splice != 0 {
                 line += 1;
                 i += splice;
                 continue;
             }
             let (token_line, token_first) = (line, first);
-            let (kind, next) = lex_at(src, len, i, &mut line);
+            let (kind, next) = lex_at(&mut src, len, i, &mut line);
             if kind != KIND_COMMENT {
                 emit(Token {
                     off: i,
@@ -525,8 +559,9 @@ mod tests {
         assert_eq!((tokens[1].off, tokens[1].kind), (10, TokenKind::Plus));
         assert_eq!((tokens[2].off, tokens[2].len, tokens[2].line), (12, 4, 3));
         assert_eq!((tokens[0].line, tokens[1].line), (1, 3));
-        assert_eq!(unsafe { splice_len(b"\\\n", 2, 0) }, 2);
-        assert_eq!(unsafe { splice_len(b"\\ \n", 3, 0) }, 0);
+        let (mut splice, mut gap) = (*b"\\\n", *b"\\ \n");
+        assert_eq!(unsafe { splice_len(&mut splice, 2, 0) }, 2);
+        assert_eq!(unsafe { splice_len(&mut gap, 3, 0) }, 0);
     }
 
     #[test]

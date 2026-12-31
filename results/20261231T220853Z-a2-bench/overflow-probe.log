@@ -1,0 +1,2 @@
+tests/data/boundary.c: overflow reported as required: 397 tokens, buffer 100
+hearth-bench: 397 tokens do not fit the token buffer of 100
