@@ -88,7 +88,7 @@ def snapshot(destination: Path) -> str:
 
 
 def write_metadata(folder: Path, username: str, config: dict) -> None:
-    (folder / "dataset-metadata.json").write_text(json.dumps({
+    (folder / DATASET_SLUG / "dataset-metadata.json").write_text(json.dumps({
         "title": DATASET_SLUG,
         "id": f"{username}/{DATASET_SLUG}",
         "licenses": [{"name": "other"}],
