@@ -44,7 +44,8 @@ fn step_in(directory: &str, name: &str, program: &str, args: &[&str], env: &[(&s
     if status.success() { Ok(()) } else { Err(format!("{name} failed with {status}")) }
 }
 
-/// Format check, lint, host tests and the device build with PTX validation.
+/// Format check, lint, host tests (Rust and Python tools) and the device build with
+/// PTX validation.
 fn gates() -> Result<(), String> {
     let ptxas = env::var("HEARTH_PTXAS").ok();
     let mut build_env = Vec::new();
@@ -54,6 +55,22 @@ fn gates() -> Result<(), String> {
     step("fmt", "cargo", &["fmt", "--all", "--check"], &[])?;
     step("clippy", "cargo", &["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"], &[])?;
     step("test", "cargo", &["test", "--workspace"], &[])?;
+    step(
+        "python compile",
+        "python3",
+        &[
+            "-I",
+            "-m",
+            "py_compile",
+            "kaggle/hearth_run.py",
+            "kaggle/hearth_baseline.py",
+            "tools/kaggle/run.py",
+            "tools/kaggle/baseline.py",
+            "tools/gen/corpus.py",
+        ],
+        &[],
+    )?;
+    step("python tests", "python3", &["-I", "-m", "unittest", "discover", "-s", "tools/kaggle/tests"], &[])?;
     if ptxas.is_none() {
         return Err(
             "HEARTH_PTXAS is not set: fetch CUDA with tools/cuda/fetch_cuda.py and point HEARTH_PTXAS at its bin/ptxas"

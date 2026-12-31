@@ -100,6 +100,8 @@ struct InputResult {
     single_call_ns: SingleCall,
     /// Kernel time per iteration (launches plus synchronisation), in nanoseconds.
     samples_ns: Vec<u128>,
+    /// Unix time in milliseconds at the start of each iteration.
+    sample_wall_ms: Vec<u128>,
     /// Driver-measured time of each kernel; one entry per kernel.
     kernels: Vec<KernelTimes>,
     mismatches: Option<usize>,
@@ -323,6 +325,7 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
                     total_ns: nanos(single.timing.total),
                 },
                 samples_ns: bench.samples.iter().map(|sample| nanos(*sample)).collect(),
+                sample_wall_ms: bench.wall_ms.clone(),
                 kernels: kernel_times(&bench),
                 mismatches,
                 mismatch_details: details,

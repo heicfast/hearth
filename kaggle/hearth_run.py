@@ -8,6 +8,7 @@ credentials are present in this environment.
 The runner substitutes RUN_CONFIG with a JSON object before pushing the kernel.
 """
 
+import contextlib
 import hashlib
 import json
 import os
@@ -16,6 +17,7 @@ import subprocess
 import sys
 import time
 import traceback
+from datetime import datetime
 from pathlib import Path
 
 
@@ -41,9 +43,77 @@ def writable_copy(source: Path) -> Path:
 
 RUN_CONFIG = json.loads(os.environ.get("HEARTH_RUN_CONFIG", "{}"))
 WORKING = Path("/kaggle/working")
-SOURCE = writable_copy(find_source())
+SOURCE = Path()
 RUSTUP = Path("/root/.cargo/bin")
 CUDA_PREFIX = Path("/root/.cache/hearth/cuda")
+
+
+# Clock, power and throttle state of every GPU, sampled by the clock monitor.
+CLOCK_FIELDS = "timestamp,index,clocks.sm,clocks.mem,power.draw,temperature.gpu,utilization.gpu,clocks_throttle_reasons.active"
+CLOCK_COMMAND = ["nvidia-smi", f"--query-gpu={CLOCK_FIELDS}", "--format=csv,noheader,nounits", "-lms", "200"]
+# Bits of nvidia-smi's clocks_throttle_reasons.active (NVIDIA's nvmlClocksThrottleReasons).
+THROTTLE_REASONS = {
+    0x1: "gpu-idle", 0x2: "application-clocks", 0x4: "sw-power-cap", 0x8: "hw-slowdown",
+    0x10: "sync-boost", 0x20: "sw-thermal-slowdown", 0x40: "hw-thermal-slowdown",
+    0x80: "hw-power-brake-slowdown", 0x100: "display-clock-setting",
+}
+
+
+@contextlib.contextmanager
+def clock_monitor(name: str):
+    """Samples the clock state of every GPU while the block runs.
+
+    The rows go to <name>-clocks.csv beside the step's log. The benchmark records
+    the time of each iteration, so its samples can be related to the clock they
+    ran at; the probe steps are summarised over the whole step.
+    """
+    with (WORKING / f"{name}-clocks.csv").open("w") as sink:
+        monitor = subprocess.Popen(CLOCK_COMMAND, stdout=sink, stderr=subprocess.STDOUT)
+        try:
+            yield
+        finally:
+            monitor.terminate()
+            monitor.wait(timeout=30)
+
+
+def clock_rows(name: str, device: int = 0) -> list[dict]:
+    """Parses a monitor's rows for one GPU; `at` is Unix time in milliseconds."""
+    rows = []
+    for line in (WORKING / f"{name}-clocks.csv").read_text().splitlines():
+        if not line.strip():
+            continue
+        stamp, index, sm, mem, power, temperature, utilisation, reasons = (field.strip() for field in line.split(","))
+        if int(index) != device:
+            continue
+        local = datetime.strptime(stamp, "%Y/%m/%d %H:%M:%S.%f")
+        rows.append({
+            "at": round(local.astimezone().timestamp() * 1000), "sm_mhz": int(sm), "mem_mhz": int(mem),
+            "power_w": float(power), "temperature_c": int(temperature), "utilisation_pct": int(utilisation),
+            "throttle": int(reasons, 16),
+        })
+    if not rows:
+        raise RuntimeError(f"the clock monitor of step {name!r} recorded nothing")
+    return rows
+
+
+def clock_summary(rows: list[dict]) -> dict:
+    """The clock states a step ran in, with the share of rows spent in each."""
+    states: dict[str, int] = {}
+    for row in rows:
+        key = f"{row['sm_mhz']} MHz, reasons {'|'.join(name for bit, name in THROTTLE_REASONS.items() if row['throttle'] & bit) or 'none'}"
+        states[key] = states.get(key, 0) + 1
+    return {
+        "rows": len(rows),
+        "states": dict(sorted(states.items(), key=lambda item: -item[1])),
+        "power_w": [min(row["power_w"] for row in rows), max(row["power_w"] for row in rows)],
+        "temperature_c": [min(row["temperature_c"] for row in rows), max(row["temperature_c"] for row in rows)],
+    }
+
+
+def clock_at_sample(rows: list[dict], wall_ms: int) -> int | None:
+    """The SM clock of the row nearest to a benchmark iteration; None when no row lies within a second."""
+    nearest = min(rows, key=lambda row: abs(row["at"] - wall_ms))
+    return nearest["sm_mhz"] if abs(nearest["at"] - wall_ms) <= 1000 else None
 
 
 def log(message: str) -> None:
@@ -109,7 +179,7 @@ def find_baseline() -> Path | None:
     return None
 
 
-def compare(bench: str, env: dict, inputs: list[Path]) -> dict:
+def compare(env: dict, inputs: list[Path]) -> dict:
     """Runs the reference compiler and Hearth on the same files in this session.
 
     The reference lexes the output of its own preprocessor; Hearth lexes the raw
@@ -132,11 +202,16 @@ def compare(bench: str, env: dict, inputs: list[Path]) -> dict:
 def main() -> int:
     started = time.time()
     summary: dict = {"config": RUN_CONFIG, "steps": {}}
+    global SOURCE
+    SOURCE = writable_copy(find_source())
     # Identity of the source snapshot, written by the runner into the dataset.
     summary["snapshot"] = json.loads((SOURCE / "SNAPSHOT.json").read_text())
     try:
         gpus = run("nvidia-smi", ["nvidia-smi", "--query-gpu=name,memory.total,compute_cap,driver_version", "--format=csv"], WORKING).stdout
         summary["gpus"] = gpus.strip().splitlines()
+        # The clock monitor's query, checked before the build spends the session's time.
+        run("nvidia-smi-clock-query", ["nvidia-smi", f"--query-gpu={CLOCK_FIELDS}", "--format=csv"], WORKING)
+        summary["clocks"] = {}
         toolchains = install_toolchains()
         summary.update({k: v for k, v in toolchains.items() if k in ("stable", "nightly")})
         env = {key: toolchains[key] for key in ("CARGO_HOME", "RUSTUP_HOME", "PATH")}
@@ -145,6 +220,14 @@ def main() -> int:
             before = time.time()
             run(name, command, SOURCE, env | (extra or {}), timeout=timeout)
             summary["steps"][name] = round(time.time() - before, 1)
+
+        def gpu_step(name: str, command: list[str], timeout: float | None) -> None:
+            """A timed step on the GPU, with the clock monitor running beside it."""
+            before = time.time()
+            with clock_monitor(name):
+                run(name, command, SOURCE, build_env, timeout=timeout)
+            summary["steps"][name] = round(time.time() - before, 1)
+            summary["clocks"][name] = clock_summary(clock_rows(name))
 
         run("cuda-fetch", [sys.executable, "tools/cuda/fetch_cuda.py", "--prefix", str(CUDA_PREFIX)], SOURCE)
         # Stage names in the log, and a bound on the GPU step so that a hung kernel
@@ -174,16 +257,16 @@ def main() -> int:
             tile = str(RUN_CONFIG.get("tile", 1))
             iterations = str(RUN_CONFIG.get("iterations", 20))
             verify = ["--verify"]
-            timed_step("bench", [bench, *common, "lex", *inputs, "--tile", tile, "--iterations", iterations, *verify], build_env, timeout=900)
+            gpu_step("bench", [bench, *common, "lex", *inputs, "--tile", tile, "--iterations", iterations, *verify], timeout=900)
 
         if mode == "bench":
             probes = ["--input", "tests/data/realistic.c:64", "--iterations", "20"]
             if sqlite.is_file():
                 probes = ["--input", str(sqlite), "--input", "tests/data/realistic.c:128", "--iterations", "20"]
-            run("probe", [bench, "--device", "0", "probe", *probes], SOURCE, build_env, timeout=600)
+            gpu_step("probe", [bench, "--device", "0", "probe", *probes], timeout=600)
         comparison = None
         if find_baseline() is not None:
-            comparison = compare(bench, build_env, [SQLITE, SOURCE / "tests/data/realistic.c"])
+            comparison = compare(build_env, [SQLITE, SOURCE / "tests/data/realistic.c"])
         summary["comparison"] = comparison
         # A token buffer that is too small must produce an error, never a truncated
         # token stream.
@@ -194,6 +277,12 @@ def main() -> int:
         if (WORKING / "bench.json").exists():
             report = json.loads((WORKING / "bench.json").read_text())
             verification = [r["mismatches"] for r in report["results"]]
+            # The clock each benchmark iteration ran at, for device 0.
+            rows = clock_rows("bench")
+            summary["bench_clock_mhz"] = [
+                {"path": r["path"], "per_sample": [clock_at_sample(rows, at) for at in r["sample_wall_ms"]]}
+                for r in report["results"]
+            ]
         summary["verification_mismatches"] = verification
         summary["ok"] = mode != "test" or bool(verification) and all(m == 0 for m in verification)
     except Exception:

@@ -1,0 +1,135 @@
+"""Tests of the clock monitor in the GPU session script.
+
+The session script is loaded from its file because it is written for Kaggle's
+runner, which executes it as a script. Its GPU-dependent parts (the command of the
+clock monitor, the working directory) are replaced for the tests.
+"""
+
+import importlib.util
+import tempfile
+import time
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parent.parent.parent.parent / "kaggle" / "hearth_run.py"
+
+
+def load_session(tmp: Path):
+    spec = importlib.util.spec_from_file_location("hearth_run", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.WORKING = tmp
+    return module
+
+
+def stamp(epoch_ms: int) -> str:
+    """A monitor timestamp in the local time zone for a Unix time in milliseconds."""
+    return datetime.fromtimestamp(epoch_ms / 1000).astimezone().strftime("%Y/%m/%d %H:%M:%S.%f")[:-3]
+
+
+class ClockRows(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="hearth-clocks-")
+        self.session = load_session(Path(self.tmp.name))
+        self.now = round(time.time() * 1000)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, name: str, lines: list[str]) -> None:
+        (Path(self.tmp.name) / f"{name}-clocks.csv").write_text("\n".join(lines) + "\n")
+
+    def test_parses_device_zero_only_and_keeps_every_field(self):
+        self.write("bench", [
+            f"{stamp(self.now)}, 0, 1590, 5001, 42.50, 38, 100, 0x0000000000000000",
+            f"{stamp(self.now)}, 1, 345, 5001, 10.10, 30, 0, 0x0000000000000001",
+            f"{stamp(self.now + 200)}, 0, 795, 5001, 45.00, 40, 100, 0x0000000000000005",
+        ])
+        rows = self.session.clock_rows("bench")
+        self.assertEqual([row["at"] for row in rows], [self.now, self.now + 200])
+        self.assertEqual(rows[0], {"at": self.now, "sm_mhz": 1590, "mem_mhz": 5001, "power_w": 42.5, "temperature_c": 38,
+                                   "utilisation_pct": 100, "throttle": 0})
+        self.assertEqual(rows[1]["sm_mhz"], 795)
+        self.assertEqual(rows[1]["throttle"], 0x5)
+
+    def test_nothing_recorded_for_the_device_is_an_error(self):
+        self.write("bench", [f"{stamp(self.now)}, 1, 345, 5001, 10.10, 30, 0, 0x0000000000000001"])
+        with self.assertRaisesRegex(RuntimeError, "recorded nothing"):
+            self.session.clock_rows("bench")
+
+
+class ClockSummary(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="hearth-clocks-")
+        self.session = load_session(Path(self.tmp.name))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_states_are_ranked_and_reasons_are_decoded(self):
+        rows = [
+            {"at": 0, "sm_mhz": 1590, "mem_mhz": 5001, "power_w": 40.0, "temperature_c": 38, "utilisation_pct": 100, "throttle": 0},
+            {"at": 200, "sm_mhz": 1590, "mem_mhz": 5001, "power_w": 45.5, "temperature_c": 41, "utilisation_pct": 100, "throttle": 0x4},
+            {"at": 400, "sm_mhz": 795, "mem_mhz": 5001, "power_w": 70.2, "temperature_c": 60, "utilisation_pct": 100, "throttle": 0x24},
+            {"at": 600, "sm_mhz": 1590, "mem_mhz": 5001, "power_w": 44.0, "temperature_c": 42, "utilisation_pct": 100, "throttle": 0x4},
+        ]
+        summary = self.session.clock_summary(rows)
+        self.assertEqual(summary["rows"], 4)
+        self.assertEqual(list(summary["states"].items()), [
+            ("1590 MHz, reasons sw-power-cap", 2),
+            ("1590 MHz, reasons none", 1),
+            ("795 MHz, reasons sw-power-cap|sw-thermal-slowdown", 1),
+        ])
+        self.assertEqual(summary["power_w"], [40.0, 70.2])
+        self.assertEqual(summary["temperature_c"], [38, 60])
+
+
+class ClockAtSample(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="hearth-clocks-")
+        self.session = load_session(Path(self.tmp.name))
+        self.row = lambda at, mhz: {"at": at, "sm_mhz": mhz, "mem_mhz": 5001, "power_w": 1.0, "temperature_c": 30,
+                                    "utilisation_pct": 0, "throttle": 0}
+        self.rows = [self.row(1000, 1590), self.row(1200, 1590), self.row(1400, 795), self.row(1600, 795)]
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_nearest_row_within_a_second(self):
+        self.assertEqual(self.session.clock_at_sample(self.rows, 1005), 1590)
+        self.assertEqual(self.session.clock_at_sample(self.rows, 1330), 795)
+        self.assertEqual(self.session.clock_at_sample(self.rows, 2400), 795)
+
+    def test_iteration_outside_the_monitor_is_reported_as_unknown(self):
+        self.assertIsNone(self.session.clock_at_sample(self.rows, -200))
+        self.assertIsNone(self.session.clock_at_sample(self.rows, 3000))
+
+
+class ClockMonitor(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="hearth-clocks-")
+        self.session = load_session(Path(self.tmp.name))
+        # A stand-in for nvidia-smi: prints one line a second until terminated.
+        self.session.CLOCK_COMMAND = ["sh", "-c", "echo row; while true; do sleep 1; echo row; done"]
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_writes_beside_the_step_and_stops_with_it(self):
+        with self.session.clock_monitor("bench"):
+            time.sleep(2.5)
+        time.sleep(0.2)
+        rows = (Path(self.tmp.name) / "bench-clocks.csv").read_text().splitlines()
+        self.assertGreaterEqual(len(rows), 2)
+        self.assertLess(len(rows), 6, "the monitor kept writing after the step ended")
+
+    def test_stops_when_the_step_fails(self):
+        with self.assertRaises(ValueError):
+            with self.session.clock_monitor("probe"):
+                raise ValueError("step failed")
+        self.assertTrue((Path(self.tmp.name) / "probe-clocks.csv").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

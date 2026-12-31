@@ -4,7 +4,7 @@
 
 use std::ffi::CStr;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use hearth_abi::{LEX_BLOCK, LEX_CHUNK, LEX_STATUS_TOKEN_OVERFLOW, LexParams, Token};
 use hearth_gpu::{Context, DeviceBuffer, Event, Function, Module};
@@ -176,9 +176,15 @@ pub enum Error {
     KernelStatus { status: u32 },
     #[error("{count} tokens do not fit the token buffer of {capacity}")]
     TokenOverflow { count: u32, capacity: u32 },
+    #[error("the system clock precedes the Unix epoch: {0}")]
+    Clock(#[from] std::time::SystemTimeError),
 }
 
 type Result<T> = std::result::Result<T, Error>;
+
+fn epoch_millis() -> Result<u128> {
+    Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis())
+}
 
 fn check_status(status: u32, count: u32, capacity: u32) -> Result<()> {
     if status & LEX_STATUS_TOKEN_OVERFLOW != 0 || count > capacity {
@@ -209,6 +215,9 @@ pub struct BenchRun {
     pub tokens: Vec<Token>,
     /// Wall time of the kernel launches plus synchronisation, one per iteration.
     pub samples: Vec<Duration>,
+    /// Wall-clock time (milliseconds since the Unix epoch) at the start of each
+    /// iteration, so that a sample can be related to a GPU clock log taken beside it.
+    pub wall_ms: Vec<u128>,
     /// Driver-measured time of each kernel per iteration, in [`KERNEL_NAMES`] order.
     pub kernel_samples: Vec<[Duration; KERNEL_NAMES.len()]>,
     pub token_count: u32,
@@ -396,6 +405,7 @@ impl GpuLexer {
             .map_or(self.scratch.tokens.len() as u32, |cap| (self.scratch.tokens.len() as u32).min(cap));
 
         let mut samples = Vec::with_capacity(iterations as usize);
+        let mut wall_ms = Vec::with_capacity(iterations as usize);
         let mut kernel_samples = Vec::with_capacity(iterations as usize);
         self.marks = Some(Vec::new());
         for _ in 0..iterations {
@@ -407,6 +417,7 @@ impl GpuLexer {
             let first = self.context.event()?;
             first.record()?;
             let start = Instant::now();
+            wall_ms.push(epoch_millis()?);
             self.run_count(len)?;
             self.run_emit(len)?;
             self.context.synchronize()?;
@@ -424,7 +435,7 @@ impl GpuLexer {
         self.scratch.counters.download(&mut counters)?;
         let (tokens, status) = self.collect(counters[0])?;
         check_status(status, counters[0], self.token_capacity)?;
-        Ok(BenchRun { tokens, samples, kernel_samples, token_count: counters[0] })
+        Ok(BenchRun { tokens, samples, wall_ms, kernel_samples, token_count: counters[0] })
     }
 
     fn prepare(&mut self, src: &[u8]) -> Result<u32> {
