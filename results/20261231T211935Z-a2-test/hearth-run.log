@@ -1,0 +1,28 @@
+[{"stream_name":"stdout","time":6.422816442,"data":"[hearth 21:20:23] nvidia-smi: nvidia-smi --query-gpu=name,memory.total,compute_cap,driver_version --format=csv\n"}
+,{"stream_name":"stdout","time":6.460235957,"data":"[hearth 21:20:23] nvidia-smi: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":6.460367387,"data":"[hearth 21:20:23] rustup-init: sh /tmp/hearth/tools/bootstrap-rustup.sh\n"}
+,{"stream_name":"stdout","time":7.354114821,"data":"[hearth 21:20:24] rustup-init: exit 0 in 0.9s\n"}
+,{"stream_name":"stdout","time":7.354141541,"data":"[hearth 21:20:24] rust-stable: rustup toolchain install 1.101.0 --profile minimal -c rustfmt -c clippy\n"}
+,{"stream_name":"stdout","time":19.953676843,"data":"[hearth 21:20:37] rust-stable: exit 0 in 12.6s\n"}
+,{"stream_name":"stdout","time":19.953699859,"data":"[hearth 21:20:37] rust-nightly: rustup toolchain install nightly-2026-12-29 --profile minimal -c rust-src -c llvm-tools -c llvm-bitcode-linker\n"}
+,{"stream_name":"stdout","time":37.773567255,"data":"[hearth 21:20:54] rust-nightly: exit 0 in 17.8s\n"}
+,{"stream_name":"stdout","time":37.773600005,"data":"[hearth 21:20:54] rustc-stable-version: rustc +1.101.0 --version\n"}
+,{"stream_name":"stdout","time":37.788118743,"data":"[hearth 21:20:55] rustc-stable-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":37.788154284,"data":"[hearth 21:20:55] rustc-nightly-version: rustc +nightly-2026-12-29 --version\n"}
+,{"stream_name":"stdout","time":37.802478471,"data":"[hearth 21:20:55] rustc-nightly-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":37.802501828,"data":"[hearth 21:20:55] cuda-fetch: /usr/bin/python3 tools/cuda/fetch_cuda.py --prefix /root/.cache/hearth/cuda\n"}
+,{"stream_name":"stdout","time":56.115138162,"data":"[hearth 21:21:13] cuda-fetch: exit 0 in 18.3s\n"}
+,{"stream_name":"stdout","time":56.115170121,"data":"[hearth 21:21:13] host-tests: cargo test --workspace --release\n"}
+,{"stream_name":"stdout","time":80.966577008,"data":"[hearth 21:21:38] host-tests: exit 0 in 24.9s\n"}
+,{"stream_name":"stdout","time":80.966622588,"data":"[hearth 21:21:38] build: cargo build --workspace --release\n"}
+,{"stream_name":"stdout","time":84.170182811,"data":"[hearth 21:21:41] build: exit 0 in 3.2s\n"}
+,{"stream_name":"stdout","time":84.178747159,"data":"[hearth 21:21:41] bench: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/bench.json --label m1-lexer-first-run lex --input tests/data/boundary.c --tile 1 --iterations 20 --verify\n"}
+,{"stream_name":"stdout","time":85.312341898,"data":"[hearth 21:21:42] bench: exit 0 in 1.1s\n"}
+,{"stream_name":"stdout","time":85.312858542,"data":"[hearth 21:21:42] done: ok=False in 78.9s\n"}
+,{"stream_name":"stderr","time":87.430472936,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":87.430505441,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":87.672570166,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":87.672596209,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":89.118728909,"data":"[NbConvertApp] Converting notebook __script__.ipynb to html\n"}
+,{"stream_name":"stderr","time":90.020673254,"data":"[NbConvertApp] Writing 309347 bytes to __results__.html\n"}
+]

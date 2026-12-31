@@ -6,9 +6,9 @@
 
 mod scan;
 mod state;
-mod tokenizer;
 
-use crate::simt::{block_idx, load_nc_u8, thread_idx};
+use crate::simt::{DeviceSource, block_idx, load_nc_u8, thread_idx};
+use hearth_abi::{lex_state, tokenizer};
 use hearth_abi::{
     LEX_BLOCK, LEX_CHUNK, LEX_NO_SAFE_POINT, LEX_STATUS_BAD_LENGTH, LEX_STATUS_TOKEN_OVERFLOW, LexParams, Token,
 };
@@ -96,7 +96,7 @@ pub extern "ptx-kernel" fn hearth_lex_safe_points(p: LexParams) {
         let mut i = start;
         while i < end {
             let byte = load_nc_u8(p.src.add(i as usize));
-            if lex_state == state::NORMAL && tokenizer::is_space(byte) {
+            if lex_state == state::NORMAL && lex_state::is_space(byte) {
                 safe = i;
             }
             lex_state = state::step(lex_state, byte);
@@ -165,7 +165,7 @@ unsafe fn region_start_line(p: LexParams, start: u32) -> (u32, bool) {
                 starts_line = j == 0 || load_nc_u8(p.src.add(j as usize - 1)) != b'\\';
                 break;
             }
-            if !tokenizer::is_space(byte) {
+            if !lex_state::is_space(byte) {
                 break;
             }
         }
@@ -187,7 +187,8 @@ pub extern "ptx-kernel" fn hearth_lex_count_tokens(p: LexParams) {
         if active && let Some((start, end)) = region_bounds(p, c) {
             let (line, starts_line) = region_start_line(p, start);
             let mut sink = |_: Token| {};
-            count = tokenizer::walk_region(p.src, p.len, start, end, line, starts_line, &mut sink);
+            let src = DeviceSource { ptr: p.src };
+            count = tokenizer::walk_region(&src, p.len, start, end, line, starts_line, &mut sink);
         }
         let counts = scan::block_scan_sum(count);
         if active {
@@ -268,7 +269,8 @@ pub extern "ptx-kernel" fn hearth_lex_emit_tokens(p: LexParams) {
             *out.add(written as usize) = token;
             written += 1;
         };
-        let produced = tokenizer::walk_region(p.src, p.len, start, end, line, starts_line, &mut emit);
+        let src = DeviceSource { ptr: p.src };
+        let produced = tokenizer::walk_region(&src, p.len, start, end, line, starts_line, &mut emit);
         debug_assert_eq!(produced, count);
     }
 }

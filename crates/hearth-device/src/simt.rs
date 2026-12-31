@@ -150,6 +150,18 @@ pub unsafe fn load_nc_u8(address: *const u8) -> u8 {
     out as u8
 }
 
+/// Source text in device memory, read byte by byte through the read-only cache.
+#[derive(Clone, Copy)]
+pub struct DeviceSource {
+    pub ptr: *const u8,
+}
+
+impl hearth_abi::tokenizer::Source for DeviceSource {
+    unsafe fn byte(&self, index: u32) -> u8 {
+        unsafe { load_nc_u8(self.ptr.add(index as usize)) }
+    }
+}
+
 /// # Safety
 ///
 /// `address` must point to readable, 4-byte-aligned global memory that is not written
