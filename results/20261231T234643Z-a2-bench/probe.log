@@ -1,0 +1,1 @@
+hearth-bench: cuEventSynchronize failed: CUDA_ERROR_ILLEGAL_ADDRESS (700)

@@ -1,0 +1,401 @@
+hearth-bench: prepare
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: download counters
+hearth-bench: allocate tokens
+hearth-bench: emit_tokens
+hearth-bench: synchronise
+hearth-bench: download tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: prepare
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: download counters
+hearth-bench: allocate tokens
+hearth-bench: emit_tokens
+hearth-bench: synchronise
+hearth-bench: download tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: safe_blocks
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: emit_tokens
+Tesla T4 (sm_75, 40 SMs), driver 13000, kernels for sm_75
+/kaggle/working/sqlite-amalgamation-3470200/sqlite3.c:1: 9195458 bytes, 3311526 tokens; median 2333397 us (0.00 GB/s), best 2317008 us (0.00 GB/s), single call 2638422 us
+  stage difference: block_safe_max[2244]: expected 9195459, got 9195008
+  stage difference: block_safe_prefix[256]: expected 1048574, got 0
+  stage difference: block_safe_prefix[512]: expected 2097107, got 0
+  stage difference: block_safe_prefix[768]: expected 3145727, got 0
+  stage difference: block_safe_prefix[1024]: expected 4194203, got 0
+  stage difference: block_safe_prefix[1280]: expected 5242821, got 0
+  stage difference: block_safe_prefix[1536]: expected 6291456, got 0
+  stage difference: block_safe_prefix[1792]: expected 7340024, got 0
+  stage difference: block_safe_prefix[2048]: expected 8388550, got 0
+  stage difference: chunk_tokens[131321]: expected 0, got 183908
+  stage difference: chunk_tokens[262194]: expected 1, got 432430
+  stage difference: chunk_tokens[327814]: expected 1, got 572033
+  stage difference: chunk_tokens[524289]: expected 0, got 995420
+  stage difference: block_tokens[512]: expected 12, got 183920
+  stage difference: block_tokens[1024]: expected 532, got 432961
+  stage difference: block_tokens[1280]: expected 318, got 572350
+  stage difference: block_tokens[2048]: expected 11, got 995431
+  stage difference: block_token_prefix[513]: expected 183920, got 367828
+  stage difference: block_token_prefix[514]: expected 184020, got 367928
+  stage difference: block_token_prefix[515]: expected 184213, got 368121
+  stage difference: block_token_prefix[516]: expected 184852, got 368760
+  stage difference: block_token_prefix[517]: expected 185488, got 369396
+  stage difference: block_token_prefix[518]: expected 186096, got 370004
+  stage difference: block_token_prefix[519]: expected 186636, got 370544
+  stage difference: block_token_prefix[520]: expected 187379, got 371287
+  kernels (median us): hearth_lex_scan_chunks 244, hearth_lex_scan_blocks 29, hearth_lex_safe_points 203, hearth_lex_safe_blocks 10, hearth_lex_count_tokens 1049018, hearth_lex_scan_counts 11, hearth_lex_emit_tokens 1281505
+  verification: 3127618 mismatching tokens
+    #183908 expected 2101170+7, got 1348+1
+    #183909 expected 2101178+6, got 1349+6
+    #183910 expected 2101185+7, got 1356+11
+    #183911 expected 2101193+7, got 1368+1
+    #183912 expected 2101200+1, got 1370+1
+    #183913 expected 2101202+7, got 1371+6
+    #183914 expected 2101210+6, got 1378+19
+    #183915 expected 2101217+6, got 1398+1
+    #183916 expected 2101224+6, got 1400+1
+    #183917 expected 2101230+1, got 1401+6
+    #183918 expected 2101232+7, got 1408+14
+    #183919 expected 2101240+6, got 1423+1
+    #183920 expected 2101247+10, got 1425+6
+    #183921 expected 2101258+10, got 1432+14
+    #183922 expected 2101268+1, got 1447+6
+    #183923 expected 2101270+7, got 1454+1
+tests/data/realistic.c:128: 9081856 bytes, 3578557 tokens; median 1984026 us (0.00 GB/s), best 1980089 us (0.00 GB/s), single call 2053734 us
+  stage difference: block_safe_prefix[256]: expected 1048572, got 0
+  stage difference: block_safe_prefix[512]: expected 2097151, got 0
+  stage difference: block_safe_prefix[768]: expected 3145727, got 0
+  stage difference: block_safe_prefix[1024]: expected 4194301, got 0
+  stage difference: block_safe_prefix[1280]: expected 5242879, got 0
+  stage difference: block_safe_prefix[1536]: expected 6291441, got 0
+  stage difference: block_safe_prefix[1792]: expected 7340031, got 0
+  stage difference: block_safe_prefix[2048]: expected 8388606, got 0
+  stage difference: chunk_tokens[65537]: expected 6, got 244138
+  stage difference: chunk_tokens[327681]: expected 6, got 1220383
+  stage difference: block_tokens[256]: expected 849, got 244981
+  stage difference: block_tokens[1280]: expected 936, got 1221313
+  stage difference: block_token_prefix[257]: expected 244981, got 489113
+  stage difference: block_token_prefix[258]: expected 245944, got 490076
+  stage difference: block_token_prefix[259]: expected 246884, got 491016
+  stage difference: block_token_prefix[260]: expected 247881, got 492013
+  stage difference: block_token_prefix[261]: expected 248768, got 492900
+  stage difference: block_token_prefix[262]: expected 249730, got 493862
+  stage difference: block_token_prefix[263]: expected 250779, got 494911
+  stage difference: block_token_prefix[264]: expected 251733, got 495865
+  kernels (median us): hearth_lex_scan_chunks 240, hearth_lex_scan_blocks 29, hearth_lex_safe_points 222, hearth_lex_safe_blocks 10, hearth_lex_count_tokens 895746, hearth_lex_scan_counts 10, hearth_lex_emit_tokens 1088252
+  verification: 3334425 mismatching tokens
+    #244132 expected 1048572+12, got 81+6
+    #244133 expected 1048584+1, got 88+3
+    #244134 expected 1048585+12, got 92+10
+    #244135 expected 1048597+1, got 102+1
+    #244136 expected 1048599+3, got 103+4
+    #244137 expected 1048602+1, got 107+1
+    #244138 expected 1048604+6, got 109+1
+    #244139 expected 1048610+1, got 115+3
+    #244140 expected 1048611+1, got 119+5
+    #244141 expected 1048617+6, got 125+1
+    #244142 expected 1048624+4, got 127+3
+    #244143 expected 1048628+1, got 130+1
+    #244144 expected 1048630+1, got 205+5
+    #244145 expected 1048633+6, got 211+1
+    #244146 expected 1048640+4, got 213+10
+    #244147 expected 1048645+12, got 223+1
+report written to /kaggle/working/bench.json

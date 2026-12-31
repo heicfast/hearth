@@ -87,32 +87,36 @@ pub extern "ptx-kernel" fn hearth_lex_safe_points(p: LexParams) {
         };
         let functions = scan::block_scan(function);
         let lines = scan::block_scan(newlines);
-        if !active {
-            return;
-        }
         let block = block_idx() as usize;
-        let entry = state::apply(state::then(*p.block_func_prefix.add(block), functions.exclusive), state::NORMAL);
-        let start = c * LEX_CHUNK;
-        let end = (start + LEX_CHUNK).min(p.len);
-        let mut lex_state = entry;
         let mut safe = LEX_NO_SAFE_POINT;
-        let mut i = start;
-        let words = crate::simt::load_nc_u32x4(p.src.add(start as usize));
-        while i < end {
-            let byte = crate::simt::word_byte(&words, i - start);
-            if lex_state == state::NORMAL && lex_state::is_space(byte) {
-                safe = i;
+        if active {
+            let entry = state::apply(state::then(*p.block_func_prefix.add(block), functions.exclusive), state::NORMAL);
+            let start = c * LEX_CHUNK;
+            let end = (start + LEX_CHUNK).min(p.len);
+            let mut lex_state = entry;
+            let mut i = start;
+            let words = crate::simt::load_nc_u32x4(p.src.add(start as usize));
+            while i < end {
+                let byte = crate::simt::word_byte(&words, i - start);
+                if lex_state == state::NORMAL && lex_state::is_space(byte) {
+                    safe = i;
+                }
+                lex_state = state::step(lex_state, byte);
+                i += 1;
             }
-            lex_state = state::step(lex_state, byte);
-            i += 1;
-        }
-        if c + 1 == p.chunk_count {
-            safe = p.len;
+            if c + 1 == p.chunk_count {
+                safe = p.len;
+            }
         }
         // Chunks are in ascending order, so the last safe point before a chunk is the
         // largest safe position among the earlier chunks. The position is stored plus
-        // one, in which form "none" is zero and the value is already the region start.
+        // one, in which form "none" is zero (a chunk without work wraps to zero too)
+        // and the value is already the region start. Every thread takes part in the
+        // scan, including those without a chunk.
         let prefix = scan::block_scan(scan::Max(safe.wrapping_add(1)));
+        if !active {
+            return;
+        }
         *p.chunk_safe.add(c as usize) = safe;
         *p.chunk_safe_prefix.add(c as usize) = prefix.inclusive.0;
         *p.chunk_line_prefix.add(c as usize) = *p.block_newline_prefix.add(block) + lines.exclusive;
@@ -139,7 +143,7 @@ pub extern "ptx-kernel" fn hearth_lex_safe_blocks(p: LexParams) {
             let block_max = if b < blocks { scan::Max(*p.block_safe_max.add(b as usize)) } else { scan::Max(0) };
             let prefix = scan::block_scan(block_max);
             if b < blocks {
-                *p.block_safe_prefix.add(b as usize) = prefix.exclusive.0;
+                *p.block_safe_prefix.add(b as usize) = scan::Max::combine(running, prefix.exclusive).0;
             }
             running = scan::Max::combine(running, prefix.total);
             base += LEX_BLOCK;
