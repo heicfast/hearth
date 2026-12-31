@@ -16,6 +16,11 @@ fn fail(message: impl AsRef<str>) -> ! {
     panic!("hearth-gpu build: {}", message.as_ref())
 }
 
+/// A directory variable that cargo always sets for build scripts.
+fn env_var(name: &str) -> PathBuf {
+    env::var_os(name).map(PathBuf::from).unwrap_or_else(|| fail(format!("cargo did not set {name}")))
+}
+
 fn target_arch() -> String {
     let sm = env::var("HEARTH_SM").unwrap_or_else(|_| DEFAULT_SM.to_owned());
     if !sm.strip_prefix("sm_").is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())) {
@@ -27,11 +32,12 @@ fn target_arch() -> String {
 fn main() {
     println!("cargo:rerun-if-env-changed=HEARTH_SM");
     println!("cargo:rerun-if-env-changed=HEARTH_PTXAS");
-    let crate_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
-    let device_dir = crate_dir.parent().unwrap().join("hearth-device");
+    let crate_dir = env_var("CARGO_MANIFEST_DIR");
+    let device_dir =
+        crate_dir.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(&crate_dir).join("hearth-device");
     println!("cargo:rerun-if-changed={}", device_dir.display());
 
-    let out_dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let out_dir = env_var("OUT_DIR");
     let device_target = out_dir.join("device-target");
     let sm = target_arch();
     let output = Command::new("cargo")

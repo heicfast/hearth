@@ -5,7 +5,13 @@ fn main() {
         eprintln!("usage: reference FILE");
         std::process::exit(2);
     };
-    let src = std::fs::read(&path).expect("readable file");
+    let src = match std::fs::read(&path) {
+        Ok(src) => src,
+        Err(error) => {
+            eprintln!("reference: cannot read {path}: {error}");
+            std::process::exit(1);
+        }
+    };
     for token in hearth_frontend::reference::lex(&src) {
         println!(
             "{:5}..{:<5} line {:<3} {:<14} flags {} {}",

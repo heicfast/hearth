@@ -2,7 +2,7 @@
 //! token stream. Scratch buffers persist across calls so that repeated runs measure the
 //! kernels rather than the allocator.
 
-use std::ffi::CString;
+use std::ffi::CStr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -33,31 +33,37 @@ struct Kernels {
     probes: [Function; 4],
 }
 
+/// Entry names of the kernels as C strings, in [`KERNEL_NAMES`] order.
+const KERNEL_SYMBOLS: [&CStr; KERNEL_NAMES.len()] = [
+    c"hearth_lex_scan_chunks",
+    c"hearth_lex_scan_blocks",
+    c"hearth_lex_safe_points",
+    c"hearth_lex_count_tokens",
+    c"hearth_lex_scan_counts",
+    c"hearth_lex_emit_tokens",
+];
+
+/// Entry names of the probes as C strings, in [`PROBE_NAMES`] order.
+const PROBE_SYMBOLS: [&CStr; PROBE_NAMES.len()] =
+    [c"hearth_probe_bounds", c"hearth_probe_walk_count", c"hearth_probe_walk_emit", c"hearth_probe_store"];
+
 impl Kernels {
     fn load(module: &Arc<Module>) -> hearth_gpu::Result<Self> {
-        let mut functions = KERNEL_NAMES
-            .iter()
-            .map(|name| module.function(&CString::new(*name).expect("kernel names contain no NUL")))
-            .collect::<hearth_gpu::Result<Vec<_>>>()?
-            .into_iter();
-        let mut next = || functions.next().expect("one function per name");
-        let probes = PROBE_NAMES
-            .iter()
-            .map(|name| module.function(&CString::new(*name).expect("probe names contain no NUL")))
-            .collect::<hearth_gpu::Result<Vec<_>>>()?
-            .into_iter();
-        let mut probes = probes.into_iter();
-        let mut probe = || probes.next().expect("one function per probe name");
-        let probes = [probe(), probe(), probe(), probe()];
-        Ok(Self {
-            scan_chunks: next(),
-            scan_blocks: next(),
-            safe_points: next(),
-            count_tokens: next(),
-            scan_counts: next(),
-            emit_tokens: next(),
-            probes,
-        })
+        let [scan_chunks, scan_blocks, safe_points, count_tokens, scan_counts, emit_tokens] = [
+            module.function(KERNEL_SYMBOLS[0])?,
+            module.function(KERNEL_SYMBOLS[1])?,
+            module.function(KERNEL_SYMBOLS[2])?,
+            module.function(KERNEL_SYMBOLS[3])?,
+            module.function(KERNEL_SYMBOLS[4])?,
+            module.function(KERNEL_SYMBOLS[5])?,
+        ];
+        let probes = [
+            module.function(PROBE_SYMBOLS[0])?,
+            module.function(PROBE_SYMBOLS[1])?,
+            module.function(PROBE_SYMBOLS[2])?,
+            module.function(PROBE_SYMBOLS[3])?,
+        ];
+        Ok(Self { scan_chunks, scan_blocks, safe_points, count_tokens, scan_counts, emit_tokens, probes })
     }
 }
 
@@ -545,7 +551,7 @@ pub fn first_mismatch<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::first_mismatch;
+    use super::{KERNEL_NAMES, KERNEL_SYMBOLS, PROBE_NAMES, PROBE_SYMBOLS, first_mismatch};
     use hearth_abi::{Token, TokenKind};
 
     fn token(off: u32, kind: TokenKind) -> Token {
@@ -573,5 +579,15 @@ mod tests {
         let a = [token(0, TokenKind::Int)];
         assert!(first_mismatch(&a, &[]).is_some());
         assert!(first_mismatch(&[], &a).is_some());
+    }
+
+    #[test]
+    fn reported_names_match_the_entry_symbols() {
+        for (name, symbol) in KERNEL_NAMES.iter().zip(&KERNEL_SYMBOLS) {
+            assert_eq!(symbol.to_str(), Ok(*name));
+        }
+        for (name, symbol) in PROBE_NAMES.iter().zip(&PROBE_SYMBOLS) {
+            assert_eq!(symbol.to_str(), Ok(*name));
+        }
     }
 }

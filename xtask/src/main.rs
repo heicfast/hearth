@@ -1,13 +1,16 @@
 //! Build orchestration for Hearth: `cargo run -p xtask -- <command>`.
 
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 
-fn repo_root() -> PathBuf {
-    PathBuf::from(ROOT).parent().expect("xtask lives in the repository root").to_path_buf()
+fn repo_root() -> Result<PathBuf, String> {
+    PathBuf::from(ROOT)
+        .parent()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| format!("xtask must live directly in the repository root, not in {ROOT}"))
 }
 
 /// Variables through which the outer cargo imposes its toolchain and flags on nested
@@ -33,7 +36,7 @@ fn step(name: &str, program: &str, args: &[&str], env: &[(&str, &str)]) -> Resul
 fn step_in(directory: &str, name: &str, program: &str, args: &[&str], env: &[(&str, &str)]) -> Result<(), String> {
     println!("==> {name}");
     let mut command = Command::new(program);
-    command.args(args).current_dir(repo_root().join(directory)).envs(env.iter().copied());
+    command.args(args).current_dir(repo_root()?.join(directory)).envs(env.iter().copied());
     for key in OUTER_CARGO_OVERRIDES {
         command.env_remove(key);
     }
