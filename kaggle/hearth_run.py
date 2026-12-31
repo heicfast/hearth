@@ -53,7 +53,7 @@ def run(name: str, command: list[str], cwd: Path, env: dict | None = None, check
 
 
 def install_toolchains() -> dict:
-    env = {"CARGO_HOME": "/root/.cargo", "RUSTUP_HOME": "/root/.rustup"}
+    env = {"CARGO_HOME": "/root/.cargo", "RUSTUP_HOME": "/root/.rustup", "PATH": f"{RUSTUP}:{os.environ['PATH']}"}
     if not (RUSTUP / "cargo").exists():
         run("rustup-init", ["sh", str(SOURCE / "tools" / "bootstrap-rustup.sh")], WORKING, env)
     run("rust-stable", ["rustup", "toolchain", "install", "1.101.0", "--profile", "minimal", "-c", "rustfmt", "-c", "clippy"], WORKING, env)
@@ -73,7 +73,7 @@ def main() -> int:
         summary["gpus"] = gpus.strip().splitlines()
         toolchains = install_toolchains()
         summary.update({k: v for k, v in toolchains.items() if k in ("stable", "nightly")})
-        env = {"CARGO_HOME": toolchains["CARGO_HOME"], "RUSTUP_HOME": toolchains["RUSTUP_HOME"], "PATH": f"{RUSTUP}:{os.environ['PATH']}"}
+        env = {key: toolchains[key] for key in ("CARGO_HOME", "RUSTUP_HOME", "PATH")}
 
         def timed_step(name: str, command: list[str], extra: dict | None = None) -> None:
             before = time.time()

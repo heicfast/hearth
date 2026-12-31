@@ -1,0 +1,38 @@
+[{"stream_name":"stdout","time":4.393435185,"data":"[hearth 20:05:35] nvidia-smi: nvidia-smi --query-gpu=name,memory.total,compute_cap,driver_version --format=csv\n"}
+,{"stream_name":"stdout","time":4.430825392,"data":"[hearth 20:05:35] nvidia-smi: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":4.43098425,"data":"[hearth 20:05:35] rustup-init: sh /kaggle/input/datasets/heicfast/hearth-src/tools/bootstrap-rustup.sh\n"}
+,{"stream_name":"stdout","time":5.07435226,"data":"[hearth 20:05:35] rustup-init: exit 0 in 0.6s\n"}
+,{"stream_name":"stdout","time":5.074379142,"data":"[hearth 20:05:35] rust-stable: rustup toolchain install 1.101.0 --profile minimal -c rustfmt -c clippy\n"}
+,{"stream_name":"stdout","time":5.083522483,"data":"[hearth 20:05:35] Traceback (most recent call last):\n"}
+,{"stream_name":"stdout","time":5.083543412,"data":"  File \"/kaggle/src/script.py\", line 74, in main\n"}
+,{"stream_name":"stdout","time":5.083548586,"data":"    toolchains = install_toolchains()\n"}
+,{"stream_name":"stdout","time":5.083552063,"data":"  File \"/kaggle/src/script.py\", line 59, in install_toolchains\n"}
+,{"stream_name":"stdout","time":5.083555718,"data":"    run(\"rust-stable\", [\"rustup\", \"toolchain\", \"install\", \"1.101.0\", \"--profile\", \"minimal\", \"-c\", \"rustfmt\", \"-c\", \"clippy\"], WORKING, env)\n"}
+,{"stream_name":"stdout","time":5.083560124,"data":"    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":5.083563906,"data":"  File \"/kaggle/src/script.py\", line 46, in run\n"}
+,{"stream_name":"stdout","time":5.083567284,"data":"    result = subprocess.run(command, cwd=cwd, env={**os.environ, **(env or {})}, capture_output=True, text=True)\n"}
+,{"stream_name":"stdout","time":5.083570845,"data":"  File \"/usr/lib/python3.13/subprocess.py\", line 555, in run\n"}
+,{"stream_name":"stdout","time":5.083574172,"data":"    with Popen(*popenargs, **kwargs) as process:\n"}
+,{"stream_name":"stdout","time":5.083577519,"data":"         ~~~~~^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":5.083580703,"data":"  File \"/usr/lib/python3.13/subprocess.py\", line 1040, in __init__\n"}
+,{"stream_name":"stdout","time":5.083584176,"data":"    self._execute_child(args, executable, preexec_fn, close_fds,\n"}
+,{"stream_name":"stdout","time":5.083587475,"data":"    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":5.083590778,"data":"                        pass_fds, cwd, env,\n"}
+,{"stream_name":"stdout","time":5.083594004,"data":"                        ^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":5.083597236,"data":"    ...\u003c5 lines\u003e...\n"}
+,{"stream_name":"stdout","time":5.083601028,"data":"                        gid, gids, uid, umask,\n"}
+,{"stream_name":"stdout","time":5.083606196,"data":"                        ^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":5.083621403,"data":"                        start_new_session, process_group)\n"}
+,{"stream_name":"stdout","time":5.08362365,"data":"                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":5.083625896,"data":"  File \"/usr/lib/python3.13/subprocess.py\", line 1992, in _execute_child\n"}
+,{"stream_name":"stdout","time":5.0836282839999996,"data":"    raise child_exception_type(errno_num, err_msg, err_filename)\n"}
+,{"stream_name":"stdout","time":5.083630514,"data":"FileNotFoundError: [Errno 2] No such file or directory: 'rustup'\n"}
+,{"stream_name":"stdout","time":5.083632732,"data":"\n"}
+,{"stream_name":"stdout","time":5.084324268,"data":"[hearth 20:05:35] done: ok=False in 0.7s\n"}
+,{"stream_name":"stderr","time":7.437850387,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":7.437878106,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":7.762130439,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":7.762155823,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":9.70699837,"data":"[NbConvertApp] Converting notebook __script__.ipynb to html\n"}
+,{"stream_name":"stderr","time":10.774791261,"data":"[NbConvertApp] Writing 303019 bytes to __results__.html\n"}
+]
