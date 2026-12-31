@@ -29,9 +29,18 @@ def find_source() -> Path:
     raise FileNotFoundError(f"repository root not found under /kaggle/input; saw {candidates}")
 
 
+def writable_copy(source: Path) -> Path:
+    """Datasets mount read-only; cargo needs a writable tree."""
+    target = Path("/tmp/hearth")
+    if target.exists():
+        shutil.rmtree(target)
+    shutil.copytree(source, target)
+    return target
+
+
 RUN_CONFIG = json.loads(os.environ.get("HEARTH_RUN_CONFIG", "{}"))
 WORKING = Path("/kaggle/working")
-SOURCE = find_source()
+SOURCE = writable_copy(find_source())
 RUSTUP = Path("/root/.cargo/bin")
 CUDA_PREFIX = Path("/root/.cache/hearth/cuda")
 

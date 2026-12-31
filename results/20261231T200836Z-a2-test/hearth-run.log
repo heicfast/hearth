@@ -1,0 +1,67 @@
+[{"stream_name":"stdout","time":2.001494859,"data":"[hearth 20:09:18] nvidia-smi: nvidia-smi --query-gpu=name,memory.total,compute_cap,driver_version --format=csv\n"}
+,{"stream_name":"stdout","time":2.085607304,"data":"[hearth 20:09:18] nvidia-smi: exit 0 in 0.1s\n"}
+,{"stream_name":"stdout","time":2.086767413,"data":"[hearth 20:09:18] rustup-init: sh /kaggle/input/datasets/heicfast/hearth-src/tools/bootstrap-rustup.sh\n"}
+,{"stream_name":"stdout","time":2.960905377,"data":"[hearth 20:09:19] rustup-init: exit 0 in 0.9s\n"}
+,{"stream_name":"stdout","time":2.960932969,"data":"[hearth 20:09:19] rust-stable: rustup toolchain install 1.101.0 --profile minimal -c rustfmt -c clippy\n"}
+,{"stream_name":"stdout","time":16.534266055,"data":"[hearth 20:09:33] rust-stable: exit 0 in 13.6s\n"}
+,{"stream_name":"stdout","time":16.534292181,"data":"[hearth 20:09:33] rust-nightly: rustup toolchain install nightly-2026-12-29 --profile minimal -c rust-src -c llvm-tools -c llvm-bitcode-linker\n"}
+,{"stream_name":"stdout","time":44.876068726,"data":"[hearth 20:10:01] rust-nightly: exit 0 in 28.3s\n"}
+,{"stream_name":"stdout","time":44.876095551,"data":"[hearth 20:10:01] rustc-stable-version: rustc +1.101.0 --version\n"}
+,{"stream_name":"stdout","time":44.890485453,"data":"[hearth 20:10:01] rustc-stable-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":44.890506857,"data":"[hearth 20:10:01] rustc-nightly-version: rustc +nightly-2026-12-29 --version\n"}
+,{"stream_name":"stdout","time":44.904551881,"data":"[hearth 20:10:01] rustc-nightly-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":44.904569832,"data":"[hearth 20:10:01] cuda-fetch: /usr/bin/python3 tools/cuda/fetch_cuda.py --prefix /root/.cache/hearth/cuda\n"}
+,{"stream_name":"stdout","time":70.1164992,"data":"[hearth 20:10:26] cuda-fetch: exit 0 in 25.2s\n"}
+,{"stream_name":"stdout","time":70.116530376,"data":"[hearth 20:10:26] host-tests: cargo test --workspace --release\n"}
+,{"stream_name":"stdout","time":74.696034652,"data":"[hearth 20:10:31] host-tests: exit 101 in 4.6s\n"}
+,{"stream_name":"stdout","time":74.697176781,"data":"[hearth 20:10:31] Traceback (most recent call last):\n"}
+,{"stream_name":"stdout","time":74.697191373,"data":"  File \"/kaggle/src/script.py\", line 85, in main\n"}
+,{"stream_name":"stdout","time":74.697197407,"data":"    timed_step(\"host-tests\", [\"cargo\", \"test\", \"--workspace\", \"--release\"])\n"}
+,{"stream_name":"stdout","time":74.697203911,"data":"    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":74.697209229,"data":"  File \"/kaggle/src/script.py\", line 80, in timed_step\n"}
+,{"stream_name":"stdout","time":74.697214448,"data":"    run(name, command, SOURCE, env | (extra or {}))\n"}
+,{"stream_name":"stdout","time":74.697219729,"data":"    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":74.697224147,"data":"  File \"/kaggle/src/script.py\", line 51, in run\n"}
+,{"stream_name":"stdout","time":74.697228608,"data":"    raise RuntimeError(f\"{name} failed:\\n{tail}\")\n"}
+,{"stream_name":"stdout","time":74.697233867,"data":"RuntimeError: host-tests failed:\n"}
+,{"stream_name":"stdout","time":74.697238193,"data":"    Updating crates.io index\n"}
+,{"stream_name":"stdout","time":74.697242645,"data":" Downloading crates ...\n"}
+,{"stream_name":"stdout","time":74.697253086,"data":"  Downloaded cfg-if v1.0.5\n"}
+,{"stream_name":"stdout","time":74.697256358,"data":"  Downloaded anstream v1.0.1\n"}
+,{"stream_name":"stdout","time":74.69725944,"data":"  Downloaded anstyle v1.0.15\n"}
+,{"stream_name":"stdout","time":74.697262497,"data":"  Downloaded anstyle-parse v1.0.1\n"}
+,{"stream_name":"stdout","time":74.697274428,"data":"  Downloaded anstyle-query v1.1.6\n"}
+,{"stream_name":"stdout","time":74.697277124,"data":"  Downloaded colorchoice v1.0.6\n"}
+,{"stream_name":"stdout","time":74.697279577,"data":"  Downloaded strsim v0.11.1\n"}
+,{"stream_name":"stdout","time":74.697281983,"data":"  Downloaded itoa v1.0.19\n"}
+,{"stream_name":"stdout","time":74.697284465,"data":"  Downloaded is_terminal_polyfill v1.70.2\n"}
+,{"stream_name":"stdout","time":74.697286893,"data":"  Downloaded utf8parse v0.2.2\n"}
+,{"stream_name":"stdout","time":74.697289285,"data":"  Downloaded heck v0.5.0\n"}
+,{"stream_name":"stdout","time":74.697291654,"data":"  Downloaded zmij v1.0.23\n"}
+,{"stream_name":"stdout","time":74.697295237,"data":"  Downloaded clap_lex v1.1.2\n"}
+,{"stream_name":"stdout","time":74.697297707,"data":"  Downloaded thiserror-impl v2.0.28\n"}
+,{"stream_name":"stdout","time":74.697300114,"data":"  Downloaded quote v1.0.47\n"}
+,{"stream_name":"stdout","time":74.697302484,"data":"  Downloaded thiserror v2.0.28\n"}
+,{"stream_name":"stdout","time":74.697304962,"data":"  Downloaded libloading v0.9.1\n"}
+,{"stream_name":"stdout","time":74.697307338,"data":"  Downloaded unicode-ident v1.0.27\n"}
+,{"stream_name":"stdout","time":74.697309746,"data":"  Downloaded clap_derive v4.6.9\n"}
+,{"stream_name":"stdout","time":74.697312209,"data":"  Downloaded serde_derive v1.0.230\n"}
+,{"stream_name":"stdout","time":74.697314687,"data":"  Downloaded serde_core v1.0.230\n"}
+,{"stream_name":"stdout","time":74.697317061,"data":"  Downloaded clap v4.6.10\n"}
+,{"stream_name":"stdout","time":74.697319535,"data":"  Downloaded proc-macro2 v1.0.113\n"}
+,{"stream_name":"stdout","time":74.697321924,"data":"  Downloaded serde v1.0.230\n"}
+,{"stream_name":"stdout","time":74.697324325,"data":"  Downloaded memchr v2.8.4\n"}
+,{"stream_name":"stdout","time":74.697326722,"data":"  Downloaded serde_json v1.0.158\n"}
+,{"stream_name":"stdout","time":74.697329153,"data":"  Downloaded clap_builder v4.6.10\n"}
+,{"stream_name":"stdout","time":74.697331543,"data":"  Downloaded syn v3.0.15\n"}
+,{"stream_name":"stdout","time":74.697333995,"data":"error: Read-only file system (os error 30) at path \"/kaggle/input/datasets/heicfast/hearth-src/targetvqcKp6\"\n"}
+,{"stream_name":"stdout","time":74.697336652,"data":"\n"}
+,{"stream_name":"stdout","time":74.69733896299999,"data":"\n"}
+,{"stream_name":"stdout","time":74.697431808,"data":"[hearth 20:10:31] done: ok=False in 72.7s\n"}
+,{"stream_name":"stderr","time":76.841147722,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":76.841183612,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":77.094766862,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":77.094795403,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":78.532167863,"data":"[NbConvertApp] Converting notebook __script__.ipynb to html\n"}
+,{"stream_name":"stderr","time":79.471334279,"data":"[NbConvertApp] Writing 303100 bytes to __results__.html\n"}
+]
