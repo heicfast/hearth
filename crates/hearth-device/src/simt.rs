@@ -240,33 +240,33 @@ pub unsafe fn atomic_or(address: *mut u32, value: u32) -> u32 {
 /// Orders all prior memory accesses of the calling thread before subsequent accesses of
 /// every thread on the device. Equivalent to `__threadfence()` in CUDA C++.
 #[inline(always)]
-pub unsafe fn thread_fence() {
+pub fn thread_fence() {
     unsafe { core::arch::asm!("membar.gl;", options(nostack)) };
 }
 
+/// Pauses the calling thread for approximately `ns` nanoseconds.
 #[inline(always)]
-pub unsafe fn nanosleep(ns: u32) {
+pub fn nanosleep(ns: u32) {
     unsafe { core::arch::asm!("nanosleep.u32 {0};", in(reg32) ns, options(nostack, nomem)) };
 }
 
+/// Device-wide clock counter; the rate is `clock_rate_khz` from the device properties.
 #[inline(always)]
-pub unsafe fn clock64() -> u64 {
+pub fn clock64() -> u64 {
     let out: u64;
     unsafe { core::arch::asm!("mov.u64 {0}, %clock64;", out(reg64) out, options(nostack, nomem)) };
     out
 }
 
+/// Identifier of the streaming multiprocessor the calling thread runs on.
 #[inline(always)]
-pub unsafe fn smid() -> u32 {
+pub fn smid() -> u32 {
     let out: u32;
     unsafe { core::arch::asm!("mov.u32 {0}, %smid;", out(reg32) out, options(nostack, nomem)) };
     out
 }
 
-core::arch::global_asm!(
-    ".shared .align 16 .b8 HEARTH_SMEM_U64[2048];",
-    ".shared .align 16 .b8 HEARTH_SMEM_U32[1024];",
-);
+core::arch::global_asm!(".shared .align 16 .b8 HEARTH_SMEM_U64[2048];", ".shared .align 16 .b8 HEARTH_SMEM_U32[1024];",);
 
 /// Number of `u64` slots in the per-block scratch shared by the scan helpers.
 pub const SMEM_U64_SLOTS: usize = 256;

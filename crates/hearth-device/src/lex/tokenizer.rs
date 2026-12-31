@@ -51,11 +51,7 @@ pub unsafe fn splice_len(src: *const u8, len: u32, i: u32) -> u32 {
         while j < len && load(src, j) == b'\r' {
             j += 1;
         }
-        if j < len && load(src, j) == b'\n' {
-            j + 1 - i
-        } else {
-            0
-        }
+        if j < len && load(src, j) == b'\n' { j + 1 - i } else { 0 }
     }
 }
 
@@ -194,11 +190,7 @@ unsafe fn lex_identifier(src: *const u8, len: u32, mut i: u32, line: &mut u32) -
             i += 1;
         }
         let count = i - start;
-        let key = if count < 15 {
-            key | (count as u128) << 120
-        } else {
-            0
-        };
+        let key = if count < 15 { key | (count as u128) << 120 } else { 0 };
         let mut kind = TokenKind::Identifier;
         let mut k = 0;
         while k < KEYWORD_KEYS.len() {
@@ -248,13 +240,7 @@ unsafe fn lex_number(src: *const u8, len: u32, mut i: u32, line: &mut u32) -> (T
 /// # Safety
 ///
 /// `src` must address `len` readable bytes and `i` must be inside the input.
-unsafe fn lex_punctuator(
-    src: *const u8,
-    len: u32,
-    i: u32,
-    next: u8,
-    next_index: u32,
-) -> (TokenKind, u32) {
+unsafe fn lex_punctuator(src: *const u8, len: u32, i: u32, next: u8, next_index: u32) -> (TokenKind, u32) {
     unsafe {
         use TokenKind::*;
         match load(src, i) {
@@ -316,11 +302,7 @@ unsafe fn lex_punctuator(
                     let (third, third_index) = logical(src, len, next_index + 1);
                     if third == b'%' {
                         let (fourth, fourth_index) = logical(src, len, third_index + 1);
-                        if fourth == b':' {
-                            (HashHash, fourth_index + 1)
-                        } else {
-                            (Hash, third_index)
-                        }
+                        if fourth == b':' { (HashHash, fourth_index + 1) } else { (Hash, third_index) }
                     } else {
                         (Hash, next_index + 1)
                     }
@@ -338,11 +320,7 @@ unsafe fn lex_punctuator(
             b'<' => match next {
                 b'<' => {
                     let (third, third_index) = logical(src, len, next_index + 1);
-                    if third == b'=' {
-                        (ShiftLeftAssign, third_index + 1)
-                    } else {
-                        (ShiftLeft, next_index + 1)
-                    }
+                    if third == b'=' { (ShiftLeftAssign, third_index + 1) } else { (ShiftLeft, next_index + 1) }
                 }
                 b'=' => (LessEqual, next_index + 1),
                 b':' => (LBracket, next_index + 1),
@@ -352,11 +330,7 @@ unsafe fn lex_punctuator(
             b'>' => match next {
                 b'>' => {
                     let (third, third_index) = logical(src, len, next_index + 1);
-                    if third == b'=' {
-                        (ShiftRightAssign, third_index + 1)
-                    } else {
-                        (ShiftRight, next_index + 1)
-                    }
+                    if third == b'=' { (ShiftRightAssign, third_index + 1) } else { (ShiftRight, next_index + 1) }
                 }
                 b'=' => (GreaterEqual, next_index + 1),
                 _ => (Greater, i + 1),
@@ -378,25 +352,15 @@ unsafe fn lex_at(src: *const u8, len: u32, i: u32, line: &mut u32) -> (u16, u32)
         let (next, next_index) = logical(src, len, i + 1);
         if byte == b'/' {
             if next == b'/' {
-                return (
-                    KIND_COMMENT,
-                    skip_line_comment(src, len, next_index + 1, line),
-                );
+                return (KIND_COMMENT, skip_line_comment(src, len, next_index + 1, line));
             }
             if next == b'*' {
-                return (
-                    KIND_COMMENT,
-                    skip_block_comment(src, len, next_index + 1, line),
-                );
+                return (KIND_COMMENT, skip_block_comment(src, len, next_index + 1, line));
             }
         }
         match byte {
             b'"' | b'\'' => {
-                let kind = if byte == b'"' {
-                    TokenKind::StringLiteral
-                } else {
-                    TokenKind::CharLiteral
-                };
+                let kind = if byte == b'"' { TokenKind::StringLiteral } else { TokenKind::CharLiteral };
                 (kind as u16, skip_literal(src, len, byte, i + 1, line))
             }
             b if is_ident_start(b) => {

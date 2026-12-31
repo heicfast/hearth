@@ -5,8 +5,7 @@
 //! identity so that they still take part in the shuffles and barriers.
 
 use crate::simt::{
-    FULL_MASK, barrier, block_dim, shfl, shfl_u64, shfl_up, shfl_up_u64, smem_u32, smem_u64,
-    thread_idx,
+    FULL_MASK, barrier, block_dim, shfl, shfl_u64, shfl_up, shfl_up_u64, smem_u32, smem_u64, thread_idx,
 };
 
 pub struct Scan32 {
@@ -44,11 +43,7 @@ pub unsafe fn block_scan_sum(value: u32) -> Scan32 {
         }
         barrier();
         if warp == 0 {
-            let mut w = if lane < warps {
-                *totals.add(lane as usize)
-            } else {
-                0
-            };
+            let mut w = if lane < warps { *totals.add(lane as usize) } else { 0 };
             let mut delta = 1;
             while delta < 32 {
                 let other = shfl_up(FULL_MASK, w, delta);
@@ -62,20 +57,9 @@ pub unsafe fn block_scan_sum(value: u32) -> Scan32 {
             }
         }
         barrier();
-        let warp_prefix = if warp == 0 {
-            0
-        } else {
-            *totals.add(warp as usize - 1)
-        };
-        let previous = if lane == 0 {
-            warp_prefix
-        } else {
-            shfl(FULL_MASK, inclusive, lane - 1)
-        };
-        Scan32 {
-            exclusive: previous,
-            total: *totals.add(warps as usize - 1),
-        }
+        let warp_prefix = if warp == 0 { 0 } else { *totals.add(warp as usize - 1) };
+        let previous = if lane == 0 { warp_prefix } else { shfl(FULL_MASK, inclusive, lane - 1) };
+        Scan32 { exclusive: previous, total: *totals.add(warps as usize - 1) }
     }
 }
 
@@ -99,11 +83,7 @@ pub unsafe fn block_scan_compose(value: u64) -> Scan64 {
         }
         barrier();
         if warp == 0 {
-            let mut w = if lane < warps {
-                *totals.add(lane as usize)
-            } else {
-                super::state::IDENTITY
-            };
+            let mut w = if lane < warps { *totals.add(lane as usize) } else { super::state::IDENTITY };
             let mut delta = 1;
             while delta < 32 {
                 let other = shfl_up_u64(FULL_MASK, w, delta);
@@ -117,19 +97,8 @@ pub unsafe fn block_scan_compose(value: u64) -> Scan64 {
             }
         }
         barrier();
-        let warp_prefix = if warp == 0 {
-            super::state::IDENTITY
-        } else {
-            *totals.add(warp as usize - 1)
-        };
-        let previous = if lane == 0 {
-            warp_prefix
-        } else {
-            shfl_u64(FULL_MASK, inclusive, lane - 1)
-        };
-        Scan64 {
-            exclusive: previous,
-            total: *totals.add(warps as usize - 1),
-        }
+        let warp_prefix = if warp == 0 { super::state::IDENTITY } else { *totals.add(warp as usize - 1) };
+        let previous = if lane == 0 { warp_prefix } else { shfl_u64(FULL_MASK, inclusive, lane - 1) };
+        Scan64 { exclusive: previous, total: *totals.add(warps as usize - 1) }
     }
 }

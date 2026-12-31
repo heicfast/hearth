@@ -39,20 +39,11 @@ fn gates() -> Result<(), String> {
         );
     }
     step("device build + ptxas", "cargo", &["build", "--workspace", "--release"], &build_env)?;
-    step(
+    step_in(
+        "crates/hearth-device",
         "device clippy",
         "cargo",
-        &[
-            "clippy",
-            "--manifest-path",
-            "crates/hearth-device/Cargo.toml",
-            "--target",
-            "nvptx64-nvidia-cuda",
-            "-Zbuild-std=core",
-            "--",
-            "-D",
-            "warnings",
-        ],
+        &["clippy", "--target", "nvptx64-nvidia-cuda", "-Zbuild-std=core", "--", "-D", "warnings"],
         &[],
     )
 }

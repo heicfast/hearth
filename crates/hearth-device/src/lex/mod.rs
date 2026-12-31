@@ -10,8 +10,7 @@ mod tokenizer;
 
 use crate::simt::{block_idx, load_nc_u8, thread_idx};
 use hearth_abi::{
-    LEX_BLOCK, LEX_CHUNK, LEX_NO_SAFE_POINT, LEX_STATUS_BAD_LENGTH, LEX_STATUS_TOKEN_OVERFLOW,
-    LexParams, Token,
+    LEX_BLOCK, LEX_CHUNK, LEX_NO_SAFE_POINT, LEX_STATUS_BAD_LENGTH, LEX_STATUS_TOKEN_OVERFLOW, LexParams, Token,
 };
 
 /// # Safety
@@ -22,11 +21,7 @@ pub extern "ptx-kernel" fn hearth_lex_scan_chunks(p: LexParams) {
     unsafe {
         let c = block_idx() * LEX_BLOCK + thread_idx();
         let active = c < p.chunk_count;
-        let (function, newlines) = if active {
-            state::chunk_reduce(p.src, p.len, c)
-        } else {
-            (state::IDENTITY, 0)
-        };
+        let (function, newlines) = if active { state::chunk_reduce(p.src, p.len, c) } else { (state::IDENTITY, 0) };
         let functions = scan::block_scan_compose(function);
         let lines = scan::block_scan_sum(newlines);
         if active {
@@ -53,18 +48,14 @@ pub extern "ptx-kernel" fn hearth_lex_scan_blocks(p: LexParams) {
         while base < blocks {
             let b = base + thread_idx();
             let (block_function, block_newlines) = if b < blocks {
-                (
-                    *p.block_func.add(b as usize),
-                    *p.block_newlines.add(b as usize),
-                )
+                (*p.block_func.add(b as usize), *p.block_newlines.add(b as usize))
             } else {
                 (state::IDENTITY, 0)
             };
             let functions = scan::block_scan_compose(block_function);
             let lines = scan::block_scan_sum(block_newlines);
             if b < blocks {
-                *p.block_func_prefix.add(b as usize) =
-                    state::then(running_function, functions.exclusive);
+                *p.block_func_prefix.add(b as usize) = state::then(running_function, functions.exclusive);
                 *p.block_newline_prefix.add(b as usize) = running_newlines + lines.exclusive;
             }
             running_function = state::then(running_function, functions.total);
@@ -87,10 +78,7 @@ pub extern "ptx-kernel" fn hearth_lex_safe_points(p: LexParams) {
         let c = block_idx() * LEX_BLOCK + thread_idx();
         let active = c < p.chunk_count;
         let (function, newlines) = if active {
-            (
-                *p.chunk_func.add(c as usize),
-                *p.chunk_newlines.add(c as usize),
-            )
+            (*p.chunk_func.add(c as usize), *p.chunk_newlines.add(c as usize))
         } else {
             (state::IDENTITY, 0)
         };
@@ -100,10 +88,7 @@ pub extern "ptx-kernel" fn hearth_lex_safe_points(p: LexParams) {
             return;
         }
         let block = block_idx() as usize;
-        let entry = state::apply(
-            state::then(*p.block_func_prefix.add(block), functions.exclusive),
-            state::NORMAL,
-        );
+        let entry = state::apply(state::then(*p.block_func_prefix.add(block), functions.exclusive), state::NORMAL);
         let start = c * LEX_CHUNK;
         let end = (start + LEX_CHUNK).min(p.len);
         let mut lex_state = entry;
@@ -199,13 +184,10 @@ pub extern "ptx-kernel" fn hearth_lex_count_tokens(p: LexParams) {
         let c = block_idx() * LEX_BLOCK + thread_idx();
         let active = c < p.chunk_count;
         let mut count = 0;
-        if active {
-            if let Some((start, end)) = region_bounds(p, c) {
-                let (line, starts_line) = region_start_line(p, start);
-                let mut sink = |_: Token| {};
-                count =
-                    tokenizer::walk_region(p.src, p.len, start, end, line, starts_line, &mut sink);
-            }
+        if active && let Some((start, end)) = region_bounds(p, c) {
+            let (line, starts_line) = region_start_line(p, start);
+            let mut sink = |_: Token| {};
+            count = tokenizer::walk_region(p.src, p.len, start, end, line, starts_line, &mut sink);
         }
         let counts = scan::block_scan_sum(count);
         if active {
@@ -232,15 +214,10 @@ pub extern "ptx-kernel" fn hearth_lex_scan_counts(p: LexParams) {
         let mut base = 0;
         while base < blocks {
             let b = base + thread_idx();
-            let block_count = if b < blocks {
-                *p.block_tokens.add(b as usize)
-            } else {
-                0
-            };
+            let block_count = if b < blocks { *p.block_tokens.add(b as usize) } else { 0 };
             let counts = scan::block_scan_sum(block_count);
             if b < blocks {
-                *p.block_token_prefix.add(b as usize) =
-                    (running + u64::from(counts.exclusive)) as u32;
+                *p.block_token_prefix.add(b as usize) = (running + u64::from(counts.exclusive)) as u32;
             }
             running += u64::from(counts.total);
             base += LEX_BLOCK;
@@ -271,11 +248,7 @@ pub extern "ptx-kernel" fn hearth_lex_emit_tokens(p: LexParams) {
     unsafe {
         let c = block_idx() * LEX_BLOCK + thread_idx();
         let active = c < p.chunk_count;
-        let count = if active {
-            *p.chunk_tokens.add(c as usize)
-        } else {
-            0
-        };
+        let count = if active { *p.chunk_tokens.add(c as usize) } else { 0 };
         let counts = scan::block_scan_sum(count);
         if !active {
             return;
@@ -283,8 +256,7 @@ pub extern "ptx-kernel" fn hearth_lex_emit_tokens(p: LexParams) {
         let Some((start, end)) = region_bounds(p, c) else {
             return;
         };
-        let base = u64::from(*p.block_token_prefix.add(block_idx() as usize))
-            + u64::from(counts.exclusive);
+        let base = u64::from(*p.block_token_prefix.add(block_idx() as usize)) + u64::from(counts.exclusive);
         if base + u64::from(count) > u64::from(p.token_capacity) {
             crate::simt::atomic_or(p.status, LEX_STATUS_TOKEN_OVERFLOW);
             return;
@@ -296,8 +268,7 @@ pub extern "ptx-kernel" fn hearth_lex_emit_tokens(p: LexParams) {
             *out.add(written as usize) = token;
             written += 1;
         };
-        let produced =
-            tokenizer::walk_region(p.src, p.len, start, end, line, starts_line, &mut emit);
+        let produced = tokenizer::walk_region(p.src, p.len, start, end, line, starts_line, &mut emit);
         debug_assert_eq!(produced, count);
     }
 }
