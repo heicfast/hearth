@@ -270,7 +270,7 @@ pub extern "ptx-kernel" fn hearth_lex_emit_tokens(p: LexParams) {
         let out = p.tokens.add(base as usize);
         let mut written = 0u32;
         let mut emit = |token: Token| {
-            *out.add(written as usize) = token;
+            crate::simt::store_token(out.add(written as usize), token);
             written += 1;
         };
         let src = DeviceSource::new(p.src);
@@ -327,7 +327,7 @@ pub extern "ptx-kernel" fn hearth_probe_walk_emit(p: LexParams) {
             let out = p.tokens.add((c * 16) as usize);
             let mut written = 0u32;
             let mut emit = |token: Token| {
-                *out.add(written as usize) = token;
+                crate::simt::store_token(out.add(written as usize), token);
                 written += 1;
             };
             let src = DeviceSource::new(p.src);
@@ -349,7 +349,10 @@ pub extern "ptx-kernel" fn hearth_probe_store(p: LexParams) {
             let out = p.tokens.add((c * 16) as usize);
             let count = *p.chunk_tokens.add(c as usize);
             for k in 0..count.min(16) {
-                *out.add(k as usize) = Token { off: start, len: end - start, line: 0, kind: TokenKind::Identifier, flags: 0 };
+                crate::simt::store_token(
+                    out.add(k as usize),
+                    Token { off: start, len: end - start, line: 0, kind: TokenKind::Identifier, flags: 0 },
+                );
             }
         }
     }

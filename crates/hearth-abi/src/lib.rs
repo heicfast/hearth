@@ -12,7 +12,9 @@ pub mod tokenizer;
 /// flag set.
 pub const FLAG_STARTS_LINE: u16 = 1;
 
-#[repr(C)]
+/// A token is exactly one 16-byte, 16-byte-aligned record, so that kernels store it
+/// with a single vector instruction.
+#[repr(C, align(16))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Token {
     /// Byte offset of the first character in the source slab.
@@ -24,6 +26,7 @@ pub struct Token {
     pub kind: TokenKind,
     pub flags: u16,
 }
+const _: () = assert!(core::mem::size_of::<Token>() == 16);
 
 impl Token {
     pub const SIZE: usize = core::mem::size_of::<Self>();

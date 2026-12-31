@@ -210,12 +210,64 @@ static KEYWORD_KEYS: [(u64, u32); TokenKind::KEYWORDS.len()] = {
     keys
 };
 
-/// End index of the identifier starting at `i`, with its kind: a keyword when the
-/// text is one. Splices inside the word count as lines.
-///
-/// # Safety
-///
-/// `src` must hold `len` bytes and `i` must be inside them.
+/// Width of the keyword hash table, as a power of two.
+const SLOT_BITS: u32 = 11;
+const NO_KEYWORD: u8 = 255;
+
+/// Slot of `key` under `multiplier`.
+const fn keyword_slot(key: u64, multiplier: u64) -> usize {
+    (key.wrapping_mul(multiplier) >> (64 - SLOT_BITS)) as usize
+}
+
+/// The first odd multiplier at or after a fixed seed that spreads the keyword keys over
+/// distinct slots. A keyword set with no such multiplier within the search would fail
+/// to compile, which is the right place for it to fail.
+const fn keyword_multiplier() -> u64 {
+    let mut multiplier = 0x9E37_79B9_7F4A_7C15 | 1;
+    loop {
+        let mut used = [false; 1 << SLOT_BITS];
+        let mut distinct = true;
+        let mut i = 0;
+        while distinct && i < KEYWORD_KEYS.len() {
+            let slot = keyword_slot(KEYWORD_KEYS[i].0, multiplier);
+            if used[slot] {
+                distinct = false;
+            }
+            used[slot] = true;
+            i += 1;
+        }
+        if distinct {
+            return multiplier;
+        }
+        multiplier += 2;
+    }
+}
+
+/// For each slot, the index of the keyword whose key hashes to it, or [`NO_KEYWORD`].
+static KEYWORD_SLOTS: [u8; 1 << SLOT_BITS] = {
+    let mut slots = [NO_KEYWORD; 1 << SLOT_BITS];
+    let multiplier = keyword_multiplier();
+    let mut i = 0;
+    while i < KEYWORD_KEYS.len() {
+        slots[keyword_slot(KEYWORD_KEYS[i].0, multiplier)] = i as u8;
+        i += 1;
+    }
+    slots
+};
+
+/// Kind of the identifier with `key` (its first eight bytes) and `count` bytes.
+#[inline(always)]
+fn keyword_kind(key: u64, count: u32) -> TokenKind {
+    let index = KEYWORD_SLOTS[keyword_slot(key, KEYWORD_MULTIPLIER)] as usize;
+    if index < KEYWORD_KEYS.len() && KEYWORD_KEYS[index] == (key, count) {
+        TokenKind::KEYWORDS[index]
+    } else {
+        TokenKind::Identifier
+    }
+}
+
+const KEYWORD_MULTIPLIER: u64 = keyword_multiplier();
+
 #[inline(always)]
 unsafe fn lex_identifier<S: Source + ?Sized>(src: &mut S, len: u32, mut i: u32, line: &mut u32) -> (TokenKind, u32) {
     unsafe {
@@ -241,14 +293,7 @@ unsafe fn lex_identifier<S: Source + ?Sized>(src: &mut S, len: u32, mut i: u32, 
             i += 1;
         }
         let count = i - start;
-        let mut kind = TokenKind::Identifier;
-        let mut k = 0;
-        while k < KEYWORD_KEYS.len() {
-            if KEYWORD_KEYS[k] == (key, count) {
-                kind = TokenKind::KEYWORDS[k];
-            }
-            k += 1;
-        }
+        let kind = keyword_kind(key, count);
         (kind, i)
     }
 }
@@ -521,6 +566,8 @@ where
 mod tests {
     extern crate std;
 
+    use std::format;
+    use std::string::String;
     use std::vec::Vec;
 
     use super::{KIND_COMMENT, splice_len, walk_region};
@@ -609,6 +656,21 @@ mod tests {
     fn unknown_bytes_become_unknown_tokens() {
         assert_eq!(kind(b"$ @ `", 0), TokenKind::Unknown);
         assert_eq!(kind(&[0xffu8, b'a'], 0), TokenKind::Unknown);
+    }
+
+    #[test]
+    fn keyword_hash_separates_every_keyword_from_other_words() {
+        let mut words: Vec<Vec<u8>> = Vec::new();
+        for (expected, name) in crate::TokenKind::KEYWORDS.iter().zip(crate::TokenKind::KEYWORD_NAMES.iter()) {
+            assert_eq!(kind(name.as_bytes(), 0), *expected, "{name}");
+            words.push(format!("{name}x").into_bytes());
+        }
+        for word in &words {
+            assert_eq!(kind(word, 0), TokenKind::Identifier, "{}", String::from_utf8_lossy(word));
+        }
+        for word in ["i", "iff", "inlines", "_Imaginar", "_Imaginaryy", "unsignedlonglong"] {
+            assert_eq!(kind(word.as_bytes(), 0), TokenKind::Identifier, "{word}");
+        }
     }
 
     #[test]

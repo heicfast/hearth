@@ -307,6 +307,7 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
                     }
                     Err(error) => return Err(error.into()),
                 }
+                lexer.clear_token_capacity_limit();
             }
             let stage_differences = stage_differences(&mut lexer, &source);
             let arrays = StageArrays::from(lexer.diagnostics()?);

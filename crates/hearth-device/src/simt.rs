@@ -7,6 +7,7 @@
 //! operations that `core::sync::atomic` emits cost extra barrier instructions.
 
 use core::arch::nvptx::{_block_dim_x, _block_idx_x, _grid_dim_x, _syncthreads, _thread_idx_x};
+use hearth_abi::Token;
 
 /// Every lane participates in warp operations unless a kernel documents otherwise.
 pub const FULL_MASK: u32 = 0xffff_ffff;
@@ -246,6 +247,39 @@ pub unsafe fn load_nc_u64(address: *const u64) -> u64 {
         );
     }
     out
+}
+
+/// Writes a 16-byte record with one vector store. Writing a `Token` field by field
+/// takes three scattered stores per token, which measured as expensive as the whole
+/// walk that produced it.
+///
+/// # Safety
+///
+/// `address` must point to 16 writable, 16-byte-aligned bytes.
+#[inline(always)]
+pub unsafe fn store_v4_b32(address: *mut Token, a: u32, b: u32, c: u32, d: u32) {
+    unsafe {
+        core::arch::asm!(
+            "{{ .reg .b64 p; cvta.to.global.u64 p, {4}; st.global.v4.b32 [p], {{{0}, {1}, {2}, {3}}}; }}",
+            in(reg32) a,
+            in(reg32) b,
+            in(reg32) c,
+            in(reg32) d,
+            in(reg64) address as usize as u64,
+            options(nostack, nomem),
+        );
+    }
+}
+
+/// Stores `token` at `address` with one vector instruction.
+///
+/// # Safety
+///
+/// `address` must point to 16 writable, 16-byte-aligned bytes.
+#[inline(always)]
+pub unsafe fn store_token(address: *mut Token, token: Token) {
+    let Token { off, len, line, kind, flags } = token;
+    unsafe { store_v4_b32(address, off, len, line, u32::from(kind as u16) | u32::from(flags) << 16) }
 }
 
 /// Relaxed, GPU-scoped fetch-add. Returns the previous value.

@@ -261,6 +261,11 @@ impl GpuLexer {
         self.capacity_limit = Some(capacity);
     }
 
+    /// Removes the limit set by [`Self::set_token_capacity_limit`].
+    pub fn clear_token_capacity_limit(&mut self) {
+        self.capacity_limit = None;
+    }
+
     /// Times each probe kernel on `src` `iterations` times, after a complete counting
     /// pass so that the regions are known. Returns the samples per probe in
     /// [`PROBE_NAMES`] order.
