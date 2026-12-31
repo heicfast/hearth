@@ -110,7 +110,7 @@ def write_metadata(folder: Path, username: str, config: dict) -> None:
         "kernel_sources": [],
     }))
     script = (ROOT / "kaggle" / "hearth_run.py").read_text()
-    substituted = script.replace('json.loads(os.environ.get("HEARTH_RUN_CONFIG", "{}"))', f"json.loads({json.dumps(json.dumps(config))!r})")
+    substituted = script.replace('json.loads(os.environ.get("HEARTH_RUN_CONFIG", "{}"))', f"json.loads({json.dumps(config)!r})")
     if substituted == script:
         fail("could not inject the run configuration into the kernel script")
     (kernel / "hearth_run.py").write_text(substituted)

@@ -1,0 +1,12 @@
+{
+ "config": "{\"mode\": \"test\", \"inputs\": [\"tests/data/boundary.c\"], \"tile\": 1, \"iterations\": 20, \"label\": \"m1-lexer-first-run\", \"commit\": \"1bac075\"}",
+ "steps": {},
+ "gpus": [
+  "name, memory.total [MiB], compute_cap, driver_version",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04"
+ ],
+ "ok": false,
+ "error": "Traceback (most recent call last):\n  File \"/kaggle/src/script.py\", line 62, in main\n    toolchains = install_toolchains()\n  File \"/kaggle/src/script.py\", line 46, in install_toolchains\n    run(\"rustup-init\", [\"sh\", str(SOURCE / \"tools\" / \"bootstrap-rustup.sh\")], WORKING, env)\n    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/kaggle/src/script.py\", line 39, in run\n    raise RuntimeError(f\"{name} failed:\\n{tail}\")\nRuntimeError: rustup-init failed:\nsh: 0: cannot open /kaggle/input/hearth-src/tools/bootstrap-rustup.sh: No such file\n\n",
+ "wall_seconds": 0.0
+}

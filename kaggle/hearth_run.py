@@ -17,9 +17,21 @@ import time
 import traceback
 from pathlib import Path
 
+
+
+def find_source() -> Path:
+    """Locates the repository root inside the attached dataset, whatever its layout."""
+    candidates = sorted(Path("/kaggle/input").rglob("Cargo.toml"))
+    for manifest in candidates:
+        root = manifest.parent
+        if (root / "kaggle" / "hearth_run.py").exists():
+            return root
+    raise FileNotFoundError(f"repository root not found under /kaggle/input; saw {candidates}")
+
+
 RUN_CONFIG = json.loads(os.environ.get("HEARTH_RUN_CONFIG", "{}"))
 WORKING = Path("/kaggle/working")
-SOURCE = Path("/kaggle/input/hearth-src")
+SOURCE = find_source()
 RUSTUP = Path("/root/.cargo/bin")
 CUDA_PREFIX = Path("/root/.cache/hearth/cuda")
 
