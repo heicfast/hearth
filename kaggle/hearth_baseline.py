@@ -60,7 +60,14 @@ def main() -> int:
             return output
 
         timed("cuda-fetch", [sys.executable, str(fetch), "--prefix", str(CUDA)], WORKING)
-        env = {"PATH": f"{CUDA / 'bin'}:{os.environ['PATH']}", "CUDA_HOME": str(CUDA)}
+        # The redistributable archives keep the runtime libraries outside nvcc's default
+        # search path; the linker finds them through LIBRARY_PATH.
+        env = {
+            "PATH": f"{CUDA / 'bin'}:{os.environ['PATH']}",
+            "CUDA_HOME": str(CUDA),
+            "LIBRARY_PATH": str(CUDA / "lib"),
+            "LD_LIBRARY_PATH": f"{CUDA / 'lib'}:{CUDA / 'nvvm' / 'lib64'}",
+        }
         summary["gcc"] = run("gcc-version", ["gcc", "--version"], WORKING, env).splitlines()[0]
         summary["nvcc"] = run("nvcc-version", ["nvcc", "--version"], WORKING, env).strip().splitlines()[-1]
         summary["cpu_count"] = os.cpu_count()

@@ -1,0 +1,11 @@
+{
+ "steps": {
+  "cuda-fetch": 18.2
+ },
+ "source": "/kaggle/input/gpucc-src-20261231t223538z",
+ "gcc": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+ "nvcc": "Build cuda_13.2.r13.2/compiler.37434383_0",
+ "cpu_count": 4,
+ "ok": false,
+ "error": "Traceback (most recent call last):\n  File \"/kaggle/src/script.py\", line 69, in main\n    timed(\"build\", [\"make\", \"-j4\", f\"NVCC={nvcc}\", \"GPU_ARCH=sm_75\", \"build/gpucc\"], build, env)\n    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/kaggle/src/script.py\", line 58, in timed\n    output = run(name, command, cwd, env)\n  File \"/kaggle/src/script.py\", line 34, in run\n    raise RuntimeError(f\"{name} failed:\\n{output[-4000:]}\")\nRuntimeError: build failed:\nmkdir -p build\nnvcc -I/root/.cache/hearth/cuda/include/cccl -O3 --ptxas-options=-O3 -arch=sm_75 -std=c++17 -c src/frontend.cu -o build/frontend.o\nnvcc -I/root/.cache/hearth/cuda/include/cccl -O2 --ptxas-options=-O1 -arch=sm_75 -std=c++17 -c src/arch_abc.cu -o build/arch_abc.o\nnvcc -I/root/.cache/hearth/cuda/include/cccl -O3 -Xcompiler -O3,-mavx2 --ptxas-options=-O2 -arch=sm_75 -std=c++17 -c src/arch_d.cu -o build/arch_d.o\nnvcc -I/root/.cache/hearth/cuda/include/cccl -O3 -Xcompiler -O3,-mavx2 --ptxas-options=-O1 -arch=sm_75 -std=c++17 -c src/main.cu -o build/main.o\nnvcc -I/root/.cache/hearth/cuda/include/cccl -O2 --ptxas-options=-O1 -arch=sm_75 -std=c++17 build/frontend.o build/arch_abc.o build/arch_d.o build/main.o -o build/gpucc\n/usr/bin/ld: cannot find -lcudadevrt: No such file or directory\n/usr/bin/ld: cannot find -lcudart_static: No such file or directory\ncollect2: error: ld returned 1 exit status\nmake: *** [Makefile:29: build/gpucc] Error 1\n\n"
+}
