@@ -194,11 +194,9 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
             let single = match lexer.lex(&source) {
                 Ok(output) => output,
                 Err(error) => {
-                    let first = stage_differences(&mut lexer, &source)
-                        .first()
-                        .cloned()
-                        .unwrap_or_else(|| "no stage difference".to_owned());
-                    return Err(format!("{error}; first stage difference: {first}").into());
+                    let differences = stage_differences(&mut lexer, &source);
+                    let listed = differences.iter().take(16).cloned().collect::<Vec<_>>().join("; ");
+                    return Err(format!("{error}; stage differences: {listed}").into());
                 }
             };
             let (mismatches, details) = if *verify {

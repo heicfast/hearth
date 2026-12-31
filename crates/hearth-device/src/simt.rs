@@ -11,6 +11,14 @@ use core::arch::nvptx::{_block_dim_x, _block_idx_x, _grid_dim_x, _syncthreads, _
 /// Every lane participates in warp operations unless a kernel documents otherwise.
 pub const FULL_MASK: u32 = 0xffff_ffff;
 
+/// Mode operand of `shfl.sync.idx`: one 32-lane segment, source lane clamped to 0..=31.
+/// The high byte is the mask of lane-id bits kept from the calling lane; with the full
+/// warp in one segment it is zero. A mask of 31 would hand every lane its own value.
+const IDX_SEGMENT: u32 = 0x1f;
+/// Mode operand of `shfl.sync.up`: one 32-lane segment, no lower bound on the source lane.
+/// Lanes whose source would fall below lane 0 receive their own value.
+const UP_SEGMENT: u32 = 0;
+
 #[inline(always)]
 pub fn thread_idx() -> u32 {
     unsafe { _thread_idx_x() }
@@ -44,10 +52,11 @@ pub unsafe fn shfl(mask: u32, value: u32, source: u32) -> u32 {
     let out: u32;
     unsafe {
         core::arch::asm!(
-            "shfl.sync.idx.b32 {0}, {1}, {2}, 0x1f1f, {3};",
+            "shfl.sync.idx.b32 {0}, {1}, {2}, {3}, {4};",
             out(reg32) out,
             in(reg32) value,
             in(reg32) source,
+            const IDX_SEGMENT,
             in(reg32) mask,
             options(nostack, nomem),
         );
@@ -63,10 +72,11 @@ pub unsafe fn shfl_up(mask: u32, value: u32, delta: u32) -> u32 {
     let out: u32;
     unsafe {
         core::arch::asm!(
-            "shfl.sync.up.b32 {0}, {1}, {2}, 0x1f1f, {3};",
+            "shfl.sync.up.b32 {0}, {1}, {2}, {3}, {4};",
             out(reg32) out,
             in(reg32) value,
             in(reg32) delta,
+            const UP_SEGMENT,
             in(reg32) mask,
             options(nostack, nomem),
         );

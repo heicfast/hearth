@@ -1,0 +1,52 @@
+[{"stream_name":"stdout","time":40.029511395,"data":"[hearth 21:07:49] nvidia-smi: nvidia-smi --query-gpu=name,memory.total,compute_cap,driver_version --format=csv\n"}
+,{"stream_name":"stdout","time":40.066393614,"data":"[hearth 21:07:49] nvidia-smi: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":40.066575043,"data":"[hearth 21:07:49] rustup-init: sh /tmp/hearth/tools/bootstrap-rustup.sh\n"}
+,{"stream_name":"stdout","time":40.743856806,"data":"[hearth 21:07:49] rustup-init: exit 0 in 0.7s\n"}
+,{"stream_name":"stdout","time":40.743882431,"data":"[hearth 21:07:49] rust-stable: rustup toolchain install 1.101.0 --profile minimal -c rustfmt -c clippy\n"}
+,{"stream_name":"stdout","time":53.16235249,"data":"[hearth 21:08:02] rust-stable: exit 0 in 12.4s\n"}
+,{"stream_name":"stdout","time":53.16237594,"data":"[hearth 21:08:02] rust-nightly: rustup toolchain install nightly-2026-12-29 --profile minimal -c rust-src -c llvm-tools -c llvm-bitcode-linker\n"}
+,{"stream_name":"stdout","time":71.712506398,"data":"[hearth 21:08:20] rust-nightly: exit 0 in 18.6s\n"}
+,{"stream_name":"stdout","time":71.712533246,"data":"[hearth 21:08:20] rustc-stable-version: rustc +1.101.0 --version\n"}
+,{"stream_name":"stdout","time":71.726558429,"data":"[hearth 21:08:20] rustc-stable-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":71.726581471,"data":"[hearth 21:08:20] rustc-nightly-version: rustc +nightly-2026-12-29 --version\n"}
+,{"stream_name":"stdout","time":71.740083015,"data":"[hearth 21:08:20] rustc-nightly-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":71.740100982,"data":"[hearth 21:08:20] cuda-fetch: /usr/bin/python3 tools/cuda/fetch_cuda.py --prefix /root/.cache/hearth/cuda\n"}
+,{"stream_name":"stdout","time":88.734102442,"data":"[hearth 21:08:37] cuda-fetch: exit 0 in 17.0s\n"}
+,{"stream_name":"stdout","time":88.734131507,"data":"[hearth 21:08:37] host-tests: cargo test --workspace --release\n"}
+,{"stream_name":"stdout","time":112.793240241,"data":"[hearth 21:09:01] host-tests: exit 0 in 24.1s\n"}
+,{"stream_name":"stdout","time":112.793284489,"data":"[hearth 21:09:01] build: cargo build --workspace --release\n"}
+,{"stream_name":"stdout","time":116.073062737,"data":"[hearth 21:09:05] build: exit 0 in 3.3s\n"}
+,{"stream_name":"stdout","time":116.080851794,"data":"[hearth 21:09:05] bench: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/bench.json --label m1-lexer-first-run lex --input tests/data/boundary.c --tile 1 --iterations 20 --verify\n"}
+,{"stream_name":"stdout","time":117.210902147,"data":"[hearth 21:09:06] bench: exit 1 in 1.1s\n"}
+,{"stream_name":"stdout","time":117.212179867,"data":"[hearth 21:09:06] Traceback (most recent call last):\n"}
+,{"stream_name":"stdout","time":117.212193292,"data":"  File \"/kaggle/src/script.py\", line 122, in main\n"}
+,{"stream_name":"stdout","time":117.212199458,"data":"    timed_step(\"bench\", [bench, *common, \"lex\", *inputs, \"--tile\", tile, \"--iterations\", iterations, *verify], build_env, timeout=900)\n"}
+,{"stream_name":"stdout","time":117.212205104,"data":"    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":117.212210422,"data":"  File \"/kaggle/src/script.py\", line 97, in timed_step\n"}
+,{"stream_name":"stdout","time":117.212214762,"data":"    run(name, command, SOURCE, env | (extra or {}), timeout=timeout)\n"}
+,{"stream_name":"stdout","time":117.212218999,"data":"    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":117.212223126,"data":"  File \"/kaggle/src/script.py\", line 66, in run\n"}
+,{"stream_name":"stdout","time":117.212227297,"data":"    raise RuntimeError(f\"{name} failed:\\n{output[-4000:]}\")\n"}
+,{"stream_name":"stdout","time":117.212244564,"data":"RuntimeError: bench failed:\n"}
+,{"stream_name":"stdout","time":117.212249322,"data":"hearth-bench: prepare\n"}
+,{"stream_name":"stdout","time":117.212252652,"data":"hearth-bench: scan_chunks\n"}
+,{"stream_name":"stdout","time":117.212255964,"data":"hearth-bench: scan_blocks\n"}
+,{"stream_name":"stdout","time":117.212259205,"data":"hearth-bench: safe_points\n"}
+,{"stream_name":"stdout","time":117.212262445,"data":"hearth-bench: count_tokens\n"}
+,{"stream_name":"stdout","time":117.212265615,"data":"hearth-bench: scan_counts\n"}
+,{"stream_name":"stdout","time":117.212268869,"data":"hearth-bench: download counters\n"}
+,{"stream_name":"stdout","time":117.212272219,"data":"hearth-bench: allocate tokens\n"}
+,{"stream_name":"stdout","time":117.212281415,"data":"hearth-bench: emit_tokens\n"}
+,{"stream_name":"stdout","time":117.212283938,"data":"hearth-bench: synchronise\n"}
+,{"stream_name":"stdout","time":117.212286135,"data":"hearth-bench: download tokens\n"}
+,{"stream_name":"stdout","time":117.212288441,"data":"hearth-bench: 0 tokens do not fit the token buffer of 1; first stage difference: block_func[0]: expected 0x0006666666666666, got 0x000cba9876543210\n"}
+,{"stream_name":"stdout","time":117.21229086,"data":"\n"}
+,{"stream_name":"stdout","time":117.212292962,"data":"\n"}
+,{"stream_name":"stdout","time":117.212464219,"data":"[hearth 21:09:06] done: ok=False in 77.2s\n"}
+,{"stream_name":"stderr","time":119.410914471,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":119.410946668,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":119.699812552,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":119.699851048,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":121.39892758,"data":"[NbConvertApp] Converting notebook __script__.ipynb to html\n"}
+,{"stream_name":"stderr","time":122.345669752,"data":"[NbConvertApp] Writing 309161 bytes to __results__.html\n"}
+]

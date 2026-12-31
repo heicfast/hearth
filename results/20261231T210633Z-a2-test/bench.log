@@ -1,0 +1,12 @@
+hearth-bench: prepare
+hearth-bench: scan_chunks
+hearth-bench: scan_blocks
+hearth-bench: safe_points
+hearth-bench: count_tokens
+hearth-bench: scan_counts
+hearth-bench: download counters
+hearth-bench: allocate tokens
+hearth-bench: emit_tokens
+hearth-bench: synchronise
+hearth-bench: download tokens
+hearth-bench: 0 tokens do not fit the token buffer of 1; first stage difference: block_func[0]: expected 0x0006666666666666, got 0x000cba9876543210
