@@ -167,8 +167,23 @@ pub enum PpError {
     /// The context's storage is full.
     OutOfTokens,
     /// A directive could not be read: a `#define` without a name or with a parameter
-    /// list that is not well formed.
+    /// list that is not well formed, or a builtin without its operand.
     MalformedDirective { line: u32 },
+    /// A controlling expression is not a valid integer constant expression.
+    InvalidExpression { line: u32 },
+    /// A controlling expression divides by zero in a branch that is evaluated.
+    DivisionByZero { line: u32 },
+    /// A controlling expression is nested more than [`super::expr::MAX_EXPR_DEPTH`]
+    /// deep.
+    ExpressionTooDeep { line: u32 },
+    /// A controlling expression contains a floating constant.
+    FloatingConstant { line: u32 },
+    /// A conditional directive structure is not well formed: `#elif`, `#else` or
+    /// `#endif` without `#if`, two `#else`, or an `#if` left open at the end of the
+    /// file (then the line is the `#if`'s).
+    ConditionalStructure { line: u32 },
+    /// An `#error` directive in an active region.
+    ErrorDirective { line: u32 },
 }
 
 /// The hash that names a macro: the same arithmetic on every platform, with a final
@@ -194,7 +209,8 @@ const VA_OPT: u64 = name_hash(b"__VA_OPT__");
 
 /// Storage, macro table and byte access of one expansion.
 pub trait Context {
-    /// Token `index` of the input stream.
+    /// Token `index` of the input stream; beyond its end, a token that matches
+    /// nothing ([`super::expr::END`]).
     fn input(&mut self, index: u32) -> PpToken;
     /// Appends to the storage of work in progress: arguments as written and
     /// replacement lists under construction.
@@ -238,6 +254,8 @@ pub trait Context {
     /// The builtin's value as one token, for the invocation at `at`. `operand` holds
     /// the tokens between the builtin's parentheses, unexpanded, when it takes one.
     fn builtin(&mut self, builtin: Builtin, operand: Option<TokenList>, at: PpToken) -> Result<PpToken, PpError>;
+    /// A number token with the decimal spelling of `value`, placed at `at`.
+    fn number(&mut self, value: u64, at: PpToken) -> Result<PpToken, PpError>;
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -853,5 +871,8 @@ impl<C: Context + ?Sized> Context for &mut C {
     }
     fn builtin(&mut self, builtin: Builtin, operand: Option<TokenList>, at: PpToken) -> Result<PpToken, PpError> {
         (**self).builtin(builtin, operand, at)
+    }
+    fn number(&mut self, value: u64, at: PpToken) -> Result<PpToken, PpError> {
+        (**self).number(value, at)
     }
 }

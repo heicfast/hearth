@@ -40,6 +40,9 @@ const fn hash_of(name: &str) -> u64 {
     super::expand::name_hash(name.as_bytes())
 }
 
+const VA_OPT: u64 = hash_of("__VA_OPT__");
+const VA_ARGS: u64 = hash_of("__VA_ARGS__");
+
 /// The kind of the directive whose word hashes to `word`, or [`DirectiveKind::Null`]
 /// when there is no word and [`DirectiveKind::Marker`] for a line number.
 pub fn directive_kind(word: Option<u64>, is_number: bool) -> DirectiveKind {
@@ -89,11 +92,14 @@ pub struct Define {
 ///
 /// `adjacent` tells whether nothing but a line splice separates the end of one token
 /// from the start of another, which is how a function-like macro's `(` and a GNU
-/// named variadic parameter's `...` are recognised.
+/// named variadic parameter's `...` are recognised. `name_of` hashes the spelling
+/// of the token at an index, for the check that `__VA_OPT__` and `__VA_ARGS__`
+/// appear in variadic macros only.
 pub fn decode_define(
     get: impl Fn(u32) -> Token,
     adjacent: impl Fn(u32, u32) -> bool,
     mut sink: impl FnMut(Token) -> u32,
+    name_of: impl Fn(u32) -> u64,
     hash: u32,
     end: u32,
 ) -> Result<Define, PpError> {
@@ -159,6 +165,14 @@ pub fn decode_define(
     // `##` may not begin or end a replacement list.
     if next < end && (get(next).kind == TokenKind::HashHash || get(end - 1).kind == TokenKind::HashHash) {
         return Err(malformed());
+    }
+    // `__VA_OPT__` and `__VA_ARGS__` belong to variadic macros.
+    if variadic.is_none() {
+        for index in next..end {
+            if is_name(get(index)) && matches!(name_of(index), VA_OPT | VA_ARGS) {
+                return Err(malformed());
+            }
+        }
     }
     Ok(Define { name, function_like, parameters, variadic, body })
 }

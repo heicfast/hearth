@@ -12,6 +12,7 @@ use hearth_abi::pp::directive::{DirectiveKind, decode_define};
 use hearth_abi::pp::expand::{
     Builtin, Context, Expander, Macro, NO_HIDE, PpError, PpToken, SPELLING_ARENA, TokenList, name_hash,
 };
+use hearth_abi::pp::expr::{self, MAX_LITERAL, Part};
 use hearth_abi::{FLAG_STARTS_LINE, Token, TokenKind, lex_state};
 
 /// The name a builtin is called by.
@@ -94,6 +95,7 @@ pub fn prepare(source: &[u8]) -> Result<Prepared, PpError> {
                     parameters.push(token);
                     base + parameters.len() as u32 - 1
                 },
+                |at| token_hash(&slab, tokens[at as usize]),
                 index,
                 end,
             )?;
@@ -178,32 +180,137 @@ fn adjacent(slab: &[u8], a: Token, b: Token) -> bool {
     gap.is_empty() || gap == b"\\\n" || gap == b"\\\r\n"
 }
 
-/// Expands a prepared file in order: a segment, then the directive after it, and so
-/// on. A `#define` adds its macro to the table and an `#undef` removes one; the
-/// other directives have no effect here, as the conditional structure is the walk's
-/// work (ADR 0005), not the expansion's.
+/// One conditional group the walk is inside.
+#[derive(Debug, Clone, Copy)]
+struct Group {
+    /// Whether a branch of the group has been taken; an `#elif` or `#else` after
+    /// that is inactive.
+    taken: bool,
+    /// Whether the branch is active, given the activity around the group.
+    active: bool,
+    /// Whether `#else` has been read.
+    else_seen: bool,
+    line: u32,
+}
+
+/// Expands a prepared file in order, as the sequential walk of ADR 0005 does on
+/// the device: a segment, then the directive after it, and so on. Conditional
+/// groups decide which segments and definitions are active; a `#define` adds its
+/// macro to the table and an `#undef` removes one. `#line`, `#pragma`, `#warning`
+/// and markers have no effect here, and includes are not followed: the host walk
+/// is the reference for one file.
 pub fn expand(prepared: &Prepared) -> Result<Expansion, PpError> {
     let mut context = HostContext::new(&prepared.slab, &prepared.tokens, "file.c", "file.c");
     for (name, builtin) in BUILTINS {
         context.define_builtin(name, builtin)?;
     }
+    let mut groups: Vec<Group> = Vec::new();
     for (index, segment) in prepared.segments.iter().enumerate() {
-        Expander::new(&mut context).expand(*segment)?;
-        if let Some(directive) = prepared.directives.get(index) {
-            match directive.kind {
-                DirectiveKind::Define => {
-                    let define = directive.define.ok_or(PpError::MalformedDirective { line: 0 })?;
-                    context.define(define)?;
-                }
-                DirectiveKind::Undef => {
-                    let name = context.input(directive.operands.start());
-                    context.undefine(name);
-                }
-                _ => {}
+        let around = groups.last().is_none_or(|group| group.active);
+        if around {
+            Expander::new(&mut context).expand(*segment)?;
+        }
+        let Some(directive) = prepared.directives.get(index) else { continue };
+        let line = prepared.tokens[(directive.operands.start().saturating_sub(2)) as usize].line;
+        match directive.kind {
+            DirectiveKind::Define if around => {
+                let define = directive.define.ok_or(PpError::MalformedDirective { line })?;
+                context.define(define)?;
             }
+            DirectiveKind::Undef if around => {
+                let name = context.input(directive.operands.start());
+                context.undefine(name);
+            }
+            DirectiveKind::If | DirectiveKind::Ifdef | DirectiveKind::Ifndef => {
+                let active = around && directive_condition(&mut context, directive.kind, directive.operands)?;
+                groups.push(Group { taken: active, active, else_seen: false, line });
+            }
+            DirectiveKind::Elif => {
+                let parent = groups.get(groups.len().wrapping_sub(2)).is_none_or(|group| group.active);
+                let group = groups.last_mut().ok_or(PpError::ConditionalStructure { line })?;
+                let active =
+                    parent && !group.taken && directive_condition(&mut context, directive.kind, directive.operands)?;
+                group.taken |= active;
+                group.active = active;
+            }
+            DirectiveKind::Else => {
+                let parent = groups.get(groups.len().wrapping_sub(2)).is_none_or(|group| group.active);
+                let group = groups.last_mut().ok_or(PpError::ConditionalStructure { line })?;
+                if group.else_seen {
+                    return Err(PpError::ConditionalStructure { line });
+                }
+                group.active = parent && !group.taken;
+                group.taken = true;
+                group.else_seen = true;
+            }
+            DirectiveKind::Endif => {
+                if groups.pop().is_none() {
+                    return Err(PpError::ConditionalStructure { line });
+                }
+            }
+            DirectiveKind::Error if around => return Err(PpError::ErrorDirective { line }),
+            _ => {}
         }
     }
+    if let Some(group) = groups.last() {
+        return Err(PpError::ConditionalStructure { line: group.line });
+    }
     Ok(Expansion { output: std::mem::take(&mut context.output), arena: std::mem::take(&mut context.arena) })
+}
+
+/// The truth of an `#if` or `#elif` expression, or of an `#ifdef` or `#ifndef`
+/// test.
+fn directive_condition(
+    context: &mut HostContext<'_>,
+    kind: DirectiveKind,
+    operands: TokenList,
+) -> Result<bool, PpError> {
+    match kind {
+        DirectiveKind::If | DirectiveKind::Elif => condition(context, operands),
+        DirectiveKind::Ifdef | DirectiveKind::Ifndef => {
+            let name = context.input(operands.start());
+            let defined = match name.is_name().then(|| context.name_of(name)) {
+                Some(hash) => context.lookup(hash).is_some(),
+                None => false,
+            };
+            Ok(if kind == DirectiveKind::Ifndef { !defined } else { defined })
+        }
+        // The walk asks only about directives that open or continue a group.
+        _ => Err(PpError::ConditionalStructure { line: context.input(operands.start()).line }),
+    }
+}
+
+/// Evaluates a controlling expression: the operands of `defined` are replaced while
+/// the expression is as written, the rest is expanded with the table as it stands,
+/// and the result is evaluated.
+fn condition(context: &mut HostContext<'_>, operands: TokenList) -> Result<bool, PpError> {
+    let start = context.generated_len();
+    expr::replace_defined(context, operands.start(), operands.len(), |context, part| match part {
+        Part::Token(token) => context.push(token),
+        Part::Digit(digit, at) => {
+            let token = context.number(u64::from(digit), at)?;
+            context.push(token)
+        }
+    })?;
+    let expression = TokenList::Generated { start, end: context.generated_len() };
+    let output_start = context.output.len();
+    Expander::new(&mut *context).expand(expression)?;
+    let expanded = context.output.split_off(output_start);
+    evaluate(context, &expanded)
+}
+
+/// Evaluates expanded expression tokens against a context's spellings.
+fn evaluate(context: &HostContext<'_>, tokens: &[PpToken]) -> Result<bool, PpError> {
+    expr::evaluate(
+        |index| tokens[index as usize],
+        tokens.len() as u32,
+        |token, buffer: &mut [u8; MAX_LITERAL]| {
+            let bytes = spelling(context.slab, context.arena.as_slice(), token);
+            let len = bytes.len().min(buffer.len());
+            buffer[..len].copy_from_slice(&bytes[..len]);
+            len
+        },
+    )
 }
 
 /// The expansion's spellings separated by single spaces, whatever whitespace they
@@ -336,7 +443,10 @@ impl<'a> HostContext<'a> {
 
 impl Context for HostContext<'_> {
     fn input(&mut self, index: u32) -> PpToken {
-        self.pp_token(self.tokens[index as usize])
+        match self.tokens.get(index as usize) {
+            Some(token) => self.pp_token(*token),
+            None => hearth_abi::pp::expr::END,
+        }
     }
 
     fn push(&mut self, token: PpToken) -> Result<(), PpError> {
@@ -502,6 +612,11 @@ impl Context for HostContext<'_> {
         let kind = if text.starts_with('"') { TokenKind::StringLiteral } else { TokenKind::Number };
         self.literal(text.as_bytes(), kind, at)
     }
+
+    fn number(&mut self, value: u64, at: PpToken) -> Result<PpToken, PpError> {
+        let text = value.to_string();
+        self.literal(text.as_bytes(), TokenKind::Number, at)
+    }
 }
 
 #[cfg(test)]
@@ -589,6 +704,34 @@ mod tests {
     }
 
     #[test]
+    fn conditional_structure_errors() {
+        assert_eq!(expand(&prepare(b"#else\n").unwrap()).err(), Some(PpError::ConditionalStructure { line: 1 }));
+        assert_eq!(expand(&prepare(b"#endif\n").unwrap()).err(), Some(PpError::ConditionalStructure { line: 1 }));
+        assert_eq!(expand(&prepare(b"#elif 1\n").unwrap()).err(), Some(PpError::ConditionalStructure { line: 1 }));
+        assert_eq!(
+            expand(&prepare(b"#if 1\n#else\n#else\n#endif\n").unwrap()).err(),
+            Some(PpError::ConditionalStructure { line: 3 })
+        );
+        // The line of the `#if` that was left open.
+        assert_eq!(
+            expand(&prepare(b"#if 1\nint a;\n").unwrap()).err(),
+            Some(PpError::ConditionalStructure { line: 1 })
+        );
+        assert_eq!(expand(&prepare(b"#error no\n").unwrap()).err(), Some(PpError::ErrorDirective { line: 1 }));
+        // A skipped region is not evaluated and its directives have no effect.
+        assert_eq!(
+            expand_source("#if 0\n#error no\n#define X 1\n#if undefined (\n#endif\n#endif\n#ifdef X\nint x;\n#endif\n"),
+            ""
+        );
+        assert_eq!(expand(&prepare(b"#if 1 / 0\n").unwrap()).err(), Some(PpError::DivisionByZero { line: 1 }));
+        assert_eq!(expand(&prepare(b"#if 1.5\n").unwrap()).err(), Some(PpError::FloatingConstant { line: 1 }));
+        assert_eq!(expand(&prepare(b"#if (1\n").unwrap()).err(), Some(PpError::InvalidExpression { line: 1 }));
+        assert_eq!(expand(&prepare(b"#if defined(\n").unwrap()).err(), Some(PpError::InvalidBody { line: 1 }));
+        let deep = format!("#if {}1{}\n", "(".repeat(65), ")".repeat(65));
+        assert_eq!(expand(&prepare(deep.as_bytes()).unwrap()).err(), Some(PpError::ExpressionTooDeep { line: 1 }));
+    }
+
+    #[test]
     fn errors_are_reported() {
         let prepared = prepare(b"#define f(a,b) a\nf(1)\n").unwrap();
         assert_eq!(expand(&prepared).err(), Some(PpError::ArgumentCount { line: 1, expected: 2, got: 1 }));
@@ -599,6 +742,7 @@ mod tests {
         let prepared = prepare(b"#define h(x) x ## y\n#define g(x) h(x) ## z\ng(a)\n").unwrap();
         assert_eq!(expand(&prepared).err(), Some(PpError::InvalidPaste { line: 3 }));
         assert_eq!(prepare(b"#define hash # ##\n").unwrap_err(), PpError::MalformedDirective { line: 1 });
+        assert_eq!(prepare(b"#define f(a) __VA_OPT__(a)\n").unwrap_err(), PpError::MalformedDirective { line: 1 });
         let prepared = prepare(b"#define f(a) a\nf(1\n").unwrap();
         assert_eq!(expand(&prepared).err(), Some(PpError::UnterminatedArguments { line: 2 }));
         assert_eq!(prepare(b"#define\n").unwrap_err(), PpError::MalformedDirective { line: 1 });

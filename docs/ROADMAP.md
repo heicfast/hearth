@@ -37,8 +37,24 @@ only when a milestone starts; nothing here is a promise of schedule.
 
 ## M2 — Preprocessor on the GPU
 
-- [ ] Macro expansion, conditional compilation, includes, line splicing, stringification
-      and token pasting verified against a host reference on the corpus.
+Design: `docs/adr/0005-preprocessor-structure.md`. The expansion, the decoding of
+directives and the evaluation of controlling expressions are shared code; the host
+walk is the reference for the GPU passes.
+
+- [x] Macro expansion with hide sets (object-like, function-like, variadic,
+      `__VA_OPT__`, the GNU comma rule), stringification and token pasting: the host
+      output matches `gcc -E` token by token on the corpus
+      (`crates/hearth-frontend/tests/preprocessor_vs_gcc.rs`).
+- [x] Conditional compilation (`#if`, `#ifdef`, `#ifndef`, `#elif`, `#else`, `#endif`)
+      with controlling expressions evaluated by the rules of C, verified against
+      `gcc -E` on the same corpus, for one file.
+- [ ] Includes: header search, `#pragma once`, include guards, the walk over several
+      files.
+- [ ] `#line`, predefined macros, the diagnostics of `#error` and `#warning`.
+- [ ] The GPU passes (directive decode, skeleton walk, expansion workers) and their
+      output compared with the host walk on a T4.
+- [ ] The stage measured on a T4 and compared with the reference's preprocessing in
+      the same session.
 
 ## M3 — Structural index and declaration pass
 
