@@ -841,11 +841,12 @@ impl Context for WorkerContext<'_> {
 #[cfg(feature = "host")]
 pub unsafe fn worker_report_of(p: &WorkerParams, slot: usize, segment: &SegmentRecord, task: Task) -> WorkerResult {
     let mut context = WorkerContext::new(p, slot, segment);
-    let mut expander = Expander::new(&mut context);
-    let started = crate::simt::clock64();
-    let expanded = expander.expand_range(task.start, task.limit, segment.tokens[1]);
-    let ended = crate::simt::clock64();
-    drop(expander);
+    let (started, ended, expanded) = {
+        let mut expander = Expander::new(&mut context);
+        let started = crate::simt::clock64();
+        let expanded = expander.expand_range(task.start, task.limit, segment.tokens[1]);
+        (started, crate::simt::clock64(), expanded)
+    };
     context.started.set(started);
     context.ended.set(ended);
     let (consumed, error, status) = match expanded {
@@ -908,11 +909,13 @@ unsafe fn expand_tasks(p: &WorkerParams) {
         let task = *p.tasks.add(w as usize);
         let segment = *p.segments.add(task.segment as usize);
         let mut context = WorkerContext::new(p, w as usize, &segment);
-        let mut expander = Expander::new(&mut context);
-        let started = crate::simt::clock64();
-        let expanded = expander.expand_range(task.start, task.limit, segment.tokens[1]);
-        let ended = crate::simt::clock64();
-        drop(expander);
+        // The engine borrows the context while it lives; the readings are stored after.
+        let (started, ended, expanded) = {
+            let mut expander = Expander::new(&mut context);
+            let started = crate::simt::clock64();
+            let expanded = expander.expand_range(task.start, task.limit, segment.tokens[1]);
+            (started, crate::simt::clock64(), expanded)
+        };
         context.started.set(started);
         context.ended.set(ended);
         let (consumed, error, status) = match expanded {
