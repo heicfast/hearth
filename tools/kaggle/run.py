@@ -113,10 +113,10 @@ def snapshot(destination: Path) -> str:
             info = zipfile.ZipInfo(name, date_time=(2027, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             archive.writestr(info, data)
-        if (amalgamation := amalgamation()) is not None:
+        if (shipped := amalgamation()) is not None:
             info = zipfile.ZipInfo(SQLITE_IN_SNAPSHOT, date_time=(2027, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
-            archive.writestr(info, amalgamation.read_bytes())
+            archive.writestr(info, shipped.read_bytes())
     commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True)
     return commit.stdout.strip() if commit.returncode == 0 else "unknown"
 
