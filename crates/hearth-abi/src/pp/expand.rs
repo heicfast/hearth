@@ -417,6 +417,23 @@ struct Frame {
     next: u32,
 }
 
+/// What a step of a substitution did: how it goes on, the token after the one it
+/// handled when the substitution is to read it next (with its index in the
+/// replacement list), and the reading position it leaves.
+struct Step {
+    flow: Flow,
+    ahead: Option<(u32, PpToken)>,
+    cursor: Cursor,
+}
+
+/// A substitution's reading position in its replacement list, with the end of the
+/// innermost `__VA_OPT__` group it is inside (the whole list when none).
+#[derive(Debug, Clone, Copy)]
+struct Cursor {
+    next: u32,
+    group_end: u32,
+}
+
 /// A replacement list while it is being substituted.
 #[derive(Debug, Clone, Copy)]
 struct Subst {
@@ -428,7 +445,10 @@ struct Subst {
     /// bottom.
     groups: [(u32, u32); MAX_VA_OPT + 1],
     group_count: usize,
-    next: u32,
+    /// Where the replacement list is being read, and where the innermost open
+    /// `__VA_OPT__` group ends: held in registers between steps, where a step read
+    /// them from memory each time on a GPU.
+    cursor: Cursor,
     /// Where the bounds of the arguments are stored in the context: argument `i` is
     /// the generated storage from bound `i` to bound `i + 1` there.
     bounds: u32,
@@ -856,15 +876,20 @@ impl<C: Context> Expander<C> {
         // A token of the replacement list read ahead of the substitution's position,
         // and its index there.
         let mut ahead: Option<(u32, PpToken)> = None;
+        let mut cursor = subst.cursor;
         loop {
-            let index = subst.next;
+            let index = cursor.next;
             let current = match ahead {
                 Some((at, token)) if at == index => token,
                 _ => token(context, subst.macro_.body, index),
             };
-            match Self::step(context, &mut subst, index, current)? {
-                (Flow::Continue, next_ahead) => ahead = next_ahead,
-                (Flow::Finished, _) => {
+            let step = Self::step(context, &mut subst, cursor, index, current)?;
+            match step.flow {
+                Flow::Continue => {
+                    cursor = step.cursor;
+                    ahead = step.ahead;
+                }
+                Flow::Finished => {
                     let result = TokenList::Generated { start: subst.out_start, end: context.generated_len() };
                     context.drop_bounds(subst.bounds);
                     unsafe { runs[run].assume_init_mut() }.subst = None;
@@ -875,8 +900,9 @@ impl<C: Context> Expander<C> {
                     *frame_count += 1;
                     return Ok(());
                 }
-                (Flow::Nested(own_end, results), _) => {
+                Flow::Nested(own_end, results) => {
                     subst.pending = Some((own_end, results));
+                    subst.cursor = step.cursor;
                     let nested_list = argument(context, &subst, subst.expanding);
                     let nested = *run_count;
                     if nested == MAX_RUNS {
@@ -900,25 +926,22 @@ impl<C: Context> Expander<C> {
     /// leaving a finished `__VA_OPT__` group moves the position on. Returns what the
     /// step did, and, with its index, the token after the one it handled when the
     /// substitution is to read it next, so that the caller need not read it again.
-    fn step(
-        context: &mut C,
-        subst: &mut Subst,
-        at: u32,
-        current: PpToken,
-    ) -> Result<(Flow, Option<(u32, PpToken)>), PpError> {
+    fn step(context: &mut C, subst: &mut Subst, cursor: Cursor, at: u32, current: PpToken) -> Result<Step, PpError> {
+        let mut cursor = cursor;
         // Leaving `__VA_OPT__` groups whose tokens are all read.
-        while subst.group_count > 1 && subst.next >= subst.groups[subst.group_count - 1].0 {
+        while subst.group_count > 1 && cursor.next >= cursor.group_end {
             let (_, resume) = subst.groups[subst.group_count - 1];
             subst.group_count -= 1;
-            subst.next = resume;
+            cursor.next = resume;
+            cursor.group_end = subst.groups[subst.group_count - 1].0;
         }
         let body = subst.macro_.body;
-        let current = if subst.next == at { current } else { token(context, body, subst.next) };
-        if subst.next >= body.len() {
-            return Ok((Flow::Finished, None));
+        let current = if cursor.next == at { current } else { token(context, body, cursor.next) };
+        if cursor.next >= body.len() {
+            return Ok(Step { flow: Flow::Finished, ahead: None, cursor });
         }
-        subst.next += 1;
-        let after_index = subst.next;
+        cursor.next += 1;
+        let after_index = cursor.next;
         let after = if after_index < body.len() { Some(token(context, body, after_index)) } else { None };
         // A name's hash tells a parameter, `__VA_OPT__` and other names apart.
         let hash = if current.is_name() { Some(context.name_of(current)) } else { None };
@@ -926,7 +949,7 @@ impl<C: Context> Expander<C> {
 
         if current.is(TokenKind::HashHash) {
             let Some(right) = after else { return Err(PpError::InvalidBody { line: current.line }) };
-            subst.next += 1;
+            cursor.next += 1;
             let right_parameter = if right.is_name() {
                 let hash = context.name_of(right);
                 Self::parameter_of(context, subst.macro_, right, hash)
@@ -934,11 +957,19 @@ impl<C: Context> Expander<C> {
                 None
             };
             return match right_parameter {
-                Some(parameter) if argument(context, subst, parameter).is_empty() => Ok((Flow::Continue, None)),
-                Some(parameter) => {
-                    Self::glue(context, subst, argument(context, subst, parameter)).map(|flow| (flow, None))
+                Some(parameter) if argument(context, subst, parameter).is_empty() => {
+                    Ok(Step { flow: Flow::Continue, ahead: None, cursor })
                 }
-                None => Self::paste_onto_last(context, subst, right).map(|_| (Flow::Continue, None)),
+                Some(parameter) => Self::glue(context, subst, argument(context, subst, parameter)).map(|flow| Step {
+                    flow,
+                    ahead: None,
+                    cursor,
+                }),
+                None => Self::paste_onto_last(context, subst, right).map(|_| Step {
+                    flow: Flow::Continue,
+                    ahead: None,
+                    cursor,
+                }),
             };
         }
         if current.is(TokenKind::Hash) && subst.macro_.function_like {
@@ -949,40 +980,41 @@ impl<C: Context> Expander<C> {
             let hash = context.name_of(after);
             let parameter = Self::parameter_of(context, subst.macro_, after, hash)
                 .ok_or(PpError::InvalidBody { line: current.line })?;
-            subst.next += 1;
+            cursor.next += 1;
             let string = context.stringize(argument(context, subst, parameter), current)?;
             Self::push_settled(context, subst, string)?;
-            return Ok((Flow::Continue, None));
+            return Ok(Step { flow: Flow::Continue, ahead: None, cursor });
         }
         if let Some(parameter) = parameter {
             let list = argument(context, subst, parameter);
             if after.is_some_and(|after| after.is(TokenKind::HashHash)) {
                 // Pasting uses the argument as written.
-                return Self::copy(context, subst, list).map(|flow| (flow, None));
+                return Self::copy(context, subst, list).map(|flow| Step { flow, ahead: None, cursor });
             }
             if list.is_empty() {
-                return Ok((Flow::Continue, after.map(|token| (after_index, token))));
+                return Ok(Step { flow: Flow::Continue, ahead: after.map(|token| (after_index, token)), cursor });
             }
             // The argument is expanded on its own before it is substituted.
             subst.expanding = parameter;
-            return Ok((Flow::Nested(context.generated_len(), context.arguments_len()), None));
+            let (own_end, results) = (context.generated_len(), context.arguments_len());
+            return Ok(Step { flow: Flow::Nested(own_end, results), ahead: None, cursor });
         }
         if current.is(TokenKind::Comma) && after.is_some_and(|after| after.is(TokenKind::HashHash)) {
             // GNU: `, ## __VA_ARGS__` drops the comma when the call left out the
             // variable arguments, and otherwise keeps the comma and the arguments
             // apart; an empty argument supplied keeps its comma.
             if let Some(variadic) = subst.macro_.variadic
-                && subst.next + 1 < body.len()
+                && cursor.next + 1 < body.len()
             {
-                let following = token(context, body, subst.next + 1);
+                let following = token(context, body, cursor.next + 1);
                 let names_variadic = following.is_name() && {
                     let hash = context.name_of(following);
                     Self::parameter_of(context, subst.macro_, following, hash) == Some(variadic)
                 };
                 if names_variadic {
-                    subst.next += 1; // the `##`
+                    cursor.next += 1; // the `##`
                     if subst.variadic_absent {
-                        return Ok((Flow::Continue, None)); // and the comma is not emitted
+                        return Ok(Step { flow: Flow::Continue, ahead: None, cursor }); // and the comma is not emitted
                     }
                 }
             }
@@ -995,7 +1027,7 @@ impl<C: Context> Expander<C> {
             if !after.is(TokenKind::LParen) {
                 return Err(PpError::InvalidBody { line: subst.line });
             }
-            let close = matching_paren(|index| token(context, body, index), subst.next, body.len())
+            let close = matching_paren(|index| token(context, body, index), cursor.next, body.len())
                 .ok_or(PpError::InvalidBody { line: subst.line })?;
             if !argument(context, subst, variadic).is_empty() {
                 if subst.group_count == MAX_VA_OPT + 1 {
@@ -1003,15 +1035,20 @@ impl<C: Context> Expander<C> {
                 }
                 subst.groups[subst.group_count] = (close, close + 1);
                 subst.group_count += 1;
-                subst.next += 1; // into the group
+                cursor.next += 1; // into the group
+                cursor.group_end = close;
             } else {
-                subst.next = close + 1;
+                cursor.next = close + 1;
             }
-            return Ok((Flow::Continue, None));
+            return Ok(Step { flow: Flow::Continue, ahead: None, cursor });
         }
         Self::push_settled(context, subst, current)?;
         // The token after this one is read next, unless the step moved past it.
-        Ok((Flow::Continue, after.filter(|_| subst.next == after_index).map(|token| (after_index, token))))
+        Ok(Step {
+            flow: Flow::Continue,
+            ahead: after.filter(|_| cursor.next == after_index).map(|token| (after_index, token)),
+            cursor,
+        })
     }
 
     /// The parameter a token of the replacement list names, when it names one. A
@@ -1109,7 +1146,7 @@ impl Subst {
             macro_,
             groups: [(macro_.body.len(), macro_.body.len()); MAX_VA_OPT + 1],
             group_count: 1,
-            next: 0,
+            cursor: Cursor { next: 0, group_end: macro_.body.len() },
             bounds,
             variadic_absent,
             out_start,
