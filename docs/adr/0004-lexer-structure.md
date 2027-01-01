@@ -1,6 +1,6 @@
 # ADR 0004: Two-pass parallel lexer with safe-point regions
 
-Date: 2027-01-01 · Status: accepted (revised 2027-01-01 after the first verified GPU run)
+Date: 2027-01-01 · Status: accepted (revised 2027-01-01 after the first verified GPU run and again after the line-start fix)
 
 ## Context
 
@@ -11,16 +11,27 @@ tokenize, and it must produce tokens in source order with correct line numbers.
 
 ## Decision
 
-1. **State machine.** Thirteen lexical states: normal, backslash, slash, slash then
+1. **State machine.** Fourteen lexical states: normal, backslash, slash, slash then
    backslash, line comment, line comment then backslash, block comment, block comment
-   after `*`, block comment after `*` then backslash, string, string after `\`,
-   character, character after `\`. A carriage return is transparent in the backslash
-   states, so `\` followed by `\r\n` splices a line inside every context, including
-   comments, without a separate pre-pass. The machine lives in `hearth-abi` and is the
-   same code on the host and the device.
+   then backslash, block comment after `*`, block comment after `*` then backslash,
+   string, string after `\`, character, character after `\`. A carriage return is
+   transparent in the backslash states, so `\` followed by `\r\n` splices a line
+   inside every context, including comments, without a separate pre-pass. The machine
+   lives in `hearth-abi` and is the same code on the host and the device.
+
+   Whether the next token starts a line is a second, two-valued state carried beside
+   it. Every byte has an effect on it (`lex_state::line_start_effect`): a newline that
+   is not part of a splice sets it, the first byte of a token clears it, every other
+   byte leaves it. Effects compose by letting the later change win. A comment is not a
+   token, so a comment at the start of a line leaves the next token the first of the
+   line and a comment that spans lines makes the next token the first of its own. The
+   first T4 run after the reference lexer adopted this rule failed on ten tokens, all
+   of them first on a line after a comment: the emitting kernel still derived the flag
+   by scanning back over whitespace, which cannot see a comment
+   (`results/20270101T003217Z-a1-test`). The state is now scanned, not derived.
 
 2. **Chunk reduction.** Each 16-byte chunk is reduced to its state-transition function,
-   a map from each of the 13 entry states to an exit state: 13 × 4 bits in a `u64`.
+   a map from each of the 14 entry states to an exit state: 14 × 4 bits in a `u64`.
 
 3. **Prefix scan by composition.** Function composition is associative, so a prefix
    scan over the chunk functions yields the entry state of every chunk regardless of
@@ -41,16 +52,25 @@ tokenize, and it must produce tokens in source order with correct line numbers.
    text holds no safe points, and the SQLite amalgamation begins with a comment block
    of thousands of lines.)
 
+   A region is entered with the line-start state at the safe point it starts after.
+   The safe-point kernel records, per chunk, the effect of the chunk's bytes and the
+   effect up to its safe point; the block kernel scans the chunk effects into prefixes
+   and stores the state at every safe point. The chunk holding the byte before a
+   region has that byte as its own safe point, so the emitting kernel reads one entry.
+   The line number of the region is counted from the chunk's newline prefix.
+
 5. **Count, then emit.** A kernel counts the tokens of every region without writing
    them; a block scan turns the counts into output offsets; the host sizes the token
    buffer from the total; a second kernel walks the regions again and writes the
    tokens in source order. Both walks run the same shared tokenizer.
 
 6. **Verification at every stage.** The host computes every intermediate array (chunk
-   functions, newline counts, block compositions, safe points, region token counts,
-   block totals) from the same state machine and the reference lexer, and the benchmark
-   compares each array with the device's after a run. The final token stream is compared
-   token by token with the reference lexer.
+   functions, newline counts, block compositions, safe points, line-start states,
+   region token counts, block totals) from the same state machine and the reference
+   lexer, and the benchmark compares each array with the device's after a run. On the
+   host, every region is also walked with its modelled entry state and the tokens are
+   compared with the reference lexer, so the entry states are checked before a GPU run.
+   The final token stream is compared token by token with the reference lexer.
 
 ## Alternatives considered
 

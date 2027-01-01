@@ -1,0 +1,23 @@
+{
+ "run_id": "20270101T003217Z-a1-test",
+ "account": 1,
+ "username": "umar0x",
+ "commit": "9e9612e",
+ "snapshot_match": true,
+ "config": {
+  "mode": "test",
+  "inputs": [
+   "tests/data/boundary.c",
+   "tests/data/boundary_offsets.c",
+   "tests/data/comments_literals.c",
+   "tests/data/whitespace_runs.c"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "m2-lexer-line-flag",
+  "commit": "9e9612e"
+ },
+ "status": "ERROR",
+ "wall_seconds": 117.2,
+ "runner_seconds": 209.0
+}

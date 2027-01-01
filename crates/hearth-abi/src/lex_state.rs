@@ -4,19 +4,27 @@
 //! A run of bytes maps every entry state to an exit state. That map is a function, the
 //! composition of functions is associative, and so a prefix scan over per-chunk
 //! functions yields the entry state of every chunk regardless of where chunk boundaries
-//! fall. Thirteen states need four bits each, so a function fits in a `u64`.
+//! fall. Fourteen states need four bits each, so a function fits in a `u64`.
 //!
 //! Line splicing (backslash, newline) needs no special handling at chunk boundaries:
-//! the states `Backslash`, `SlashBackslash`, `LineCommentBackslash` and
-//! `BlockStarBackslash` remember the pending backslash. A carriage return is transparent
-//! in those states so that a `\\r\\n` pair splices like `\\n`.
+//! the states `Backslash`, `SlashBackslash`, `LineCommentBackslash`,
+//! `BlockCommentBackslash` and `BlockStarBackslash` remember the pending backslash. A
+//! carriage return is transparent in those states so that a `\\r\\n` pair splices like
+//! `\\n`.
+//!
+//! Whether the next token starts a line is tracked the same way, as an effect that
+//! every byte has on it ([`line_start_effect`]): a newline that is not spliced makes
+//! the next token the first of its line, the first byte of a token makes it not the
+//! first, and every other byte leaves the state. Effects compose by letting the later
+//! change win ([`LineStart::then`]), so a prefix scan over chunks yields the state at
+//! every chunk boundary.
 
 /// Whitespace in the normal state: the only bytes that end a region.
 pub const fn is_space(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
 }
 
-pub const STATE_COUNT: u32 = 13;
+pub const STATE_COUNT: u32 = 14;
 pub const STATE_BITS: u32 = 4;
 
 pub const NORMAL: u32 = 0;
@@ -28,6 +36,7 @@ const LINE_COMMENT_BACKSLASH: u32 = 5;
 pub const BLOCK_COMMENT: u32 = 6;
 const BLOCK_STAR: u32 = 7;
 const BLOCK_STAR_BACKSLASH: u32 = 8;
+const BLOCK_COMMENT_BACKSLASH: u32 = 13;
 pub const STRING: u32 = 9;
 const STRING_ESCAPE: u32 = 10;
 pub const CHAR: u32 = 11;
@@ -70,13 +79,16 @@ pub const fn step(state: u32, byte: u8) -> u32 {
             b'\r' => LINE_COMMENT_BACKSLASH,
             _ => step(LINE_COMMENT, byte),
         },
-        BLOCK_COMMENT => {
-            if byte == b'*' {
-                BLOCK_STAR
-            } else {
-                BLOCK_COMMENT
-            }
-        }
+        BLOCK_COMMENT => match byte {
+            b'*' => BLOCK_STAR,
+            b'\\' => BLOCK_COMMENT_BACKSLASH,
+            _ => BLOCK_COMMENT,
+        },
+        BLOCK_COMMENT_BACKSLASH => match byte {
+            b'\n' => BLOCK_COMMENT,
+            b'\r' => BLOCK_COMMENT_BACKSLASH,
+            _ => step(BLOCK_COMMENT, byte),
+        },
         BLOCK_STAR => match byte {
             b'/' => NORMAL,
             b'*' => BLOCK_STAR,
@@ -141,6 +153,87 @@ pub static BYTE_FUNCTION: [u64; 256] = {
     table
 };
 
+/// Whether a newline met in `state` continues a line splice: the state remembers a
+/// backslash, or an escape inside a literal, that the newline belongs to.
+pub const fn newline_is_spliced(state: u32) -> bool {
+    matches!(
+        state,
+        BACKSLASH
+            | SLASH_BACKSLASH
+            | LINE_COMMENT_BACKSLASH
+            | BLOCK_COMMENT_BACKSLASH
+            | BLOCK_STAR_BACKSLASH
+            | STRING_ESCAPE
+            | CHAR_ESCAPE
+    )
+}
+
+/// What one byte does to whether the next token starts a line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineStart {
+    /// Leaves it as it was.
+    Keep,
+    /// The next token is the first of its line.
+    Yes,
+    /// The next token is not the first of its line.
+    No,
+}
+
+impl LineStart {
+    /// The effect in the low bits of a `u32`, as [`Self::from_code`] reads it.
+    pub const fn code(self) -> u32 {
+        match self {
+            LineStart::Keep => 0,
+            LineStart::No => 1,
+            LineStart::Yes => 2,
+        }
+    }
+
+    /// The effect with code `code`; any other value is [`LineStart::Keep`].
+    pub const fn from_code(code: u32) -> Self {
+        match code {
+            1 => LineStart::No,
+            2 => LineStart::Yes,
+            _ => LineStart::Keep,
+        }
+    }
+
+    /// The effect of this one followed by `later`.
+    pub const fn then(self, later: Self) -> Self {
+        match later {
+            LineStart::Keep => self,
+            _ => later,
+        }
+    }
+
+    /// Whether the next token starts a line, given that it did (`true`) or did not
+    /// when the run of bytes began.
+    pub const fn resolve(self, starts_line: bool) -> bool {
+        match self {
+            LineStart::Keep => starts_line,
+            LineStart::Yes => true,
+            LineStart::No => false,
+        }
+    }
+}
+
+/// The effect of `byte` met in `state` on whether the next token starts a line. A
+/// newline that is not part of a splice starts a line wherever it comes, also inside
+/// a comment or an unterminated literal, since both end there. The first byte of a
+/// token ends the line for the next token; a comment, a splice and a lone backslash
+/// do not.
+pub const fn line_start_effect(state: u32, byte: u8) -> LineStart {
+    if byte == b'\n' {
+        return if newline_is_spliced(state) { LineStart::Keep } else { LineStart::Yes };
+    }
+    match state {
+        NORMAL if !is_space(byte) && byte != b'/' && byte != b'\\' => LineStart::No,
+        SLASH if byte != b'/' && byte != b'*' && byte != b'\\' => LineStart::No,
+        BACKSLASH if byte != b'\r' && byte != b'\n' => LineStart::No,
+        _ => LineStart::Keep,
+    }
+}
+
 /// The function that applies `first`, then `second`.
 #[inline(always)]
 pub const fn then(first: u64, second: u64) -> u64 {
@@ -162,7 +255,7 @@ pub const fn apply(function: u64, state: u32) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{BYTE_FUNCTION, IDENTITY, STATE_COUNT, apply, step, then};
+    use super::{BYTE_FUNCTION, IDENTITY, LineStart, STATE_COUNT, apply, line_start_effect, step, then};
 
     fn composed(bytes: &[u8]) -> u64 {
         bytes.iter().fold(IDENTITY, |f, byte| then(f, BYTE_FUNCTION[*byte as usize]))
@@ -198,6 +291,49 @@ mod tests {
         assert_eq!(then(then(a, b), c), then(a, then(b, c)));
         assert_eq!(then(IDENTITY, a), a);
         assert_eq!(then(a, IDENTITY), a);
+    }
+
+    #[test]
+    fn line_start_effects_compose_like_stepping() {
+        let samples: [&[u8]; 8] = [
+            b"int x = 1; /* c */",
+            b"\"str\\\" a",
+            b"a\\\nb // c\\\nd",
+            b"'\\z' // x",
+            b"/* **/ *\\\n/ y",
+            b"..0x1p+3 <:%>",
+            &[0xff, b'/', b'*', b'\n', b'*', b'/', b'\r', b'\n'],
+            b"x /* a \\\n b */ y",
+        ];
+        for bytes in samples {
+            let mut effect = LineStart::Keep;
+            let mut state = super::NORMAL;
+            for byte in bytes {
+                effect = effect.then(line_start_effect(state, *byte));
+                state = step(state, *byte);
+            }
+            for entry in [false, true] {
+                let mut stepped = entry;
+                let mut s = super::NORMAL;
+                for byte in bytes {
+                    stepped = line_start_effect(s, *byte).resolve(stepped);
+                    s = step(s, *byte);
+                }
+                assert_eq!(effect.resolve(entry), stepped, "entry {entry} for {bytes:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_backslash_inside_a_block_comment_remembers_a_splice() {
+        let mut state = super::NORMAL;
+        for byte in b"/* a \\" {
+            state = step(state, *byte);
+        }
+        assert!(super::newline_is_spliced(state));
+        assert_eq!(line_start_effect(state, b'\n'), LineStart::Keep);
+        assert_eq!(step(state, b'\n'), super::BLOCK_COMMENT);
+        assert_eq!(line_start_effect(super::BLOCK_COMMENT, b'\n'), LineStart::Yes);
     }
 
     #[test]

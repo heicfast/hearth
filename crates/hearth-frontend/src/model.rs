@@ -28,6 +28,9 @@ pub struct StageModel {
     pub block_safe_max: Vec<u32>,
     /// `hearth_lex_safe_blocks`: exclusive prefix of `block_safe_max`.
     pub block_safe_prefix: Vec<u32>,
+    /// `hearth_lex_safe_blocks`: whether the token after each chunk's safe point
+    /// starts a line.
+    pub chunk_first: Vec<u32>,
     /// `hearth_lex_count_tokens`: tokens owned by each chunk's region.
     pub chunk_tokens: Vec<u32>,
     /// `hearth_lex_count_tokens`: token total per block.
@@ -77,23 +80,44 @@ pub fn model_stages(src: &[u8]) -> StageModel {
     let mut chunk_func = vec![lex_state::IDENTITY; chunks];
     let mut chunk_newlines = vec![0; chunks];
     let mut chunk_safe = vec![LEX_NO_SAFE_POINT; chunks];
+    let mut chunk_first = vec![0u32; chunks];
     let mut chunk_tokens = vec![0; chunks];
+    // The effect of every chunk's bytes on the line start, as the kernels scan it,
+    // and the running effect over the chunks before each one.
+    let mut effects = vec![lex_state::LineStart::Keep; chunks];
+    let mut before = vec![lex_state::LineStart::Keep; chunks];
+    let mut running = lex_state::LineStart::Keep;
     for c in 0..chunks as u32 {
         let start = c * LEX_CHUNK;
         let end = (start + LEX_CHUNK).min(len);
         let mut state = entries[c as usize];
+        let mut effect = lex_state::LineStart::Keep;
         for i in start..end {
             let byte = src[i as usize];
+            effect = effect.then(lex_state::line_start_effect(state, byte));
             if state == lex_state::NORMAL && lex_state::is_space(byte) {
                 chunk_safe[c as usize] = i;
+                chunk_first[c as usize] = effect.code();
             }
             chunk_newlines[c as usize] += u32::from(byte == b'\n');
             chunk_func[c as usize] = lex_state::then(chunk_func[c as usize], lex_state::BYTE_FUNCTION[byte as usize]);
             state = lex_state::step(state, byte);
         }
+        effects[c as usize] = effect;
+        before[c as usize] = running;
+        running = running.then(effect);
     }
     if let Some(last) = chunk_safe.last_mut() {
         *last = len;
+    }
+    // The final chunk's safe point is the end of the source, where the effect of
+    // all its bytes is known.
+    if let Some((first, effect)) = chunk_first.last_mut().zip(effects.last()) {
+        *first = effect.code();
+    }
+    for (first, before) in chunk_first.iter_mut().zip(&before) {
+        let at_safe = lex_state::LineStart::from_code(*first);
+        *first = u32::from(before.then(at_safe).resolve(true));
     }
 
     // Regions are disjoint and in source order, as are the tokens: one pass with a
@@ -158,6 +182,7 @@ pub fn model_stages(src: &[u8]) -> StageModel {
         chunk_safe_prefix,
         block_safe_max,
         block_safe_prefix,
+        chunk_first,
         chunk_tokens,
         block_tokens,
         block_token_prefix,
@@ -193,7 +218,7 @@ const PER_ARRAY_LIMIT: usize = 8;
 /// means every kernel produced the modelled values.
 pub fn compare_stages(run: &crate::lex::StageDiagnostics, model: &StageModel) -> Vec<StageMismatch> {
     let counts = |values: &[u32]| values.iter().copied().map(u64::from).collect::<Vec<_>>();
-    let arrays: [(&'static str, bool, Vec<u64>, Vec<u64>); 11] = [
+    let arrays: [(&'static str, bool, Vec<u64>, Vec<u64>); 12] = [
         ("chunk_func", true, model.chunk_func.clone(), run.chunk_func.clone()),
         ("chunk_newlines", false, counts(&model.chunk_newlines), counts(&run.chunk_newlines)),
         ("block_func", true, model.block_func.clone(), run.block_func.clone()),
@@ -202,6 +227,7 @@ pub fn compare_stages(run: &crate::lex::StageDiagnostics, model: &StageModel) ->
         ("chunk_safe_prefix", false, counts(&model.chunk_safe_prefix), counts(&run.chunk_safe_prefix)),
         ("block_safe_max", false, counts(&model.block_safe_max), counts(&run.block_safe_max)),
         ("block_safe_prefix", false, counts(&model.block_safe_prefix), counts(&run.block_safe_prefix)),
+        ("chunk_first", false, counts(&model.chunk_first), counts(&run.chunk_first)),
         ("chunk_tokens", false, counts(&model.chunk_tokens), counts(&run.chunk_tokens)),
         ("block_tokens", false, counts(&model.block_tokens), counts(&run.block_tokens)),
         ("block_token_prefix", false, counts(&model.block_token_prefix), counts(&run.block_token_prefix)),
@@ -230,7 +256,22 @@ pub fn compare_stages(run: &crate::lex::StageDiagnostics, model: &StageModel) ->
 mod tests {
     use super::{compare_stages, model_stages};
     use crate::lex::StageDiagnostics;
-    use hearth_abi::LEX_NO_SAFE_POINT;
+    use hearth_abi::{FLAG_STARTS_LINE, LEX_NO_SAFE_POINT};
+
+    #[test]
+    fn a_safe_point_knows_whether_the_next_token_starts_a_line() {
+        // A comment at the start of a line leaves the next token first, one that
+        // spans lines makes the next token first, and one inside a line does not.
+        let src = b"y /* c */ z\n/* d */ w\n/* e\nf */ q\n  r";
+        let model = model_stages(src);
+        let tokens = crate::reference::lex(src);
+        let starts: Vec<bool> = tokens.iter().map(|token| token.flags & FLAG_STARTS_LINE != 0).collect();
+        assert_eq!(starts, [true, false, true, true, true]);
+        for (c, &safe) in model.chunk_safe.iter().enumerate() {
+            let Some(next) = tokens.iter().rev().find(|token| token.off > safe) else { continue };
+            assert_eq!(model.chunk_first[c], u32::from(next.flags & FLAG_STARTS_LINE != 0), "chunk {c}");
+        }
+    }
 
     #[test]
     fn whitespace_inside_comments_and_strings_is_not_a_safe_point() {
@@ -319,6 +360,7 @@ mod tests {
             chunk_tokens: model.chunk_tokens.clone(),
             block_safe_max: model.block_safe_max.clone(),
             block_safe_prefix: model.block_safe_prefix.clone(),
+            chunk_first: model.chunk_first.clone(),
             block_tokens: model.block_tokens.clone(),
             block_token_prefix: model.block_token_prefix.clone(),
             counters: [0; 2],

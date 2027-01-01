@@ -10,6 +10,7 @@ mod state;
 use crate::lex::scan::ScanItem as _;
 use crate::simt::{DeviceSource, block_idx, thread_idx};
 use hearth_abi::tokenizer::Source as _;
+use hearth_abi::lex_state::LineStart;
 use hearth_abi::{lex_state, tokenizer};
 use hearth_abi::{
     LEX_BLOCK, LEX_CHUNK, LEX_NO_SAFE_POINT, LEX_STATUS_BAD_LENGTH, LEX_STATUS_TOKEN_OVERFLOW, LexParams, Token, TokenKind,
@@ -70,7 +71,9 @@ pub extern "ptx-kernel" fn hearth_lex_scan_blocks(p: LexParams) {
 /// Records, per chunk, the last whitespace byte in the normal state, the prefix
 /// maximum of these positions over the block and the number of newlines before the
 /// chunk. The last chunk reports `len` as its safe point so that the bytes after the
-/// final whitespace belong to a region.
+/// final whitespace belong to a region. It also records how the chunk's bytes, and
+/// the bytes up to its safe point, affect whether the next token starts a line;
+/// `hearth_lex_safe_blocks` turns these into the state at every safe point.
 ///
 /// # Safety
 ///
@@ -89,6 +92,8 @@ pub extern "ptx-kernel" fn hearth_lex_safe_points(p: LexParams) {
         let lines = scan::block_scan(newlines);
         let block = block_idx() as usize;
         let mut safe = LEX_NO_SAFE_POINT;
+        let mut effect = LineStart::Keep;
+        let mut at_safe = LineStart::Keep;
         if active {
             let entry = state::apply(state::then(*p.block_func_prefix.add(block), functions.exclusive), state::NORMAL);
             let start = c * LEX_CHUNK;
@@ -98,14 +103,19 @@ pub extern "ptx-kernel" fn hearth_lex_safe_points(p: LexParams) {
             let words = crate::simt::load_nc_u32x4(p.src.add(start as usize));
             while i < end {
                 let byte = crate::simt::word_byte(&words, i - start);
+                // The safe byte has been met when its effect is known: a newline that
+                // ends the line starts the next one.
+                effect = effect.then(lex_state::line_start_effect(lex_state, byte));
                 if lex_state == state::NORMAL && lex_state::is_space(byte) {
                     safe = i;
+                    at_safe = effect;
                 }
                 lex_state = state::step(lex_state, byte);
                 i += 1;
             }
             if c + 1 == p.chunk_count {
                 safe = p.len;
+                at_safe = effect;
             }
         }
         // Chunks are in ascending order, so the last safe point before a chunk is the
@@ -120,13 +130,17 @@ pub extern "ptx-kernel" fn hearth_lex_safe_points(p: LexParams) {
         *p.chunk_safe.add(c as usize) = safe;
         *p.chunk_safe_prefix.add(c as usize) = prefix.inclusive.0;
         *p.chunk_line_prefix.add(c as usize) = *p.block_newline_prefix.add(block) + lines.exclusive;
+        *p.chunk_first.add(c as usize) = effect.code() | (at_safe.code() << 2);
         if thread_idx() == 0 {
             *p.block_safe_max.add(block) = prefix.total.0;
         }
     }
 }
 
-/// Turns the blocks' largest safe positions into their prefix over the blocks.
+/// Turns the blocks' largest safe positions into their prefix over the blocks, and the
+/// line-start effects of the chunks into the state at every safe point: whether the
+/// token after the safe point of chunk `c` starts a line, given that the first token
+/// of the source does.
 ///
 /// # Safety
 ///
@@ -146,6 +160,20 @@ pub extern "ptx-kernel" fn hearth_lex_safe_blocks(p: LexParams) {
                 *p.block_safe_prefix.add(b as usize) = scan::Max::combine(running, prefix.exclusive).0;
             }
             running = scan::Max::combine(running, prefix.total);
+            base += LEX_BLOCK;
+        }
+        let chunks = p.chunk_count;
+        let mut running = LineStart::Keep;
+        let mut base = 0;
+        while base < chunks {
+            let c = base + thread_idx();
+            let packed = if c < chunks { *p.chunk_first.add(c as usize) } else { 0 };
+            let effects = scan::block_scan(LineStart::from_code(packed & 3));
+            if c < chunks {
+                let before = running.then(effects.exclusive);
+                *p.chunk_first.add(c as usize) = u32::from(before.then(LineStart::from_code(packed >> 2)).resolve(true));
+            }
+            running = running.then(effects.total);
             base += LEX_BLOCK;
         }
     }
@@ -177,14 +205,19 @@ unsafe fn region_bounds(p: LexParams, c: u32) -> Option<(u32, u32)> {
     }
 }
 
-/// Line (one-based) of the first byte of the region and whether that byte starts a
-/// logical line, that is whether the whitespace run before it contains a newline that
-/// is not part of a line splice.
+/// Line (one-based) of the first byte of the region, and whether the first token of
+/// the region starts a line.
+///
+/// A region starts right after the safe point of some earlier chunk, and that chunk's
+/// entry in `chunk_first` is the state there. The chunk holding the byte before the
+/// region is the one: its own safe point is at least that byte, and no safe point
+/// before the region lies beyond it.
 ///
 /// # Safety
 ///
-/// `chunk_line_prefix` must hold `chunk_count` entries; `start` must be inside the source.
-unsafe fn region_start_line(p: LexParams, start: u32) -> (u32, bool) {
+/// `chunk_line_prefix` and `chunk_first` must hold `chunk_count` entries written by
+/// `hearth_lex_safe_blocks`; `start` must be inside the source.
+unsafe fn region_start(p: LexParams, start: u32) -> (u32, bool) {
     unsafe {
         let chunk = start / LEX_CHUNK;
         let mut newlines = *p.chunk_line_prefix.add(chunk as usize);
@@ -194,23 +227,7 @@ unsafe fn region_start_line(p: LexParams, start: u32) -> (u32, bool) {
             newlines += u32::from(src.byte(i) == b'\n');
             i += 1;
         }
-        let mut starts_line = start == 0;
-        let mut k = start;
-        while k > 0 {
-            k -= 1;
-            let byte = src.byte(k);
-            if byte == b'\n' {
-                let mut j = k;
-                while j > 0 && src.byte(j - 1) == b'\r' {
-                    j -= 1;
-                }
-                starts_line = j == 0 || src.byte(j - 1) != b'\\';
-                break;
-            }
-            if !lex_state::is_space(byte) {
-                break;
-            }
-        }
+        let starts_line = if start == 0 { true } else { *p.chunk_first.add(((start - 1) / LEX_CHUNK) as usize) != 0 };
         (newlines + 1, starts_line)
     }
 }
@@ -305,7 +322,7 @@ pub extern "ptx-kernel" fn hearth_lex_emit_tokens(p: LexParams) {
             crate::simt::atomic_or(p.status, LEX_STATUS_TOKEN_OVERFLOW);
             return;
         }
-        let (line, starts_line) = region_start_line(p, start);
+        let (line, starts_line) = region_start(p, start);
         let out = p.tokens.add(base as usize);
         let mut written = 0u32;
         let mut emit = |token: Token| {
@@ -362,7 +379,7 @@ pub extern "ptx-kernel" fn hearth_probe_walk_emit(p: LexParams) {
     unsafe {
         let c = block_idx() * LEX_BLOCK + thread_idx();
         if c < p.chunk_count && let Some((start, end)) = region_bounds(p, c) {
-            let (line, starts_line) = region_start_line(p, start);
+            let (line, starts_line) = region_start(p, start);
             let out = p.tokens.add((c * 16) as usize);
             let mut written = 0u32;
             let mut emit = |token: Token| {

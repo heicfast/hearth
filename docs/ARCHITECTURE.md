@@ -57,23 +57,31 @@ Only stage 1 is implemented at the time of writing; see `docs/ROADMAP.md`.
 
 ## Stage 1: scan and tokenize
 
-Lexical state is one of thirteen values (normal, backslash, slash, slash then backslash,
-line comment, line comment then backslash, block comment, block comment after `*`, block
-comment after `*` then backslash, string, string after `\`, character, character after
-`\`). A carriage return is transparent in the backslash states, so `\r\n` splices a line
-inside every context. The per-byte transition is a total function on these states, so a
-run of bytes is itself a function from entry state to exit state: 13 × 4 bits in a `u64`.
-The machine and the tokenizer are shared code (`hearth-abi`), used by the device kernels,
-the host tests and the reference comparison.
+Lexical state is one of fourteen values (normal, backslash, slash, slash then backslash,
+line comment, line comment then backslash, block comment, block comment then backslash,
+block comment after `*`, block comment after `*` then backslash, string, string after
+`\`, character, character after `\`). A carriage return is transparent in the backslash
+states, so `\r\n` splices a line inside every context. The per-byte transition is a total
+function on these states, so a run of bytes is itself a function from entry state to exit
+state: 14 × 4 bits in a `u64`. The machine and the tokenizer are shared code
+(`hearth-abi`), used by the device kernels, the host tests and the reference comparison.
 
-Six kernels produce the tokens, in launch order:
+Whether the next token starts a line is carried the same way. Every byte has one of three
+effects on it (`hearth_abi::lex_state::LineStart`): a newline that is not part of a splice
+makes the next token the first of its line, wherever it comes; the first byte of a token
+makes the next token not the first; every other byte leaves the state. A comment at the
+start of a line therefore leaves the next token the first of the line, and a comment that
+spans lines makes the next token the first of its own. Effects compose by letting the
+later change win, so a prefix scan over the chunks gives the state at every safe point.
+
+Seven kernels produce the tokens, in launch order:
 
 | Kernel | Grid | Work |
 |---|---|---|
 | `hearth_lex_scan_chunks` | one thread per 16-byte chunk | chunk function and newline count; block scans give the block totals |
 | `hearth_lex_scan_blocks` | one block | exclusive prefixes of the block totals |
-| `hearth_lex_safe_points` | one thread per chunk | last whitespace byte in the normal state per chunk, its prefix maximum over the block, newline prefix |
-| `hearth_lex_safe_blocks` | one block | exclusive prefix of the blocks' largest safe positions |
+| `hearth_lex_safe_points` | one thread per chunk | last whitespace byte in the normal state per chunk, its prefix maximum over the block, newline prefix, line-start effect of the chunk and of the bytes up to its safe point |
+| `hearth_lex_safe_blocks` | one block | exclusive prefix of the blocks' largest safe positions; whether the token after each safe point starts a line |
 | `hearth_lex_count_tokens` | one thread per chunk | tokens in the chunk's region, reduced per block |
 | `hearth_lex_scan_counts` | one block | exclusive token prefix per block |
 | `hearth_lex_emit_tokens` | one thread per chunk | walks the regions again and stores the tokens in source order |
@@ -81,7 +89,9 @@ Six kernels produce the tokens, in launch order:
 Thread `c` tokenizes the bytes after the last safe point before chunk `c` up to and
 including its own safe point. Every token belongs to exactly one region and no token is
 cut. The last safe point before a chunk is the larger of two stored values (the prefix
-of earlier blocks and the prefix inside the block), so no thread searches for it.
+of earlier blocks and the prefix inside the block), so no thread searches for it. The
+line-start state at that safe point is stored per chunk as well; the chunk holding the
+byte before the region is the one whose safe point it is.
 
 A token is 16 bytes: `off: u32`, `len: u32`, `line: u32`, `kind: u16`, `flags: u16`. Kernels
 store it with one vector instruction. The counting pass sizes the token buffer exactly

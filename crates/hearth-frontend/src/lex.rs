@@ -81,6 +81,7 @@ struct Scratch {
     chunk_safe: DeviceBuffer<u32>,
     chunk_safe_prefix: DeviceBuffer<u32>,
     chunk_line_prefix: DeviceBuffer<u32>,
+    chunk_first: DeviceBuffer<u32>,
     chunk_tokens: DeviceBuffer<u32>,
     block_func: DeviceBuffer<u64>,
     block_newlines: DeviceBuffer<u32>,
@@ -105,6 +106,7 @@ impl Scratch {
             chunk_safe: context.alloc::<u32>(1)?,
             chunk_safe_prefix: context.alloc::<u32>(1)?,
             chunk_line_prefix: context.alloc::<u32>(1)?,
+            chunk_first: context.alloc::<u32>(1)?,
             chunk_tokens: context.alloc::<u32>(1)?,
             block_func: context.alloc::<u64>(1)?,
             block_newlines: context.alloc::<u32>(1)?,
@@ -128,6 +130,7 @@ impl Scratch {
             self.chunk_safe = context.alloc::<u32>(c)?;
             self.chunk_safe_prefix = context.alloc::<u32>(c)?;
             self.chunk_line_prefix = context.alloc::<u32>(c)?;
+            self.chunk_first = context.alloc::<u32>(c)?;
             self.chunk_tokens = context.alloc::<u32>(c)?;
             self.block_func = context.alloc::<u64>(b)?;
             self.block_newlines = context.alloc::<u32>(b)?;
@@ -169,6 +172,7 @@ impl Scratch {
             chunk_safe: self.chunk_safe.as_ptr(),
             chunk_safe_prefix: self.chunk_safe_prefix.as_ptr(),
             chunk_line_prefix: self.chunk_line_prefix.as_ptr(),
+            chunk_first: self.chunk_first.as_ptr(),
             chunk_tokens: self.chunk_tokens.as_ptr(),
             block_func: self.block_func.as_ptr(),
             block_newlines: self.block_newlines.as_ptr(),
@@ -268,6 +272,9 @@ pub struct StageDiagnostics {
     pub chunk_newlines: Vec<u32>,
     pub chunk_safe: Vec<u32>,
     pub chunk_safe_prefix: Vec<u32>,
+    /// `hearth_lex_safe_blocks`: whether the token after each chunk's safe point
+    /// starts a line.
+    pub chunk_first: Vec<u32>,
     pub chunk_tokens: Vec<u32>,
     pub block_safe_max: Vec<u32>,
     pub block_safe_prefix: Vec<u32>,
@@ -340,6 +347,7 @@ impl GpuLexer {
         let mut chunk_newlines = vec![0; chunks];
         let mut chunk_safe = vec![0; chunks];
         let mut chunk_safe_prefix = vec![0; chunks];
+        let mut chunk_first = vec![0; chunks];
         let mut chunk_tokens = vec![0; chunks];
         let mut block_safe_max = vec![0; blocks];
         let mut block_safe_prefix = vec![0; blocks];
@@ -352,6 +360,7 @@ impl GpuLexer {
         self.scratch.chunk_newlines.download_prefix(&mut chunk_newlines)?;
         self.scratch.chunk_safe.download_prefix(&mut chunk_safe)?;
         self.scratch.chunk_safe_prefix.download_prefix(&mut chunk_safe_prefix)?;
+        self.scratch.chunk_first.download_prefix(&mut chunk_first)?;
         self.scratch.chunk_tokens.download_prefix(&mut chunk_tokens)?;
         self.scratch.block_safe_max.download_prefix(&mut block_safe_max)?;
         self.scratch.block_safe_prefix.download_prefix(&mut block_safe_prefix)?;
@@ -365,6 +374,7 @@ impl GpuLexer {
             chunk_newlines,
             chunk_safe,
             chunk_safe_prefix,
+            chunk_first,
             chunk_tokens,
             block_safe_max,
             block_safe_prefix,

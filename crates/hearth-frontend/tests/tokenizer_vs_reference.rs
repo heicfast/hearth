@@ -125,3 +125,38 @@ fn every_punctuator_round_trips_through_its_own_name() {
         assert_eq!(token.kind, *kind, "text {}", kind.name());
     }
 }
+
+#[test]
+fn regions_walked_with_their_modelled_entry_state_reproduce_the_reference_tokens() {
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data");
+    let mut checked = 0;
+    for entry in std::fs::read_dir(data).expect("tests/data exists") {
+        let path = entry.expect("directory entry").path();
+        if path.extension().is_some_and(|e| e == "c") {
+            let src = std::fs::read(&path).expect("readable corpus file");
+            let model = hearth_frontend::model_stages(&src);
+            let len = src.len() as u32;
+            // The regions in source order, each walked as the emitting kernel walks
+            // it: from after the previous safe point to the next one, entered with
+            // the line and line-start state the model finds there.
+            let mut actual = Vec::new();
+            let mut start = 0u32;
+            for &safe in &model.chunk_safe {
+                if safe == hearth_abi::LEX_NO_SAFE_POINT {
+                    continue;
+                }
+                let end = (safe + 1).min(len);
+                let line = 1 + src[..start as usize].iter().filter(|&&byte| byte == b'\n').count() as u32;
+                let starts_line = start == 0 || model.chunk_first[((start - 1) / hearth_abi::LEX_CHUNK) as usize] == 1;
+                unsafe {
+                    walk_region(&src[..], len, start, end, line, starts_line, &mut |token: Token| actual.push(token))
+                };
+                start = end;
+            }
+            assert_agree(&path.display().to_string(), &src);
+            assert_eq!(actual, hearth_frontend::reference::lex(&src), "{}", path.display());
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "no corpus files found");
+}

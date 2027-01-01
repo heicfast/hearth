@@ -12,6 +12,8 @@
 //! reach deadlocks the warp. Values that only some lanes need are selected after the
 //! shuffle, never by skipping it.
 
+use hearth_abi::lex_state::LineStart;
+
 use crate::simt::{
     FULL_MASK, barrier, block_dim, shfl, shfl_u64, shfl_up, shfl_up_u64, smem_u32, smem_u64, thread_idx,
 };
@@ -148,6 +150,36 @@ impl ScanItem for Max {
     #[inline(always)]
     unsafe fn total(slot: u32) -> Self {
         Max(unsafe { *smem_u32().add(slot as usize) })
+    }
+}
+
+/// Prefixes of the line-start effects: the last byte that changed the state decides.
+impl ScanItem for LineStart {
+    const IDENTITY: Self = LineStart::Keep;
+
+    #[inline(always)]
+    fn combine(earlier: Self, later: Self) -> Self {
+        earlier.then(later)
+    }
+
+    #[inline(always)]
+    unsafe fn shuffle_up(value: Self, delta: u32) -> Self {
+        LineStart::from_code(unsafe { shfl_up(FULL_MASK, value.code(), delta) })
+    }
+
+    #[inline(always)]
+    unsafe fn shuffle_previous(value: Self) -> Self {
+        LineStart::from_code(unsafe { shfl(FULL_MASK, value.code(), ((thread_idx() & 31) + 31) & 31) })
+    }
+
+    #[inline(always)]
+    unsafe fn store_total(slot: u32, value: Self) {
+        unsafe { *smem_u32().add(slot as usize) = value.code() }
+    }
+
+    #[inline(always)]
+    unsafe fn total(slot: u32) -> Self {
+        LineStart::from_code(unsafe { *smem_u32().add(slot as usize) })
     }
 }
 
