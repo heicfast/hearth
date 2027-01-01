@@ -300,14 +300,6 @@ pub mod counts {
     }
 }
 
-#[cfg(feature = "host")]
-macro_rules! count {
-    ($counter:ident) => {
-        #[cfg(feature = "host")]
-        counts::$counter.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-    };
-}
-
 impl<'a> WorkerContext<'a> {
     /// A worker's view of the unit at `slot`, expanding `segment`.
     pub fn new(p: &'a WorkerParams, slot: usize, segment: &SegmentRecord) -> Self {
