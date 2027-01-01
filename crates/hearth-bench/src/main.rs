@@ -195,8 +195,10 @@ struct Variant {
     /// Differences from the host's expansion, at most sixteen, and their number.
     differences: Vec<String>,
     difference_count: usize,
-    /// Wall time of the device expansion, including the walk's upload.
+    /// Wall time of the device expansion, including the walk's upload; and of the
+    /// one after it, with the device's arrays already allocated.
     device_ns: SingleCall,
+    steady_ns: SingleCall,
     /// The workers' clock ticks over every task run: setting up the engines, and
     /// expanding.
     init_ticks: u128,
@@ -245,7 +247,9 @@ fn overflow_kinds(overflows: &[usize; 32]) -> BTreeMap<&'static str, usize> {
         WorkerStatus::HidesOverflow => "hides",
         WorkerStatus::ArenaOverflow => "arena",
         WorkerStatus::BoundsOverflow => "bounds",
-        _ => "other",
+        WorkerStatus::Sequential => "sequential",
+        WorkerStatus::Failed => "failed",
+        WorkerStatus::Pending => "pending",
     };
     (0..overflows.len() as u32)
         .filter_map(|bit| WorkerStatus::flags(1 << bit).next().map(|flag| (name(flag), overflows[bit as usize])))
@@ -286,6 +290,7 @@ fn failed_variant(differences: Vec<String>, max_registers: u32, workers: usize) 
         difference_count: differences.len(),
         differences,
         device_ns: SingleCall { upload_ns: 0, kernels_ns: 0, download_ns: 0, total_ns: 0 },
+        steady_ns: SingleCall { upload_ns: 0, kernels_ns: 0, download_ns: 0, total_ns: 0 },
         init_ticks: 0,
         expand_ticks: 0,
         op_ticks: [0; OP_KINDS],
@@ -959,15 +964,23 @@ fn variant(
         max_threads_per_block: device.kernel.max_threads_per_block,
         blocks_per_multiprocessor: device.kernel_blocks_per_multiprocessor,
     };
-    let (differences, difference_count) = differences(&device, expected, slabs);
+    let (found, difference_count) = differences(&device, expected, slabs);
+    // Again, with the device's arrays allocated: what a later translation unit costs.
+    let again = match preprocessor.expand(walk, range) {
+        Ok(again) => again,
+        Err(error) => return Ok(failed_variant(vec![format!("expanding again: {error}")], max_registers, workers)),
+    };
+    let (found_again, again_count) = differences(&again, expected, slabs);
+    let differences: Vec<String> = found.into_iter().chain(found_again).take(16).collect();
     Ok(Variant {
         max_registers,
         workers,
         tasks: device.segments.iter().map(Vec::len).sum(),
         rounds: device.rounds,
-        difference_count,
+        difference_count: difference_count + again_count,
         differences,
         device_ns: single_call(device.timing),
+        steady_ns: single_call(again.timing),
         init_ticks: device.init_ticks,
         expand_ticks: device.expand_ticks,
         op_ticks: device.op_ticks,

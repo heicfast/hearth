@@ -792,12 +792,12 @@ impl<C: Context> Expander<C> {
     }
 
     /// Advances the substitution of run `run` until it is complete or it has started
-    /// a nested run. The substitution's state stays in place in `runs`: it is read
-    /// and written there, never copied out, which matters where the state sits in
-    /// memory far from the processor, as on a GPU.
+    /// a nested run. The substitution's state is taken out of `runs` for the while:
+    /// every step reads and writes it, and in place it sat in memory far from the
+    /// processor, as on a GPU. It returns to `runs` when the substitution pauses.
     fn substitute(&mut self, run: usize) -> Result<(), PpError> {
         let Self { context, runs, frames, frame_count, run_count, .. } = self;
-        let Some(subst) = runs[run].subst.as_mut() else { return Ok(()) };
+        let Some(mut subst) = runs[run].subst.take() else { return Ok(()) };
         if let Some((own_end, results)) = subst.pending {
             // A nested run has expanded an argument. Its work lies after the output
             // so far in the work storage, so the output so far is copied to the end,
@@ -825,11 +825,11 @@ impl<C: Context> Expander<C> {
                 Some((at, token)) if at == index => token,
                 _ => token(context, subst.macro_.body, index),
             };
-            match Self::step(context, subst, index, current)? {
+            match Self::step(context, &mut subst, index, current)? {
                 (Flow::Continue, next_ahead) => ahead = next_ahead,
                 (Flow::Finished, _) => {
                     let result = TokenList::Generated { start: subst.out_start, end: context.generated_len() };
-                    Self::finish(context, result, subst)?;
+                    Self::finish(context, result, &subst)?;
                     context.drop_bounds(subst.bounds);
                     runs[run].subst = None;
                     if *frame_count == MAX_FRAMES {
@@ -841,7 +841,7 @@ impl<C: Context> Expander<C> {
                 }
                 (Flow::Nested(own_end, results), _) => {
                     subst.pending = Some((own_end, results));
-                    let nested_list = argument(context, subst, subst.expanding);
+                    let nested_list = argument(context, &subst, subst.expanding);
                     let nested = *run_count;
                     if nested == MAX_RUNS {
                         return Err(PpError::ArgumentsTooDeep);
@@ -852,11 +852,8 @@ impl<C: Context> Expander<C> {
                     frames[*frame_count] = Frame { list: nested_list, next: 0 };
                     *frame_count += 1;
                     *run_count += 1;
-                    // The run is the next one above this; its record is written
-                    // apart from this run's, which `subst` still borrows.
-                    let (below, above) = runs.split_at_mut(nested);
-                    let _ = below;
-                    above[0] = Run { frame_base: *frame_count - 1, subst: None, is_main: false };
+                    runs[nested] = Run { frame_base: *frame_count - 1, subst: None, is_main: false };
+                    runs[run].subst = Some(subst);
                     return Ok(());
                 }
             }

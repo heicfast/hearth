@@ -157,6 +157,7 @@ SQLITE = WORKING / "sqlite-amalgamation-3470200" / "sqlite3.c"
 
 FETCH_ATTEMPTS = 3
 FETCH_RETRY_SECONDS = 10
+FETCH_TIMEOUT_SECONDS = 60
 
 
 def fetch_sqlite() -> Path:
@@ -172,7 +173,10 @@ def fetch_sqlite() -> Path:
     archive = WORKING / "sqlite.zip"
     for attempt in range(1, FETCH_ATTEMPTS + 1):
         try:
-            urllib.request.urlretrieve(SQLITE_URL, archive)
+            # A bound on each attempt: a container without a network otherwise holds
+            # the session's GPU time for minutes before the socket gives up.
+            with urllib.request.urlopen(SQLITE_URL, timeout=FETCH_TIMEOUT_SECONDS) as response:
+                archive.write_bytes(response.read())
             break
         except OSError as error:
             log(f"sqlite download, attempt {attempt} of {FETCH_ATTEMPTS}: {error}")
