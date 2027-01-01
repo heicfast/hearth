@@ -337,7 +337,10 @@ def main() -> int:
         # The amalgamation for the host tests that read a unit the size of a program,
         # when this session fetches it.
         mode = RUN_CONFIG.get("mode", "info")
-        wants_sqlite = any("sqlite-amalgamation" in str(path) for path in RUN_CONFIG.get("inputs", [])) or find_baseline() is not None
+        # A session that tests or measures fetches the amalgamation, and fails when it
+        # cannot: the host tests and the steps named for it measure that file and no
+        # other. An information run reads the device alone.
+        wants_sqlite = mode != "info" or any("sqlite-amalgamation" in str(path) for path in RUN_CONFIG.get("inputs", [])) or find_baseline() is not None
         if wants_sqlite:
             fetch_sqlite()
         host_env = {"HEARTH_SQLITE": str(SQLITE)} if SQLITE.is_file() else {}
@@ -347,8 +350,8 @@ def main() -> int:
         ptx = max((SOURCE / "target/release/build").rglob("hearth_device.ptx"), key=lambda p: p.stat().st_mtime)
         shutil.copy(ptx, WORKING / "hearth_device.ptx")
 
-        # The amalgamation this session fetched, or a file of the corpus in its place.
-        sqlite = SQLITE if wants_sqlite else SOURCE / "tests" / "data" / "realistic.c"
+        # The amalgamation, for the steps named after it: a bench has fetched it.
+        sqlite = SQLITE
         bench = str(SOURCE / "target/release/hearth-bench")
         common = ["--device", "0", "--trace", "--json", str(WORKING / "bench.json"), "--label", RUN_CONFIG.get("label", "")]
         if mode == "info":
@@ -417,9 +420,7 @@ def main() -> int:
                 summary["declare"] = json.loads(declare_json.read_text())
 
         if mode == "bench":
-            probes = ["--input", "tests/data/realistic.c:64", "--iterations", "20"]
-            if sqlite.is_file():
-                probes = ["--input", str(sqlite), "--input", "tests/data/realistic.c:128", "--iterations", "20"]
+            probes = ["--input", str(sqlite), "--input", "tests/data/realistic.c:128", "--iterations", "20"]
             gpu_step("probe", [bench, "--device", "0", "probe", *probes], timeout=600)
             # What two readings of the device's clock differ by: the workers time their
             # operations with them, and their cost belongs in the account.
@@ -429,52 +430,53 @@ def main() -> int:
             counter_json = WORKING / "expand-counter.json"
             gpu_step("expand-counter", [bench, "--device", "0", "--trace", "--json", str(counter_json), "pp-expand", "--input", "tests/data/counter.c", "--range", "8"], timeout=600)
             summary["expand-counter"] = json.loads(counter_json.read_text())
-            if sqlite.is_file():
-                # The structural index of the amalgamation, twenty times on a GPU under
-                # load, every index compared with the host's model of it.
-                index_json = WORKING / "index-sqlite.json"
-                gpu_step("index-sqlite", [bench, "--device", "0", "--trace", "--json", str(index_json), "index", "--input", str(sqlite), "--iterations", "20", "--clock", "warm"], timeout=1800)
-                summary["index-sqlite"] = json.loads(index_json.read_text())
-                # The declarations of the amalgamation read on the GPU, twenty times
-                # under load, every record compared with the host grammar's.
-                declare_json = WORKING / "declare-sqlite.json"
-                gpu_step("declare-sqlite", [bench, "--device", "0", "--trace", "--json", str(declare_json), "declare", "--input", str(sqlite), "--iterations", "20", "--clock", "warm"], timeout=1800)
-                summary["declare-sqlite"] = json.loads(declare_json.read_text())
-                # The whole of stage 2 on the amalgamation: the host walk, then the
-                # expansion workers over the walk's segments, at three task ranges. At
-                # the middle one, with waves of two sizes: the wave sets how many
-                # streaming multiprocessors work at once.
-                settings = {"256": ["--workers", "4096,10240"]}
-                for name, task_range in (("expand-sqlite-256", "256"), ("expand-sqlite-1024", "1024"), ("expand-sqlite-64", "64")):
-                    expand_json = WORKING / f"{name}.json"
-                    gpu_step(name, [bench, "--device", "0", "--trace", "--json", str(expand_json), "pp-expand", "--input", str(sqlite), "--range", task_range, *settings.get(task_range, [])], timeout=1800)
-                    summary[name] = json.loads(expand_json.read_text())
-                # The tasks cut at macro names as well as every 256 tokens, in blocks
-                # of 32 threads: in a wave of 10,240 tasks and in one of 32,768, which
-                # holds nearly every task of the amalgamation at once.
-                residency_json = WORKING / "expand-sqlite-residency.json"
-                gpu_step("expand-sqlite-residency", [bench, "--device", "0", "--trace", "--json", str(residency_json), "pp-expand", "--input", str(sqlite), "--range", "256", "--workers", "10240,32768", "--block", "32"], timeout=1800)
-                summary["expand-sqlite-residency"] = json.loads(residency_json.read_text())
-                # The kernel assembled under register limits, which set how many threads a
-                # streaming multiprocessor keeps: at the assembler's choice the kernel
-                # holds 255 registers a thread and 11 KB of local memory, and one block
-                # of 256 threads runs on a multiprocessor at a time. Under a limit more
-                # do, if the spills the limit costs do not outweigh the latency the extra
-                # threads hide; the waves are sized to fill each occupancy.
-                registers_json = WORKING / "expand-sqlite-registers.json"
-                gpu_step("expand-sqlite-registers", [bench, "--device", "0", "--trace", "--json", str(registers_json), "pp-expand", "--input", str(sqlite), "--range", "256", "--max-registers", "64,96,128", "--workers", "10240,20480,40960", "--clock", "warm"], timeout=1800)
-                summary["expand-sqlite-registers"] = json.loads(registers_json.read_text())
-                # The expansion in blocks of 32 threads in the two clock states the
-                # reference compiler is measured in below: on an idle GPU and on one
-                # kept under load, so that the two compilers are compared alike. Under
-                # load, with the workers' storage interleaved and with each worker's
-                # part of it contiguous, in a wave of 10,240 tasks and in one of
-                # 32,768, which holds nearly every task of the amalgamation at once.
-                for state in ("cold", "warm"):
-                    variants = ["--workers", "10240,32768", "--layout", "interleaved,packed"] if state == "warm" else ["--workers", "10240"]
-                    clock_json = WORKING / f"expand-sqlite-{state}.json"
-                    gpu_step(f"expand-sqlite-{state}", [bench, "--device", "0", "--trace", "--json", str(clock_json), "pp-expand", "--input", str(sqlite), "--range", "256", "--block", "32", "--clock", state, *variants], timeout=1800)
-                    summary[f"expand-sqlite-{state}"] = json.loads(clock_json.read_text())
+            if not sqlite.is_file():
+                raise FileNotFoundError(f"the amalgamation is not at {sqlite}: the steps named for it cannot run")
+            # The structural index of the amalgamation, twenty times on a GPU under
+            # load, every index compared with the host's model of it.
+            index_json = WORKING / "index-sqlite.json"
+            gpu_step("index-sqlite", [bench, "--device", "0", "--trace", "--json", str(index_json), "index", "--input", str(sqlite), "--iterations", "20", "--clock", "warm"], timeout=1800)
+            summary["index-sqlite"] = json.loads(index_json.read_text())
+            # The declarations of the amalgamation read on the GPU, twenty times
+            # under load, every record compared with the host grammar's.
+            declare_json = WORKING / "declare-sqlite.json"
+            gpu_step("declare-sqlite", [bench, "--device", "0", "--trace", "--json", str(declare_json), "declare", "--input", str(sqlite), "--iterations", "20", "--clock", "warm"], timeout=1800)
+            summary["declare-sqlite"] = json.loads(declare_json.read_text())
+            # The whole of stage 2 on the amalgamation: the host walk, then the
+            # expansion workers over the walk's segments, at three task ranges. At
+            # the middle one, with waves of two sizes: the wave sets how many
+            # streaming multiprocessors work at once.
+            settings = {"256": ["--workers", "4096,10240"]}
+            for name, task_range in (("expand-sqlite-256", "256"), ("expand-sqlite-1024", "1024"), ("expand-sqlite-64", "64")):
+                expand_json = WORKING / f"{name}.json"
+                gpu_step(name, [bench, "--device", "0", "--trace", "--json", str(expand_json), "pp-expand", "--input", str(sqlite), "--range", task_range, *settings.get(task_range, [])], timeout=1800)
+                summary[name] = json.loads(expand_json.read_text())
+            # The tasks cut at macro names as well as every 256 tokens, in blocks
+            # of 32 threads: in a wave of 10,240 tasks and in one of 32,768, which
+            # holds nearly every task of the amalgamation at once.
+            residency_json = WORKING / "expand-sqlite-residency.json"
+            gpu_step("expand-sqlite-residency", [bench, "--device", "0", "--trace", "--json", str(residency_json), "pp-expand", "--input", str(sqlite), "--range", "256", "--workers", "10240,32768", "--block", "32"], timeout=1800)
+            summary["expand-sqlite-residency"] = json.loads(residency_json.read_text())
+            # The kernel assembled under register limits, which set how many threads a
+            # streaming multiprocessor keeps: at the assembler's choice the kernel
+            # holds 255 registers a thread and 11 KB of local memory, and one block
+            # of 256 threads runs on a multiprocessor at a time. Under a limit more
+            # do, if the spills the limit costs do not outweigh the latency the extra
+            # threads hide; the waves are sized to fill each occupancy.
+            registers_json = WORKING / "expand-sqlite-registers.json"
+            gpu_step("expand-sqlite-registers", [bench, "--device", "0", "--trace", "--json", str(registers_json), "pp-expand", "--input", str(sqlite), "--range", "256", "--max-registers", "64,96,128", "--workers", "10240,20480,40960", "--clock", "warm"], timeout=1800)
+            summary["expand-sqlite-registers"] = json.loads(registers_json.read_text())
+            # The expansion in blocks of 32 threads in the two clock states the
+            # reference compiler is measured in below: on an idle GPU and on one
+            # kept under load, so that the two compilers are compared alike. Under
+            # load, with the workers' storage interleaved and with each worker's
+            # part of it contiguous, in a wave of 10,240 tasks and in one of
+            # 32,768, which holds nearly every task of the amalgamation at once.
+            for state in ("cold", "warm"):
+                variants = ["--workers", "10240,32768", "--layout", "interleaved,packed"] if state == "warm" else ["--workers", "10240"]
+                clock_json = WORKING / f"expand-sqlite-{state}.json"
+                gpu_step(f"expand-sqlite-{state}", [bench, "--device", "0", "--trace", "--json", str(clock_json), "pp-expand", "--input", str(sqlite), "--range", "256", "--block", "32", "--clock", state, *variants], timeout=1800)
+                summary[f"expand-sqlite-{state}"] = json.loads(clock_json.read_text())
         comparison = None
         if find_baseline() is not None:
             # The reference compiler on an idle GPU and then on one just under load: a
