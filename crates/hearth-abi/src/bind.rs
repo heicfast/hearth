@@ -594,7 +594,7 @@ fn attribute_layout<T: Tables>(tables: &mut T, head: u32) -> Resolved<Layout> {
                     found.packed = true;
                 } else if name == ALIGNED || name == ALIGNED_GNU {
                     if tables.kind(token + 1) == TokenKind::LParen {
-                        let end = closing(tables, token + 1);
+                        let end = closing(tables, token + 1, attribute.tokens.end)?;
                         let operand = constant(tables, declare::Span { start: token + 2, end })?;
                         found.align = found.align.max(operand.bits as u32);
                         token = end + 1;
@@ -606,7 +606,7 @@ fn attribute_layout<T: Tables>(tables: &mut T, head: u32) -> Resolved<Layout> {
                     && tables.kind(token + 2) == TokenKind::Identifier
                 {
                     found.mode = Mode::named(tables.name(token + 2));
-                    token = closing(tables, token + 1) + 1;
+                    token = closing(tables, token + 1, attribute.tokens.end)? + 1;
                     continue;
                 } else if name == VECTOR_SIZE || name == VECTOR_SIZE_GNU {
                     return Err(Fault { kind: BindErrorKind::Unsupported("vector_size"), at: token });
@@ -673,21 +673,24 @@ fn apply_mode<T: Tables>(tables: &mut T, ty: TypeId, mode: Mode, at: u32) -> Res
     } as TypeId)
 }
 
-/// The token that closes the parenthesis group opening at `open`.
-fn closing<T: Tables>(tables: &mut T, open: u32) -> u32 {
+/// The token that closes the parenthesis group opening at `open`, within the tokens
+/// before `limit`: an attribute's tokens are balanced, as the grammar records only a
+/// group it read whole.
+fn closing<T: Tables>(tables: &mut T, open: u32, limit: u32) -> Resolved<u32> {
     let mut depth = 1u32;
     let mut at = open + 1;
-    loop {
+    while at < limit {
         match tables.kind(at) {
             TokenKind::LParen => depth += 1,
             TokenKind::RParen => depth -= 1,
             _ => {}
         }
         if depth == 0 {
-            return at;
+            return Ok(at);
         }
         at += 1;
     }
+    Err(Fault { kind: BindErrorKind::Declaration(DeclareErrorKind::CutShort), at: open })
 }
 
 /// Lays out the members of the structure or union `ty` the specifier list `specs`
