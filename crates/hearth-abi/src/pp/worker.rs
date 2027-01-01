@@ -91,6 +91,10 @@ pub struct Span {
     pub len: u32,
 }
 
+/// The bytes after a worker's spelling arena's capacity that its allocation holds,
+/// for the paste's lexer to read past a spelling's end.
+pub const ARENA_SLACK: u32 = 16;
+
 /// One worker's assignment: the tokens `start..limit` of a segment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
@@ -250,20 +254,21 @@ pub struct WorkerParams {
     pub segments: *const SegmentRecord,
     pub events: *const EventRecord,
     pub names: *const NameEntry,
+    /// How many entries `names` holds: a power of two, as [`name_slot`] probes.
     pub name_slots: u32,
     pub base_file: Span,
     pub tasks: *const Task,
     pub task_count: u32,
     pub results: *mut WorkerResult,
-    /// How many workers' storage the arrays below interleave: element `i` of a
-    /// worker's array is the `i * strides + slot`-th element, the worker being
-    /// `slot`. The threads of a warp then reach neighbouring elements with one
-    /// memory transaction, where storage lying worker by worker took one each.
+    /// How the workers' parts of the arrays below lie. With `strides` one, worker
+    /// by worker: element `i` of the worker `slot`'s array is its
+    /// `slot * capacity + i`-th element, so that what a worker writes and soon
+    /// reads again lies on a few cache lines. Otherwise interleaved: element `i` is
+    /// the `i * strides + slot`-th element.
     pub strides: u32,
-    /// Per worker, `strides` apart: the work storage, the output, the argument
-    /// results, the hide set nodes (a parent index and a name each) and the spelling
-    /// arena. Every arena has sixteen bytes of slack after its capacity for the
-    /// paste's lexer.
+    /// The work storage, the output, the argument results and the spelling arena,
+    /// laid out as [`WorkerParams::strides`] says. Every arena holds
+    /// [`ARENA_SLACK`] bytes of slack after its capacity for the paste's lexer.
     pub work: *mut PpToken,
     pub output: *mut PpToken,
     pub arguments: *mut PpToken,
@@ -307,11 +312,15 @@ pub struct HasIncludeAnswer {
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct GatherParams {
-    /// The workers' outputs and arenas, interleaved as [`WorkerParams::strides`]
-    /// says of the workers' storage.
+    /// The workers' outputs and arenas, laid out as [`WorkerParams::strides`] says
+    /// of the workers' storage.
     pub outputs: *const PpToken,
     pub arenas: *const u8,
     pub strides: u32,
+    /// What the workers' parts of `outputs` and `arenas` hold: the output capacity,
+    /// and the arena capacity with its slack.
+    pub output_capacity: u32,
+    pub arena_extent: u32,
     /// Per slot of the wave, in order: where its tokens begin in `packed_tokens` and its
     /// spellings in `packed_arena`. The offsets do not decrease, and a slot whose output
     /// is not kept takes the offset of the next kept one, so that a search for the last
@@ -330,9 +339,16 @@ pub struct GatherParams {
 }
 
 /// The slot a name's entry is probed at first: the upper and lower halves of the
-/// hash mixed, modulo the slot count. The host fills the table with the same probe,
-/// linear probing onward, so that both find every entry.
+/// hash mixed, over the slot count, which is a power of two, so that the probe is a
+/// mask: a remainder would be a long sequence on the device, spilling at the
+/// kernel's register count. The host fills the table with the same probe, linear
+/// probing onward, so that both find every entry.
+///
+/// # Panics
+///
+/// When `slots` is not a power of two.
 pub fn name_slot(name: u64, slots: u32) -> u32 {
+    assert!(slots.is_power_of_two(), "the name table's slot count is a power of two");
     let mixed = name ^ (name >> 29) ^ (name << 31);
-    (mixed % u64::from(slots.max(1))) as u32
+    (mixed & u64::from(slots - 1)) as u32
 }

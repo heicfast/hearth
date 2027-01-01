@@ -129,6 +129,10 @@ enum Command {
         /// each wave size; the default is the library's.
         #[arg(long, value_delimiter = ',')]
         block: Vec<u32>,
+        /// How the workers' parts of their storage lie, one expansion per value: each
+        /// worker's contiguous, or interleaved with the others'.
+        #[arg(long, value_delimiter = ',')]
+        layout: Vec<LayoutArg>,
     },
     /// Describe the GPU and the kernel module without running anything.
     Info,
@@ -198,12 +202,30 @@ impl From<&Wave> for WaveReport {
     }
 }
 
+/// How the workers' storage lies, as the command line names it; see
+/// [`hearth_frontend::Layout`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum LayoutArg {
+    Packed,
+    Interleaved,
+}
+
+impl From<LayoutArg> for hearth_frontend::Layout {
+    fn from(layout: LayoutArg) -> Self {
+        match layout {
+            LayoutArg::Packed => hearth_frontend::Layout::Packed,
+            LayoutArg::Interleaved => hearth_frontend::Layout::Interleaved,
+        }
+    }
+}
+
 /// One setting of the device's expansion, as the bench varies it.
 #[derive(Debug, Clone, Copy)]
 struct Setting {
     max_registers: u32,
     workers: usize,
     block: u32,
+    layout: hearth_frontend::Layout,
 }
 
 /// One expansion of the unit by the device's workers, under one setting.
@@ -215,6 +237,9 @@ struct Variant {
     workers: usize,
     /// The threads per block of the expansion workers.
     block: u32,
+    /// Whether each worker's part of its storage is contiguous; false when the
+    /// workers' parts interleave.
+    packed: bool,
     /// Tasks the workers ran, counting every run again; and the rounds of settling.
     tasks: usize,
     rounds: usize,
@@ -321,11 +346,12 @@ fn differences(device: &DeviceExpansion, expected: &[Shape], slabs: &[Vec<u8>]) 
 
 /// The record of an expansion that did not complete.
 fn failed_variant(differences: Vec<String>, setting: Setting) -> Variant {
-    let Setting { max_registers, workers, block } = setting;
+    let Setting { max_registers, workers, block, layout } = setting;
     Variant {
         max_registers,
         workers,
         block,
+        packed: layout == hearth_frontend::Layout::Packed,
         tasks: 0,
         rounds: 0,
         difference_count: differences.len(),
@@ -1027,7 +1053,7 @@ fn variant(
     range: u32,
     setting: Setting,
 ) -> Result<Variant, Box<dyn std::error::Error>> {
-    let Setting { max_registers, workers, block } = setting;
+    let Setting { max_registers, workers, block, layout } = setting;
     let device = match preprocessor.expand(walk, range) {
         Ok(device) => device,
         Err(error) => return Ok(failed_variant(vec![format!("{error}")], setting)),
@@ -1053,6 +1079,7 @@ fn variant(
         max_registers,
         workers,
         block,
+        packed: layout == hearth_frontend::Layout::Packed,
         tasks: device.segments.iter().map(Vec::len).sum(),
         rounds: device.rounds,
         difference_count: difference_count + again_count,
@@ -1081,7 +1108,7 @@ fn variant(
 /// Expands a unit on the GPU after a host walk, once per setting, and compares each
 /// expansion with the host's.
 fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
-    let Command::PpExpand { inputs, range, max_registers, workers, block } = &cli.command else {
+    let Command::PpExpand { inputs, range, max_registers, workers, block, layout } = &cli.command else {
         return Err("not a pp-expand command".into());
     };
     let main = inputs.canonicalize()?;
@@ -1096,6 +1123,11 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
     let waves: Vec<usize> =
         if workers.is_empty() { vec![WORKERS] } else { workers.iter().map(|wave| (*wave).max(1)).collect() };
     let blocks: Vec<u32> = if block.is_empty() { vec![BLOCK] } else { block.to_vec() };
+    let layouts: Vec<hearth_frontend::Layout> = if layout.is_empty() {
+        vec![hearth_frontend::Layout::Interleaved]
+    } else {
+        layout.iter().map(|layout| (*layout).into()).collect()
+    };
     let mut variants = Vec::new();
     for registers in max_registers {
         let (context, module) = if *registers == 0 {
@@ -1112,14 +1144,17 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
             preprocessor.set_wave(*wave);
             for block in &blocks {
                 preprocessor.set_block(*block)?;
-                variants.push(variant(
-                    &mut preprocessor,
-                    &walk,
-                    &expected,
-                    &slabs,
-                    *range,
-                    Setting { max_registers: *registers, workers: *wave, block: *block },
-                )?);
+                for layout in &layouts {
+                    preprocessor.set_layout(*layout);
+                    variants.push(variant(
+                        &mut preprocessor,
+                        &walk,
+                        &expected,
+                        &slabs,
+                        *range,
+                        Setting { max_registers: *registers, workers: *wave, block: *block, layout: *layout },
+                    )?);
+                }
             }
         }
     }
@@ -1128,8 +1163,8 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
         .flat_map(|variant| {
             variant.differences.iter().map(move |difference| {
                 format!(
-                    "registers {}, wave {}, block {}: {difference}",
-                    variant.max_registers, variant.workers, variant.block
+                    "registers {}, wave {}, block {}, packed {}: {difference}",
+                    variant.max_registers, variant.workers, variant.block, variant.packed
                 )
             })
         })

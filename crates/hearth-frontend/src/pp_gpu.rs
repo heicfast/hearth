@@ -10,15 +10,15 @@ use hearth_abi::pp::MAX_PARAMS;
 use hearth_abi::pp::directive::DirectiveRecord;
 use hearth_abi::pp::expand::{PpToken, SPELLING_ARENA};
 use hearth_abi::pp::worker::{
-    EventRecord, GatherParams, HasIncludeAnswer, NameEntry, OP_KINDS, SegmentRecord, Span, Task, WorkerResult,
-    WorkerStatus,
+    ARENA_SLACK, EventRecord, GatherParams, HasIncludeAnswer, NameEntry, OP_KINDS, SegmentRecord, Span, Task,
+    WorkerResult, WorkerStatus,
 };
 use hearth_gpu::{Context, DeviceBuffer, Function, Module};
 
 use crate::lex::{Error, GpuLexer, Slab, Timing};
 use crate::pp_workers::{
-    ExpandError, MAX_ROUNDS, NO_TOKEN, RETRY_WORKERS, Run, TaskOutput, WORKER_STACK, WORKERS, WorkerCapacity, accepted,
-    pack_offsets, unsettled, worker_data,
+    ExpandError, Layout, MAX_ROUNDS, NO_TOKEN, RETRY_WORKERS, Run, TaskOutput, WORKER_STACK, WORKERS, WorkerCapacity,
+    accepted, pack_offsets, unsettled, worker_data,
 };
 
 /// Entry names of the directive pass, in launch order.
@@ -119,6 +119,15 @@ pub struct GpuPreprocessor {
     /// holds is the register file's, and the block size decides how the blocks spread
     /// over the multiprocessors when a wave is small.
     block: u32,
+    /// How the workers' parts of their storage lie.
+    layout: Layout,
+}
+
+/// How a run of workers is launched and laid out.
+#[derive(Debug, Clone, Copy)]
+struct Launch {
+    block: u32,
+    strides: u32,
 }
 
 /// The directive pass over one slab.
@@ -155,12 +164,18 @@ impl GpuPreprocessor {
             large: None,
             wave: WORKERS,
             block: BLOCK,
+            layout: Layout::Interleaved,
         })
     }
 
     /// Sets how many tasks run in one wave.
     pub fn set_wave(&mut self, tasks: usize) {
         self.wave = tasks.max(1);
+    }
+
+    /// Sets how the workers' parts of their storage lie.
+    pub fn set_layout(&mut self, layout: Layout) {
+        self.layout = layout;
     }
 
     /// Sets the threads per block of the expansion workers: a multiple of 32 from 32
@@ -486,11 +501,10 @@ const OVERFLOW: u32 = WorkerStatus::WorkOverflow as u32
 type Retry = (WorkerResult, Option<(Vec<PpToken>, Vec<u8>)>);
 
 /// The storage of the tasks that overflowed their wave's: as many workers' worth of
-/// `capacity` as the caller runs together, interleaved as [`WorkerParams::strides`]
+/// `capacity` as the caller runs together, laid out as [`WorkerParams::strides`]
 /// describes; and the buffers the packing of their outputs uses.
 struct RetryWorkers {
     capacity: WorkerCapacity,
-    strides: u32,
     work: DeviceBuffer<PpToken>,
     output: DeviceBuffer<PpToken>,
     arguments: DeviceBuffer<PpToken>,
@@ -509,13 +523,12 @@ impl RetryWorkers {
     fn new(context: &Arc<Context>, capacity: WorkerCapacity, count: usize) -> hearth_gpu::Result<Self> {
         Ok(Self {
             capacity,
-            strides: count as u32,
             work: context.alloc::<PpToken>(count * capacity.work as usize)?,
             output: context.alloc::<PpToken>(count * capacity.output as usize)?,
             arguments: context.alloc::<PpToken>(count * capacity.arguments as usize)?,
             hides: context.alloc::<u64>(count * capacity.hides as usize)?,
             bounds: context.alloc::<u32>(count * capacity.bounds as usize)?,
-            arena: context.alloc::<u8>(count * (capacity.arena as usize + 16))?,
+            arena: context.alloc::<u8>(count * (capacity.arena as usize + ARENA_SLACK as usize))?,
             tasks: context.alloc::<Task>(count)?,
             results: context.alloc::<WorkerResult>(count)?,
             token_offsets: Grown::new(context)?,
@@ -534,13 +547,13 @@ impl RetryWorkers {
         gather: &Function,
         base: &hearth_abi::pp::worker::WorkerParams,
         tasks: &[Task],
-        block: u32,
+        launch: Launch,
     ) -> std::result::Result<Vec<Retry>, ExpandError> {
         let params = hearth_abi::pp::worker::WorkerParams {
             task_count: tasks.len() as u32,
             tasks: self.tasks.as_ptr(),
             results: self.results.as_ptr(),
-            strides: self.strides,
+            strides: launch.strides,
             work: self.work.as_ptr(),
             output: self.output.as_ptr(),
             arguments: self.arguments.as_ptr(),
@@ -556,7 +569,7 @@ impl RetryWorkers {
             ..*base
         };
         self.tasks.upload_prefix(tasks)?;
-        unsafe { kernel.launch(tasks.len().div_ceil(block as usize).max(1) as u32, block, 0, &params)? };
+        unsafe { kernel.launch(tasks.len().div_ceil(launch.block as usize).max(1) as u32, launch.block, 0, &params)? };
         context.synchronize()?;
         let mut reports = vec![WorkerResult::PENDING; tasks.len()];
         self.results.download_prefix(&mut reports)?;
@@ -573,7 +586,9 @@ impl RetryWorkers {
             let gather_params = GatherParams {
                 outputs: self.output.as_ptr(),
                 arenas: self.arena.as_ptr() as *const u8,
-                strides: self.strides,
+                strides: launch.strides,
+                output_capacity: self.capacity.output,
+                arena_extent: self.capacity.arena + ARENA_SLACK,
                 token_offsets: self.token_offsets.as_ptr() as *const u32,
                 arena_offsets: self.arena_offsets.as_ptr() as *const u32,
                 results: self.results.as_ptr() as *const WorkerResult,
@@ -700,7 +715,7 @@ impl WorkerScratch {
         self.arguments.ensure(context, workers * c.arguments as usize)?;
         self.hides.ensure(context, workers * c.hides as usize)?;
         self.bounds.ensure(context, workers * c.bounds as usize)?;
-        self.arena.ensure(context, workers * (c.arena as usize + 16))?;
+        self.arena.ensure(context, workers * (c.arena as usize + ARENA_SLACK as usize))?;
         self.tasks.ensure(context, workers)?;
         self.results.ensure(context, workers)?;
         Ok(())
@@ -813,7 +828,7 @@ impl GpuPreprocessor {
             scratch.supported.upload(&context, &data.supported)?;
             scratch.has_includes.upload(&context, &data.has_includes)?;
             scratch.ensure_workers(&context, self.wave)?;
-            let strides = self.wave as u32;
+            let strides = self.layout.strides(self.wave);
             hearth_abi::pp::worker::WorkerParams {
                 src: self.lexer.device_source(),
                 tokens: self.lexer.device_tokens(),
@@ -968,14 +983,10 @@ impl GpuPreprocessor {
                             slot.insert(RetryWorkers::new(&context, WorkerCapacity::medium(), RETRY_WORKERS)?)
                         }
                     };
-                    for ((slot, task), (report, output)) in batch.iter().zip(medium.run(
-                        &context,
-                        kernel,
-                        &self.kernels.gather,
-                        &params,
-                        &tasks,
-                        self.block,
-                    )?) {
+                    let launch = Launch { block: self.block, strides: self.layout.strides(tasks.len()) };
+                    for ((slot, task), (report, output)) in
+                        batch.iter().zip(medium.run(&context, kernel, &self.kernels.gather, &params, &tasks, launch)?)
+                    {
                         account(report);
                         let (report, output) = if report.status & OVERFLOW != 0 {
                             let large = match &mut self.large {
@@ -984,7 +995,7 @@ impl GpuPreprocessor {
                             };
                             alone += 1;
                             large
-                                .run(&context, kernel, &self.kernels.gather, &params, &[*task], self.block)?
+                                .run(&context, kernel, &self.kernels.gather, &params, &[*task], launch)?
                                 .pop()
                                 .ok_or(ExpandError::MissingReport)?
                         } else {
@@ -1048,6 +1059,8 @@ impl GpuPreprocessor {
                         outputs: scratch.output.as_ptr(),
                         arenas: scratch.arena.as_ptr() as *const u8,
                         strides: params.strides,
+                        output_capacity: scratch.capacity.output,
+                        arena_extent: scratch.capacity.arena + ARENA_SLACK,
                         token_offsets: scratch.token_offsets.as_ptr() as *const u32,
                         arena_offsets: scratch.arena_offsets.as_ptr() as *const u32,
                         results: scratch.results.as_ptr() as *const WorkerResult,

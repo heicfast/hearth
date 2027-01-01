@@ -7,10 +7,10 @@ use std::time::Duration;
 
 use hearth_abi::Token;
 use hearth_abi::pp::expand::PpToken;
-use hearth_abi::pp::worker::{GatherParams, OP_KINDS, Task, WorkerParams, WorkerResult, WorkerStatus};
+use hearth_abi::pp::worker::{ARENA_SLACK, GatherParams, OP_KINDS, Task, WorkerParams, WorkerResult, WorkerStatus};
 use hearth_frontend::pp::{self, MemoryHeaders};
 use hearth_frontend::{
-    DeviceExpansion, MAX_ROUNDS, NO_TOKEN, Run, Shape, Slab, Timing, WorkerCapacity, WorkerData, accepted,
+    DeviceExpansion, Layout, MAX_ROUNDS, NO_TOKEN, Run, Shape, Slab, Timing, WorkerCapacity, WorkerData, accepted,
     device_shapes, pack_offsets, reference, unsettled, walk_shapes, worker_data,
 };
 
@@ -371,6 +371,8 @@ fn the_gather_packs_the_kept_outputs_of_a_wave() {
         outputs: output.as_ptr(),
         arenas: arena.as_ptr(),
         strides: slots as u32,
+        output_capacity: capacity.output,
+        arena_extent: capacity.arena + ARENA_SLACK,
         token_offsets: token_offsets.as_ptr(),
         arena_offsets: arena_offsets.as_ptr(),
         results: results.as_ptr(),
@@ -464,10 +466,10 @@ fn a_task_that_overflows_its_storage_runs_again_over_the_large_storage() {
     assert_matches_walk(&unit, 64, "the cascade");
 }
 
-/// The workers' storage interleaves, so that the threads of a warp reach their
-/// elements together: the expansion is the same whatever the interleaving.
+/// The workers' storage lies worker by worker or interleaved: the expansion is the
+/// same, and the gather kernel finds each worker's output in either.
 #[test]
-fn the_expansion_is_the_same_however_the_storage_interleaves() {
+fn the_expansion_is_the_same_however_the_storage_lies() {
     let unit = unit(
         "file.c",
         "#define twice(x) ((x) + (x))\n#define paste(a, b) a ## b\n#define str(s) # s\n#define show(fmt, ...) printf(fmt __VA_OPT__(,) __VA_ARGS__)\nint a = twice(1); int b = twice(paste(1, 2)); int c = str(twice(3));\nshow(a) show(a, b)\n",
@@ -476,72 +478,130 @@ fn the_expansion_is_the_same_however_the_storage_interleaves() {
     let data = worker_data(&unit.walk, unit.tokens.len() as u32, 12, &unit.slab.starts).expect("the workers' data");
     let capacity = WorkerCapacity::medium();
     let slots = data.tasks.len();
-    // One stride more than there are workers: no worker may take the stride for their number.
-    let strides = slots + 1;
-    let mut work = vec![NO_TOKEN; strides * capacity.work as usize];
-    let mut output = vec![NO_TOKEN; strides * capacity.output as usize];
-    let mut arguments = vec![NO_TOKEN; strides * capacity.arguments as usize];
-    let mut hides = vec![0u64; strides * capacity.hides as usize];
-    let mut bounds = vec![0u32; strides * capacity.bounds as usize];
-    let mut arena = vec![0u8; strides * (capacity.arena as usize + 16)];
-    let mut results = vec![WorkerResult::PENDING; slots];
     let tasks: Vec<Task> = data.tasks.clone();
-    let params = WorkerParams {
-        src: unit.slab.bytes.as_ptr(),
-        tokens: unit.tokens.as_ptr(),
-        token_count: unit.tokens.len() as u32,
-        params: data.params.as_ptr(),
-        params_count: data.params.len() as u32,
-        param_hashes: data.param_hashes.as_ptr(),
-        file_starts: unit.slab.starts.as_ptr(),
-        file_count: unit.slab.starts.len() as u32,
-        file_names: data.file_names.as_ptr(),
-        shared: data.shared.as_ptr(),
-        shared_len: data.shared.len() as u32,
-        supported: data.supported.as_ptr(),
-        supported_count: data.supported.len() as u32,
-        has_includes: data.has_includes.as_ptr(),
-        has_include_count: data.has_includes.len() as u32,
-        segments: data.segments.as_ptr(),
-        events: data.events.as_ptr(),
-        names: data.names.as_ptr(),
-        name_slots: data.names.len() as u32,
-        base_file: data.base_file,
-        tasks: tasks.as_ptr(),
-        task_count: slots as u32,
-        results: results.as_mut_ptr(),
-        strides: strides as u32,
-        work: work.as_mut_ptr(),
-        output: output.as_mut_ptr(),
-        arguments: arguments.as_mut_ptr(),
-        hides: hides.as_mut_ptr(),
-        bounds: bounds.as_mut_ptr(),
-        arena: arena.as_mut_ptr(),
-        work_capacity: capacity.work,
-        output_capacity: capacity.output,
-        arguments_capacity: capacity.arguments,
-        hides_capacity: capacity.hides,
-        bounds_capacity: capacity.bounds,
-        arena_capacity: capacity.arena,
-        counter_name: data.counter_name,
-        has_include_name: data.has_include_name,
-    };
-    for w in 0..slots as u32 {
-        hearth_device::simt::as_thread(0, w, 256, 1, || unsafe { hearth_device::pp::hearth_pp_expand(&params) });
-        assert_eq!(results[w as usize].status, 0, "slot {w}");
-    }
-    for (w, &task) in tasks.iter().enumerate() {
-        let (expected, tokens, spellings) = run(&unit, &data, capacity, task);
-        let result = results[w];
-        assert_eq!(
-            (result.consumed, result.output, result.arena),
-            (expected.consumed, expected.output, expected.arena),
-            "slot {w}"
-        );
-        let interleaved = |k: usize| k * strides + w;
-        let produced: Vec<PpToken> = (0..result.output as usize).map(|k| output[interleaved(k)]).collect();
-        assert_eq!(produced, tokens, "the tokens of slot {w}");
-        let produced: Vec<u8> = (0..result.arena as usize).map(|k| arena[interleaved(k)]).collect();
-        assert_eq!(produced, spellings, "the spellings of slot {w}");
+    // Interleaved with one stride more than there are workers: no worker may take the
+    // stride for their number.
+    // Packed, a worker's part is `capacity` elements whatever the stride says.
+    for (strides, layout) in [(1, Layout::Packed), (slots + 1, Layout::Interleaved)] {
+        let parts = strides.max(slots);
+        let mut work = vec![NO_TOKEN; parts * capacity.work as usize];
+        let mut output = vec![NO_TOKEN; parts * capacity.output as usize];
+        let mut arguments = vec![NO_TOKEN; parts * capacity.arguments as usize];
+        let mut hides = vec![0u64; slots * capacity.hides as usize];
+        let mut bounds = vec![0u32; parts * capacity.bounds as usize];
+        let mut arena = vec![0u8; parts * (capacity.arena as usize + ARENA_SLACK as usize)];
+        let mut results = vec![WorkerResult::PENDING; slots];
+        let params = WorkerParams {
+            src: unit.slab.bytes.as_ptr(),
+            tokens: unit.tokens.as_ptr(),
+            token_count: unit.tokens.len() as u32,
+            params: data.params.as_ptr(),
+            params_count: data.params.len() as u32,
+            param_hashes: data.param_hashes.as_ptr(),
+            file_starts: unit.slab.starts.as_ptr(),
+            file_count: unit.slab.starts.len() as u32,
+            file_names: data.file_names.as_ptr(),
+            shared: data.shared.as_ptr(),
+            shared_len: data.shared.len() as u32,
+            supported: data.supported.as_ptr(),
+            supported_count: data.supported.len() as u32,
+            has_includes: data.has_includes.as_ptr(),
+            has_include_count: data.has_includes.len() as u32,
+            segments: data.segments.as_ptr(),
+            events: data.events.as_ptr(),
+            names: data.names.as_ptr(),
+            name_slots: data.names.len() as u32,
+            base_file: data.base_file,
+            tasks: tasks.as_ptr(),
+            task_count: slots as u32,
+            results: results.as_mut_ptr(),
+            strides: strides as u32,
+            work: work.as_mut_ptr(),
+            output: output.as_mut_ptr(),
+            arguments: arguments.as_mut_ptr(),
+            hides: hides.as_mut_ptr(),
+            bounds: bounds.as_mut_ptr(),
+            arena: arena.as_mut_ptr(),
+            work_capacity: capacity.work,
+            output_capacity: capacity.output,
+            arguments_capacity: capacity.arguments,
+            hides_capacity: capacity.hides,
+            bounds_capacity: capacity.bounds,
+            arena_capacity: capacity.arena,
+            counter_name: data.counter_name,
+            has_include_name: data.has_include_name,
+        };
+        for w in 0..slots as u32 {
+            hearth_device::simt::as_thread(0, w, 256, 1, || unsafe { hearth_device::pp::hearth_pp_expand(&params) });
+            assert_eq!(results[w as usize].status, 0, "slot {w}, {layout:?}");
+        }
+        let produced = |w: usize, per: usize, len: usize| -> Vec<usize> {
+            (0..len)
+                .map(|k| match layout {
+                    Layout::Packed => w * per + k,
+                    Layout::Interleaved => k * strides + w,
+                })
+                .collect()
+        };
+        for (w, &task) in tasks.iter().enumerate() {
+            let (expected, tokens, spellings) = run(&unit, &data, capacity, task);
+            let result = results[w];
+            assert_eq!(
+                (result.consumed, result.output, result.arena),
+                (expected.consumed, expected.output, expected.arena),
+                "slot {w}, {layout:?}"
+            );
+            let at: Vec<usize> = produced(w, capacity.output as usize, result.output as usize);
+            let found: Vec<PpToken> = at.iter().map(|&k| output[k]).collect();
+            assert_eq!(found, tokens, "the tokens of slot {w}, {layout:?}");
+            let at: Vec<usize> = produced(w, capacity.arena as usize + ARENA_SLACK as usize, result.arena as usize);
+            let found: Vec<u8> = at.iter().map(|&k| arena[k]).collect();
+            assert_eq!(found, spellings, "the spellings of slot {w}, {layout:?}");
+        }
+        // Every output is kept, and the gather kernel packs them in slot order.
+        let kept = vec![true; slots];
+        let (token_offsets, arena_offsets, token_total, arena_total) = pack_offsets(&results, &kept);
+        let mut packed_tokens = vec![NO_TOKEN; token_total as usize];
+        let mut packed_arena = vec![0u8; arena_total as usize];
+        let gather = GatherParams {
+            outputs: output.as_ptr(),
+            arenas: arena.as_ptr(),
+            strides: strides as u32,
+            output_capacity: capacity.output,
+            arena_extent: capacity.arena + ARENA_SLACK,
+            token_offsets: token_offsets.as_ptr(),
+            arena_offsets: arena_offsets.as_ptr(),
+            results: results.as_ptr(),
+            slots: slots as u32,
+            packed_tokens: packed_tokens.as_mut_ptr(),
+            packed_arena: packed_arena.as_mut_ptr(),
+            token_total,
+            arena_total,
+        };
+        let threads = token_total + arena_total;
+        let blocks = threads.div_ceil(256);
+        for t in 0..threads {
+            hearth_device::simt::as_thread(t / 256, t % 256, 256, blocks, || unsafe {
+                hearth_device::pp::hearth_pp_gather(&gather)
+            });
+        }
+        for w in 0..slots {
+            let at = produced(w, capacity.output as usize, results[w].output as usize);
+            let expected: Vec<PpToken> = at.iter().map(|&k| output[k]).collect();
+            let at = token_offsets[w] as usize;
+            assert_eq!(
+                &packed_tokens[at..at + expected.len()],
+                expected.as_slice(),
+                "packed tokens of slot {w}, {layout:?}"
+            );
+            let at = produced(w, capacity.arena as usize + ARENA_SLACK as usize, results[w].arena as usize);
+            let expected: Vec<u8> = at.iter().map(|&k| arena[k]).collect();
+            let at = arena_offsets[w] as usize;
+            assert_eq!(
+                &packed_arena[at..at + expected.len()],
+                expected.as_slice(),
+                "packed spellings of slot {w}, {layout:?}"
+            );
+        }
     }
 }

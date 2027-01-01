@@ -264,6 +264,24 @@ pub struct TaskOutput {
     pub arena: Vec<u8>,
 }
 
+/// How the workers' parts of their storage lie: each worker's contiguous, or
+/// interleaved with the others'; see [`hearth_abi::pp::worker::WorkerParams::strides`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layout {
+    Packed,
+    Interleaved,
+}
+
+impl Layout {
+    /// The `strides` of a wave of `workers` workers laid out this way.
+    pub fn strides(self, workers: usize) -> u32 {
+        match self {
+            Layout::Packed => 1,
+            Layout::Interleaved => workers.max(1) as u32,
+        }
+    }
+}
+
 /// Why the device workers did not finish a unit.
 #[derive(Debug, thiserror::Error)]
 pub enum ExpandError {
