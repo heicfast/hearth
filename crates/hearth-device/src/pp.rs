@@ -235,6 +235,7 @@ pub extern "ptx-kernel" fn hearth_pp_decode_directives(p: PpParams) {
 
 /// Runs one context operation of kind `$op` and adds the clock ticks it took, and one
 /// operation, to the worker's counts for that kind.
+#[cfg(feature = "count")]
 macro_rules! counted {
     ($self:ident, $op:ident, $body:expr) => {{
         let mark = crate::simt::clock64();
@@ -243,6 +244,13 @@ macro_rules! counted {
         $self.ops[$op].set($self.ops[$op].get().saturating_add(1));
         value
     }};
+}
+
+#[cfg(not(feature = "count"))]
+macro_rules! counted {
+    ($self:ident, $op:ident, $body:expr) => {
+        $body
+    };
 }
 
 /// One worker's elements in an array whose workers' parts lie as the worker
@@ -1090,6 +1098,7 @@ pub unsafe fn hearth_pp_expand(p: &WorkerParams) {
 ///
 /// `src` must address every token's spelling, `tokens` and `cuts` `token_count`
 /// entries, `segments` `segment_count` records whose token ranges lie in order,
+/// `by_start` the indices of `segments` in order of their first token,
 /// `events` `event_count` records grouped by name as the host groups them, and
 /// `names` a power of two of entries.
 #[cfg(not(feature = "host"))]
@@ -1127,12 +1136,15 @@ unsafe fn marks(p: CutParams, t: u32) -> bool {
         if token.kind != TokenKind::Identifier {
             return false;
         }
-        // The segment holding the token: the last whose tokens begin at or before it.
+        // The segment holding the token, among those in order of their first token:
+        // the last whose tokens begin at or before it.
         let segments = core::slice::from_raw_parts(p.segments, p.segment_count as usize);
-        let Some(segment) = segments.partition_point(|segment| segment.tokens[0] <= t).checked_sub(1) else {
+        let by_start = core::slice::from_raw_parts(p.by_start, p.segment_count as usize);
+        let Some(found) = by_start.partition_point(|&index| segments[index as usize].tokens[0] <= t).checked_sub(1)
+        else {
             return false;
         };
-        let segment = &segments[segment];
+        let segment = &segments[by_start[found] as usize];
         let end = segment.tokens[1];
         if t >= end {
             return false;

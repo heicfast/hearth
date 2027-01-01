@@ -32,6 +32,7 @@ fn target_arch() -> String {
 fn main() {
     println!("cargo:rerun-if-env-changed=HEARTH_SM");
     println!("cargo:rerun-if-env-changed=HEARTH_PTXAS");
+    println!("cargo:rerun-if-env-changed=HEARTH_NO_COUNT");
     let crate_dir = env_var("CARGO_MANIFEST_DIR");
     let device_dir =
         crate_dir.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(&crate_dir).join("hearth-device");
@@ -52,6 +53,14 @@ fn main() {
             "--target-dir",
         ])
         .arg(&device_target)
+        // A build that leaves the workers' operation counting out, to measure it.
+        .args(
+            std::env::var_os("HEARTH_NO_COUNT")
+                .is_some()
+                .then_some("--no-default-features")
+                .into_iter()
+                .collect::<Vec<_>>(),
+        )
         .env("RUSTFLAGS", format!("-C target-cpu={sm}"))
         // The outer cargo exports an encoded flag list, empty or not, that outranks
         // RUSTFLAGS, and its own toolchain selection (stable, or clippy's driver). The

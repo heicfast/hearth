@@ -18,6 +18,8 @@ pub struct WorkerData {
     pub shared: Vec<u8>,
     pub file_names: Vec<Span>,
     pub segments: Vec<SegmentRecord>,
+    /// The indices of `segments` in order of their first token.
+    pub by_start: Vec<u32>,
     pub events: Vec<EventRecord>,
     /// The name table: `name_slots` entries with the slot of each name found by
     /// [`name_slot`] and linear probing.
@@ -87,6 +89,9 @@ pub fn worker_data(
             }
         })
         .collect();
+    let mut by_start: Vec<u32> = (0..data.segments.len() as u32).collect();
+    by_start.sort_unstable_by_key(|&index| data.segments[index as usize].tokens[0]);
+    data.by_start = by_start;
     for event in walk.events() {
         let mut record = EventRecord {
             name: event.name,

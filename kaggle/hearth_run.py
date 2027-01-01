@@ -288,7 +288,7 @@ def main() -> int:
         run("cuda-fetch", [sys.executable, "tools/cuda/fetch_cuda.py", "--prefix", str(CUDA_PREFIX)], SOURCE)
         # Stage names in the log, and a bound on the GPU step so that a hung kernel
         # cannot hold the session.
-        build_env = {"HEARTH_PTXAS": str(CUDA_PREFIX / "bin" / "ptxas"), "HEARTH_COMMIT": RUN_CONFIG.get("commit", "unknown"), "HEARTH_TRACE": "1", "HEARTH_RUSTC_VERSION": toolchains["stable"]}
+        build_env = {"HEARTH_PTXAS": str(CUDA_PREFIX / "bin" / "ptxas"), **({"HEARTH_NO_COUNT": "1"} if RUN_CONFIG.get("count") is False else {}), "HEARTH_COMMIT": RUN_CONFIG.get("commit", "unknown"), "HEARTH_TRACE": "1", "HEARTH_RUSTC_VERSION": toolchains["stable"]}
         timed_step("host-tests", ["cargo", "test", "--workspace", "--release"])
         timed_step("build", ["cargo", "build", "--workspace", "--release"], build_env)
         # The embedded kernel text, for offline inspection when the driver rejects a module.

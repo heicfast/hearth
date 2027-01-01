@@ -13,6 +13,10 @@ description = "GPU kernels and SIMT primitives for Hearth (nvptx64-nvidia-cuda)"
 crate-type = ["cdylib", "rlib"]
 
 [features]
+default = ["count"]
+# The expansion workers time and count every context operation by kind; a build
+# without it measures what the counting itself costs.
+count = []
 # Compiles the expansion worker for the host, one thread at a time, so that tests run
 # it under Miri; the device build never enables it.
 host = []

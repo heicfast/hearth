@@ -375,6 +375,9 @@ pub struct CutParams {
     pub token_count: u32,
     pub segments: *const SegmentRecord,
     pub segment_count: u32,
+    /// The segments' indices in order of their first token: the kernel finds a
+    /// token's segment by search, and the walk lists segments as it reaches them.
+    pub by_start: *const u32,
     pub events: *const EventRecord,
     pub event_count: u32,
     pub names: *const NameEntry,

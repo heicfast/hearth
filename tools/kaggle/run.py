@@ -165,6 +165,7 @@ def main() -> None:
     parser.add_argument("--timeout-min", type=int, default=90)
     parser.add_argument("--label", default="")
     parser.add_argument("--baseline", action="store_true", help="attach the published reference compiler for the comparison")
+    parser.add_argument("--no-count", action="store_true", help="build the workers without their operation counting")
     args = parser.parse_args()
 
     started = time.time()
@@ -173,7 +174,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="hearth-kaggle-") as temporary:
         workdir = Path(temporary)
         commit = snapshot(workdir / "source.zip")
-        config = {"mode": args.mode, "inputs": args.input or DEFAULT_INPUTS[args.mode], "tile": args.tile, "iterations": args.iterations, "label": args.label or run_id, "commit": commit}
+        config = {"mode": args.mode, "inputs": args.input or DEFAULT_INPUTS[args.mode], "tile": args.tile, "iterations": args.iterations, "label": args.label or run_id, "commit": commit, **({"count": False} if args.no_count else {})}
         kaggle = Kaggle(args.account, workdir)
         username = kaggle.username()
         print(f"account {args.account}: {username}; snapshot {commit}", flush=True)

@@ -418,10 +418,12 @@ fn the_gather_packs_the_kept_outputs_of_a_wave() {
 
 /// The kernel marking where tasks may start marks what the host's model of it marks:
 /// every name of a macro in force, a function-like one only before `(`, and nothing
-/// in an inactive region or after an `#undef`.
+/// in an inactive region or after an `#undef`. The header holds a use too: its
+/// segment comes first in the walk's order and last in the slab, so the kernel must
+/// not take the segments as lying in token order.
 #[test]
 fn the_kernel_marks_the_starts_the_model_marks() {
-    let headers = [("lib.h", "#define USED 1\n#define CALL(x) ((x) + 1)\n#define GONE 2\n")];
+    let headers = [("lib.h", "#define USED 1\n#define CALL(x) ((x) + 1)\n#define GONE 2\nint h = USED;\n")];
     let source = "#include \"lib.h\"\nint a = USED; int b = CALL(USED); int c = CALL; CALL;\n#undef GONE\nint d = GONE;\n#if 0\nint e = USED;\n#endif\nint f = CALL(\n    USED);\n";
     let unit = unit("main.c", source, &headers);
     let data = worker_data(&unit.walk, unit.tokens.len() as u32, &unit.slab.starts).expect("the workers' data");
@@ -433,6 +435,7 @@ fn the_kernel_marks_the_starts_the_model_marks() {
         token_count: unit.tokens.len() as u32,
         segments: data.segments.as_ptr(),
         segment_count: data.segments.len() as u32,
+        by_start: data.by_start.as_ptr(),
         events: data.events.as_ptr(),
         event_count: data.events.len() as u32,
         names: data.names.as_ptr(),
@@ -451,9 +454,12 @@ fn the_kernel_marks_the_starts_the_model_marks() {
     };
     let starts: Vec<&str> = (0..unit.tokens.len()).filter(|&t| model[t] == 1).map(spelled).collect();
     // `a`'s use; `b`'s call and the use inside its arguments; the call across a line
-    // end and the use inside its arguments. A function-like name without `(` after
-    // it, a name past its `#undef` and a name in a false branch start nothing.
-    assert_eq!(starts, ["USED", "CALL", "USED", "CALL", "USED"]);
+    // end and the use inside its arguments; the header's use, last in the slab. A
+    // function-like name without `(` after it, a name past its `#undef` and a name in
+    // a false branch start nothing.
+    assert_eq!(starts, ["USED", "CALL", "USED", "CALL", "USED", "USED"]);
+    let header = data.segments.iter().position(|segment| segment.file == 1).expect("the header's segment");
+    assert!(header == 0 && data.segments[1].tokens[0] < data.segments[0].tokens[0], "the header's segment comes first");
 }
 
 /// The SQLite amalgamation with the system headers, as gcc reads it, through the

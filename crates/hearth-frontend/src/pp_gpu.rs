@@ -662,6 +662,8 @@ struct WorkerScratch {
     shared: Grown<u8>,
     file_names: Grown<Span>,
     segments: Grown<SegmentRecord>,
+    /// The segments' indices in order of their first token.
+    by_start: Grown<u32>,
     events: Grown<EventRecord>,
     names: Grown<NameEntry>,
     params: Grown<Token>,
@@ -704,6 +706,7 @@ impl WorkerScratch {
             token_count,
             segments: self.segments.as_ptr(),
             segment_count: data.segments.len() as u32,
+            by_start: self.by_start.as_ptr(),
             events: self.events.as_ptr(),
             event_count: data.events.len() as u32,
             names: self.names.as_ptr(),
@@ -724,6 +727,7 @@ impl WorkerScratch {
             shared: Grown::new(context)?,
             file_names: Grown::new(context)?,
             segments: Grown::new(context)?,
+            by_start: Grown::new(context)?,
             events: Grown::new(context)?,
             names: Grown::new(context)?,
             params: Grown::new(context)?,
@@ -871,6 +875,7 @@ impl GpuPreprocessor {
             scratch.shared.upload(&context, &data.shared)?;
             scratch.file_names.upload(&context, &data.file_names)?;
             scratch.segments.upload(&context, &data.segments)?;
+            scratch.by_start.upload(&context, &data.by_start)?;
             scratch.events.upload(&context, &data.events)?;
             scratch.names.upload(&context, &data.names)?;
             scratch.params.upload(&context, &data.params)?;

@@ -133,52 +133,74 @@ and the Kaggle test mode runs it.
 
 ## Stage 2: preprocessor, pass C — expansion workers
 
-Every segment of active text between directives is cut into tasks of `range` tokens; a
-task is expanded by one thread of `hearth_pp_expand` with the engine the host walk uses
-(`hearth_abi::pp::expand::Expander`), over storage of its own: the work list, the output,
-the argument results, the hide set nodes, the bounds of arguments and a spelling arena.
-The macro table reaches the workers as events positioned by segment count: a definition
-in force is the latest event for its name at or before the segment's position, found
-through an open-addressed name table. `__has_include` is answered from the walk's own
-answers, which reach the workers sorted by includer and operand. `__COUNTER__` depends on
-what came before: a worker meeting it reports `Sequential`, and the host expands the unit
-in order.
+Every segment of active text between directives is cut into tasks: before every token
+that the kernel `hearth_pp_cuts` marks, and every `range` tokens. A mark is a token that
+names a macro in force in its segment, a function-like one only when `(` follows it
+(`hearth_abi::pp::worker::macro_at`, with the host's model of it in
+`hearth_frontend::cuts`). An expansion then begins where its task does, and a heavy
+invocation does not hold its neighbours' work: on the SQLite amalgamation the heaviest
+task holds 2,219 context operations where ranges alone made one of about 10,000.
+
+A task is expanded by one thread of `hearth_pp_expand` with the engine the host walk
+uses (`hearth_abi::pp::expand::Expander`), over storage of its own: the work list, the
+output, the argument results, the hide sets, the bounds of arguments and a spelling
+arena. The macro table reaches the workers as events positioned by segment count: a
+definition in force is the latest event for its name at or before the segment's
+position, found through an open-addressed name table whose slot count is a power of two,
+so that the probe is a mask. `__has_include` is answered from the walk's own answers,
+which reach the workers sorted by includer and operand. `__COUNTER__` depends on what
+came before: a worker meeting it reports `Sequential`, and the host expands the unit in
+order.
 
 A task that meets an invocation may read past its range to the closing parenthesis, so a
 task's run stands only when it started where the accepted task before it stopped reading.
-The driver runs waves of [`WORKERS`] tasks and re-runs the others from that place; a task
-the reading passed over produces nothing. A task whose storage runs short runs again with
-the wave's other such tasks over storage eight times the size, and one that overflows
-again runs alone over the largest.
+A name inside an invocation's arguments marks a start that the reading passes over; the
+task produces nothing. The driver runs waves of [`WORKERS`] tasks, and after a wave
+judges every segment in one pass (`pp_workers::unsettled`): a task that must run again
+is assumed to stop at its limit, and the tasks after it are judged as if it had; a run
+that the assumption kept is judged again against where the reading really stopped. A
+task whose storage runs short runs again with the wave's other such tasks over storage
+eight times the size, and one that overflows again runs alone over the largest. The
+workers' blocks are [`BLOCK`] threads unless set otherwise, and their storage may lie
+worker by worker or interleaved: the bench varies both (`--block`, `--layout`).
 
-A thread's memory accesses are the stage's cost: on a T4 each one that misses the
-multiprocessor's cache costs about two thousand cycles, and nothing hides the latency
-but other warps. Two rules follow, and the bench measures each:
+A thread's memory accesses are the stage's cost. The kernel `hearth_probe_clock` reads
+the clock around four dependent loads: on a T4 about 1,400 ticks per load of global
+memory and 1,800 per load of local memory, with or without a reading between every two,
+so the workers' operation counts measure what they claim. Nothing hides the latency but
+other warps, and a wave lasts as long as its slowest task. Two rules follow, and the
+bench measures each:
 
 - The state a thread works on stays in registers. A scan holds the top frame's position
   while it reads the frame's tokens; a substitution holds its state while it steps
-  through the replacement list. Limiting a thread's registers to make room for more
-  warps cost more than the warps hid (`docs/review/2027-01-01-pass-c-cost.md`).
+  through the replacement list; the engine's frames and runs are written when pushed,
+  never zeroed at the start. Limiting a thread's registers to make room for more warps
+  cost more than the warps hid, and a thread nearly alone still spends thousands of
+  ticks an operation: the engine's own stack frame is the larger part
+  (`docs/review/2027-01-01-pass-c-cost.md`).
 - What a thread reads is read once, and what it moves it moves once: a step hands the
   token after the one it handled on to the next; a name is hashed once per step and
   compared with the parameter names' hashes, which the host computed once per
-  definition; a nested run's scratch is dropped when the run ends, where the output so
-  far was once copied around it.
+  definition; a worker remembers the file it found last for a token's offset; a nested
+  run's scratch is dropped when the run ends, where the output so far was once copied
+  around it.
 
-The workers' storage interleaves, element `i` of a worker's array being the
+The workers' storage interleaves by default, element `i` of a worker's array being the
 `i * strides + slot`-th element of the array. That was meant to let the threads of a
 warp reach their elements together; it does not, as the tasks of a warp are independent
-and sit at different positions, and the bench found it no faster than storage lying
-worker by worker. It stays for its one certain gain: a retried task's output leaves the
-device through the packing kernel in one transfer.
+and sit at different positions, and the bench found storage lying worker by worker no
+faster. The interleaving stays as the default for its one certain gain: a retried
+task's output leaves the device through the packing kernel in one transfer.
 
 The device crate has a `host` feature that compiles the worker for the CPU, one thread
 at a time; `crates/hearth-frontend/tests/pp_workers_host.rs` runs every task of the gcc
 corpus, of `tests/data/macros.c` and of units with headers and `#line` over exactly
-sized storage, which Miri checks, compares the expansion with the walk's, and checks
-that the interleaving changes nothing. `hearth-bench pp-expand` compares the device's
-expansion with the walk's on a GPU, once per wave size and register limit asked for,
-and records what the kernel needs of a thread and of a multiprocessor.
+sized storage, which Miri checks, compares the expansion with the walk's, runs the
+kernel marking the starts thread by thread against the host's model, and checks that
+the layout of the storage changes nothing. `hearth-bench pp-expand` compares the
+device's expansion with the walk's on a GPU, once per wave size, register limit, block
+size and layout asked for, and records what the kernel needs of a thread and of a
+multiprocessor, and each wave's slowest worker with its operation counts.
 
 ## Toolchain constraints
 
