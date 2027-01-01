@@ -603,11 +603,14 @@ fn nanos(duration: Duration) -> u128 {
 }
 
 /// Times the probe kernels on each input and prints their medians.
-/// The parameter of `hearth_probe_clock`: its rounds, and two `u64` per thread to write.
+/// The parameter of `hearth_probe_clock`: its rounds, the chain its loads follow, and
+/// six `u64` per thread to write; the device's `ClockProbe`.
 #[derive(Clone, Copy)]
 #[repr(C)]
 struct ClockProbe {
     rounds: u32,
+    chain: *const u32,
+    chain_mask: u32,
     deltas: *mut u64,
 }
 
@@ -618,17 +621,48 @@ fn probe_clock(cli: &Cli) -> Result<(), Box<dyn std::error::Error>> {
     let (context, module) = hearth_gpu::open_device(cli.device)?;
     let kernel = module.function(c"hearth_probe_clock")?;
     let threads = blocks as usize * 256;
-    let deltas = context.alloc::<u64>(2 * threads)?;
+    let deltas = context.alloc::<u64>(6 * threads)?;
+    // A cycle through a million entries in a scattered order, every entry's index
+    // far from its own: four megabytes, more than the caches hold.
+    let entries = 1usize << 20;
+    let mut order: Vec<usize> = (0..entries).collect();
+    let mut state = 0x9e37_79b9_7f4a_7c15u64;
+    for k in (1..entries).rev() {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        let j = (state % (k as u64 + 1)) as usize;
+        order.swap(k, j);
+    }
+    let mut chain = vec![0u32; entries];
+    for k in 0..entries {
+        chain[order[k]] = order[(k + 1) % entries] as u32;
+    }
+    let chain_buffer = context.alloc::<u32>(entries)?;
+    chain_buffer.upload(&chain)?;
     // A second launch, after the first brought the clock up.
     for _ in 0..2 {
-        let probe = ClockProbe { rounds: 1024, deltas: deltas.as_ptr() };
+        let probe = ClockProbe {
+            rounds: 1024,
+            chain: chain_buffer.as_ptr(),
+            chain_mask: (entries - 1) as u32,
+            deltas: deltas.as_ptr(),
+        };
         unsafe { kernel.launch(blocks, 256, 0, &probe)? };
         context.synchronize()?;
     }
-    let mut read = vec![0u64; 2 * threads];
+    let mut read = vec![0u64; 6 * threads];
     deltas.download(&mut read)?;
-    for (name, at) in [("back to back", 0), ("with a product", 1)] {
-        let mut values: Vec<u64> = (0..threads).map(|t| read[2 * t + at]).collect();
+    let names = [
+        "back to back",
+        "with a product",
+        "four global loads",
+        "four global loads, a reading between",
+        "four local loads",
+        "four local loads, a reading between",
+    ];
+    for (at, name) in names.iter().enumerate() {
+        let mut values: Vec<u64> = (0..threads).map(|t| read[6 * t + at]).collect();
         values.sort_unstable();
         let mean = values.iter().sum::<u64>() / threads as u64;
         println!("{name}: mean {mean} min {} median {} max {}", values[0], values[threads / 2], values[threads - 1]);

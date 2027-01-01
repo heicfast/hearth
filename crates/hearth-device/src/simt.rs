@@ -389,12 +389,20 @@ pub fn clock64() -> u64 {
 }
 
 /// What two readings of the clock differ by, per thread, averaged over the rounds:
-/// back to back, and with a multiply and an add on a register between them.
+/// back to back; with a multiply and an add on a register between them; around four
+/// dependent loads of global memory and around four of local memory; and around the
+/// same loads with a reading between every two of them. The last two tell whether
+/// the readings themselves change what they measure.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct ClockProbe {
     pub rounds: u32,
-    /// Two `u64` per thread.
+    /// Indices into `chain` in a scattered order: the loads chase one after another,
+    /// every thread through its own cache lines.
+    pub chain: *const u32,
+    /// A power of two: the entries of `chain`.
+    pub chain_mask: u32,
+    /// Six `u64` per thread.
     pub deltas: *mut u64,
 }
 
@@ -402,26 +410,70 @@ pub struct ClockProbe {
 ///
 /// # Safety
 ///
-/// `deltas` must address two `u64` per thread of the launch.
+/// `deltas` must address six `u64` per thread of the launch, and `chain` must hold
+/// `chain_mask + 1` entries forming a cycle that `chain_mask` masks the indices of.
 #[cfg(not(feature = "host"))]
 #[unsafe(no_mangle)]
 pub extern "ptx-kernel" fn hearth_probe_clock(p: ClockProbe) {
+    unsafe fn chase(chain: *const u32, mask: u32, mut at: u32, thread: u32) -> u32 {
+        for _ in 0..4 {
+            at = unsafe { *chain.add((at as usize + thread as usize * 128) & mask as usize) };
+        }
+        at
+    }
     let t = block_idx() * block_dim() + thread_idx();
-    let (mut back_to_back, mut with_product) = (0u64, 0u64);
-    let mut x = u64::from(t);
+    let (mut sums, mut x) = ([0u64; 6], u64::from(t));
+    // The local chain: forty entries far apart in a local array, each holding the
+    // index of the next.
+    let mut local = [0u32; 40 * 64];
+    for k in 0..40 {
+        local[k * 64] = ((k + 7) % 40) as u32;
+    }
+    let mut at = 0u32;
+    unsafe fn local_chase(local: *mut u32, mut at: u32) -> u32 {
+        for _ in 0..4 {
+            at = unsafe { *local.add(at as usize * 64) };
+        }
+        at
+    }
     for _ in 0..p.rounds {
         let (a, b) = (clock64(), clock64());
-        back_to_back = back_to_back.wrapping_add(b.wrapping_sub(a));
+        sums[0] = sums[0].wrapping_add(b.wrapping_sub(a));
         let c = clock64();
         x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
         let d = clock64();
-        with_product = with_product.wrapping_add(d.wrapping_sub(c));
+        sums[1] = sums[1].wrapping_add(d.wrapping_sub(c));
+        at = (at + 1) & p.chain_mask;
+        let e = clock64();
+        at = unsafe { chase(p.chain, p.chain_mask, at, t) };
+        let f = clock64();
+        sums[2] = sums[2].wrapping_add(f.wrapping_sub(e));
+        at = (at + 1) & p.chain_mask;
+        let g = clock64();
+        for _ in 0..4 {
+            at = unsafe { *p.chain.add((at as usize + t as usize * 128) & p.chain_mask as usize) };
+            x ^= clock64();
+        }
+        let h = clock64();
+        sums[3] = sums[3].wrapping_add(h.wrapping_sub(g));
+        let i = clock64();
+        at = unsafe { local_chase(local.as_mut_ptr(), at % 40) };
+        let j = clock64();
+        sums[4] = sums[4].wrapping_add(j.wrapping_sub(i));
+        let k = clock64();
+        for _ in 0..4 {
+            at = unsafe { *local.as_mut_ptr().add(at as usize * 64) };
+            x ^= clock64();
+        }
+        let l = clock64();
+        sums[5] = sums[5].wrapping_add(l.wrapping_sub(k));
     }
-    // The product is used, or the compiler leaves it out.
+    // The chain and the products are used, or the compiler leaves them out.
     unsafe {
-        let out = p.deltas.add(2 * t as usize);
-        *out = back_to_back / u64::from(p.rounds) + x % 2;
-        *out.add(1) = with_product / u64::from(p.rounds);
+        let out = p.deltas.add(6 * t as usize);
+        for (k, sum) in sums.iter().enumerate() {
+            *out.add(k) = sum / u64::from(p.rounds) + ((u64::from(at) ^ x) & 1);
+        }
     }
 }
 
