@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "path": "/tmp/hearth/tests/data/realistic.c",
+  "tokens": 16516,
+  "declarations": 252,
+  "functions": 252,
+  "model_ns": 190378,
+  "kernels": [
+    "hearth_index_scan",
+    "hearth_index_blocks",
+    "hearth_index_place",
+    "hearth_index_candidate_blocks",
+    "hearth_index_candidates",
+    "hearth_index_starts",
+    "hearth_index_declarations",
+    "hearth_index_braces"
+  ],
+  "clock": {
+    "policy": "warm",
+    "settled_mhz": 585,
+    "waited_ms": 2510,
+    "first": [
+      585,
+      585
+    ],
+    "steady": [
+      585,
+      1170
+    ]
+  },
+  "ok": false,
+  "differences": [
+    "indexing 0: the unit's structure: tokens outside every declaration",
+    "indexing 1: the unit's structure: tokens outside every declaration",
+    "indexing 2: the unit's structure: tokens outside every declaration",
+    "indexing 3: the unit's structure: tokens outside every declaration",
+    "indexing 4: the unit's structure: tokens outside every declaration",
+    "indexing 5: the unit's structure: tokens outside every declaration",
+    "indexing 6: the unit's structure: tokens outside every declaration",
+    "indexing 7: the unit's structure: tokens outside every declaration",
+    "indexing 8: the unit's structure: tokens outside every declaration",
+    "indexing 9: the unit's structure: tokens outside every declaration",
+    "indexing 10: the unit's structure: tokens outside every declaration",
+    "indexing 11: the unit's structure: tokens outside every declaration",
+    "indexing 12: the unit's structure: tokens outside every declaration",
+    "indexing 13: the unit's structure: tokens outside every declaration",
+    "indexing 14: the unit's structure: tokens outside every declaration",
+    "indexing 15: the unit's structure: tokens outside every declaration"
+  ],
+  "calls": []
+}

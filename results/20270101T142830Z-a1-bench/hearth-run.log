@@ -1,0 +1,101 @@
+[{"stream_name":"stdout","time":102.123787212,"data":"[hearth 14:31:27] nvidia-smi: nvidia-smi --query-gpu=name,memory.total,compute_cap,driver_version --format=csv\n"}
+,{"stream_name":"stdout","time":102.160593975,"data":"[hearth 14:31:27] nvidia-smi: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":102.160616281,"data":"[hearth 14:31:27] nvidia-smi-clock-query: nvidia-smi --query-gpu=timestamp,index,clocks.sm,clocks.mem,power.draw,temperature.gpu,utilization.gpu,clocks_throttle_reasons.active --format=csv\n"}
+,{"stream_name":"stdout","time":102.273704556,"data":"[hearth 14:31:27] nvidia-smi-clock-query: exit 0 in 0.1s\n"}
+,{"stream_name":"stdout","time":102.273934549,"data":"[hearth 14:31:27] rustup-init: sh /tmp/hearth/tools/bootstrap-rustup.sh\n"}
+,{"stream_name":"stdout","time":103.052549523,"data":"[hearth 14:31:28] rustup-init: exit 0 in 0.8s\n"}
+,{"stream_name":"stdout","time":103.052574325,"data":"[hearth 14:31:28] rust-stable: rustup toolchain install 1.101.0 --profile minimal -c rustfmt -c clippy\n"}
+,{"stream_name":"stdout","time":115.19427512,"data":"[hearth 14:31:40] rust-stable: exit 0 in 12.1s\n"}
+,{"stream_name":"stdout","time":115.19430418,"data":"[hearth 14:31:40] rust-nightly: rustup toolchain install nightly-2026-12-29 --profile minimal -c rust-src -c llvm-tools -c llvm-bitcode-linker\n"}
+,{"stream_name":"stdout","time":131.350390602,"data":"[hearth 14:31:56] rust-nightly: exit 0 in 16.2s\n"}
+,{"stream_name":"stdout","time":131.350419385,"data":"[hearth 14:31:56] rustc-stable-version: rustc +1.101.0 --version\n"}
+,{"stream_name":"stdout","time":131.364865815,"data":"[hearth 14:31:57] rustc-stable-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":131.364887175,"data":"[hearth 14:31:57] rustc-nightly-version: rustc +nightly-2026-12-29 --version\n"}
+,{"stream_name":"stdout","time":131.379014945,"data":"[hearth 14:31:57] rustc-nightly-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":131.379031233,"data":"[hearth 14:31:57] cuda-fetch: /usr/bin/python3 tools/cuda/fetch_cuda.py --prefix /root/.cache/hearth/cuda\n"}
+,{"stream_name":"stdout","time":148.141519825,"data":"[hearth 14:32:13] cuda-fetch: exit 0 in 16.8s\n"}
+,{"stream_name":"stdout","time":148.141547436,"data":"[hearth 14:32:13] host-tests: cargo test --workspace --release\n"}
+,{"stream_name":"stdout","time":183.146491444,"data":"[hearth 14:32:48] host-tests: exit 0 in 35.0s\n"}
+,{"stream_name":"stdout","time":183.14652752,"data":"[hearth 14:32:48] build: cargo build --workspace --release\n"}
+,{"stream_name":"stdout","time":196.924666548,"data":"[hearth 14:33:02] build: exit 0 in 13.8s\n"}
+,{"stream_name":"stdout","time":200.290798259,"data":"[hearth 14:33:05] bench: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/bench.json --label index-sqlite lex --input tests/data/boundary.c --input tests/data/boundary_offsets.c --input tests/data/comments_literals.c --input tests/data/whitespace_runs.c --input tests/data/realistic.c:1 --input tests/data/realistic.c:4 --input tests/data/realistic.c:16 --input tests/data/realistic.c:64 --input tests/data/realistic.c:256 --tile 1 --iterations 20 --verify\n"}
+,{"stream_name":"stdout","time":217.406497272,"data":"[hearth 14:33:23] bench: exit 0 in 17.1s\n"}
+,{"stream_name":"stdout","time":217.541350694,"data":"[hearth 14:33:23] probe: /tmp/hearth/target/release/hearth-bench --device 0 probe --input /tmp/hearth/tests/data/realistic.c --input tests/data/realistic.c:128 --iterations 20\n"}
+,{"stream_name":"stdout","time":220.259488834,"data":"[hearth 14:33:25] probe: exit 0 in 2.7s\n"}
+,{"stream_name":"stdout","time":220.374246181,"data":"[hearth 14:33:26] probe-clock: /tmp/hearth/target/release/hearth-bench --device 0 probe-clock\n"}
+,{"stream_name":"stdout","time":221.087462991,"data":"[hearth 14:33:26] probe-clock: exit 0 in 0.7s\n"}
+,{"stream_name":"stdout","time":221.202759388,"data":"[hearth 14:33:26] expand-counter: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/expand-counter.json pp-expand --input tests/data/counter.c --range 8\n"}
+,{"stream_name":"stdout","time":239.525314504,"data":"[hearth 14:33:45] expand-counter: exit 0 in 18.3s\n"}
+,{"stream_name":"stdout","time":239.641033496,"data":"[hearth 14:33:45] index-sqlite: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/index-sqlite.json index --input /tmp/hearth/tests/data/realistic.c --iterations 20 --clock warm\n"}
+,{"stream_name":"stdout","time":245.921991998,"data":"[hearth 14:33:51] index-sqlite: exit 1 in 6.3s\n"}
+,{"stream_name":"stdout","time":246.087376847,"data":"[hearth 14:33:51] Traceback (most recent call last):\n"}
+,{"stream_name":"stdout","time":246.087405256,"data":"  File \"/kaggle/src/script.py\", line 425, in main\n"}
+,{"stream_name":"stdout","time":246.087408952,"data":"    gpu_step(\"index-sqlite\", [bench, \"--device\", \"0\", \"--trace\", \"--json\", str(index_json), \"index\", \"--input\", str(sqlite), \"--iterations\", \"20\", \"--clock\", \"warm\"], timeout=1800)\n"}
+,{"stream_name":"stdout","time":246.087412584,"data":"    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":246.087415416,"data":"  File \"/kaggle/src/script.py\", line 329, in gpu_step\n"}
+,{"stream_name":"stdout","time":246.087417823,"data":"    run(name, command, SOURCE, build_env, timeout=timeout)\n"}
+,{"stream_name":"stdout","time":246.087420114,"data":"    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":246.087422344,"data":"  File \"/kaggle/src/script.py\", line 137, in run\n"}
+,{"stream_name":"stdout","time":246.087424691,"data":"    raise RuntimeError(f\"{name} failed:\\n{output[-8000:]}\")\n"}
+,{"stream_name":"stdout","time":246.087427109,"data":"RuntimeError: index-sqlite failed:\n"}
+,{"stream_name":"stdout","time":246.087429347,"data":"{\n"}
+,{"stream_name":"stdout","time":246.087431962,"data":"  \"schema\": 1,\n"}
+,{"stream_name":"stdout","time":246.087434353,"data":"  \"path\": \"/tmp/hearth/tests/data/realistic.c\",\n"}
+,{"stream_name":"stdout","time":246.087436741,"data":"  \"tokens\": 16516,\n"}
+,{"stream_name":"stdout","time":246.087439018,"data":"  \"declarations\": 252,\n"}
+,{"stream_name":"stdout","time":246.087441285,"data":"  \"functions\": 252,\n"}
+,{"stream_name":"stdout","time":246.087443619,"data":"  \"model_ns\": 190378,\n"}
+,{"stream_name":"stdout","time":246.087445891,"data":"  \"kernels\": [\n"}
+,{"stream_name":"stdout","time":246.08744813,"data":"    \"hearth_index_scan\",\n"}
+,{"stream_name":"stdout","time":246.087450364,"data":"    \"hearth_index_blocks\",\n"}
+,{"stream_name":"stdout","time":246.087452696,"data":"    \"hearth_index_place\",\n"}
+,{"stream_name":"stdout","time":246.087454956,"data":"    \"hearth_index_candidate_blocks\",\n"}
+,{"stream_name":"stdout","time":246.087457222,"data":"    \"hearth_index_candidates\",\n"}
+,{"stream_name":"stdout","time":246.087459441,"data":"    \"hearth_index_starts\",\n"}
+,{"stream_name":"stdout","time":246.087461683,"data":"    \"hearth_index_declarations\",\n"}
+,{"stream_name":"stdout","time":246.087463894,"data":"    \"hearth_index_braces\"\n"}
+,{"stream_name":"stdout","time":246.087466146,"data":"  ],\n"}
+,{"stream_name":"stdout","time":246.087468325,"data":"  \"clock\": {\n"}
+,{"stream_name":"stdout","time":246.087470584,"data":"    \"policy\": \"warm\",\n"}
+,{"stream_name":"stdout","time":246.087480538,"data":"    \"settled_mhz\": 585,\n"}
+,{"stream_name":"stdout","time":246.087482951,"data":"    \"waited_ms\": 2510,\n"}
+,{"stream_name":"stdout","time":246.087485245,"data":"    \"first\": [\n"}
+,{"stream_name":"stdout","time":246.087487497,"data":"      585,\n"}
+,{"stream_name":"stdout","time":246.087489685,"data":"      585\n"}
+,{"stream_name":"stdout","time":246.087491873,"data":"    ],\n"}
+,{"stream_name":"stdout","time":246.08749426,"data":"    \"steady\": [\n"}
+,{"stream_name":"stdout","time":246.087496495,"data":"      585,\n"}
+,{"stream_name":"stdout","time":246.087498652,"data":"      1170\n"}
+,{"stream_name":"stdout","time":246.087500818,"data":"    ]\n"}
+,{"stream_name":"stdout","time":246.087502972,"data":"  },\n"}
+,{"stream_name":"stdout","time":246.087505136,"data":"  \"ok\": false,\n"}
+,{"stream_name":"stdout","time":246.087507365,"data":"  \"differences\": [\n"}
+,{"stream_name":"stdout","time":246.087509665,"data":"    \"indexing 0: the unit's structure: tokens outside every declaration\",\n"}
+,{"stream_name":"stdout","time":246.087512043,"data":"    \"indexing 1: the unit's structure: tokens outside every declaration\",\n"}
+,{"stream_name":"stdout","time":246.08751438,"data":"    \"indexing 2: the unit's structure: tokens outside every declaration\",\n"}
+,{"stream_name":"stdout","time":246.087516689,"data":"    \"indexing 3: the unit's structure: tokens outside every declaration\",\n"}
+,{"stream_name":"stdout","time":246.087518993,"data":"    \"indexing 4: the unit's structure: tokens outside every declaration\",\n"}
+,{"stream_name":"stdout","time":246.087521306,"data":"    \"indexing 5: the unit's structure: tokens outside every declaration\",\n"}
+,{"stream_name":"stdout","time":246.08752395,"data":"    \"indexing 6: the unit's structure: tokens outside every declaration\",\n"}
+,{"stream_name":"stdout","time":246.087526231,"data":"    \"indexing 7: the unit's structure: tokens outside every declaration\",\n"}
+,{"stream_name":"stdout","time":246.087529122,"data":"    \"indexing 8: the unit's structure: tokens outside every declaration\",\n"}
+,{"stream_name":"stdout","time":246.087531504,"data":"    \"indexing 9: the unit's structure: tokens outside every declaration\",\n"}
+,{"stream_name":"stdout","time":246.087533799,"data":"    \"indexing 10: the unit's structure: tokens outside every declaration\",\n"}
+,{"stream_name":"stdout","time":246.087536135,"data":"    \"indexing 11: the unit's structure: tokens outside every declaration\",\n"}
+,{"stream_name":"stdout","time":246.087538503,"data":"    \"indexing 12: the unit's structure: tokens outside every declaration\",\n"}
+,{"stream_name":"stdout","time":246.087540805,"data":"    \"indexing 13: the unit's structure: tokens outside every declaration\",\n"}
+,{"stream_name":"stdout","time":246.087543088,"data":"    \"indexing 14: the unit's structure: tokens outside every declaration\",\n"}
+,{"stream_name":"stdout","time":246.087545385,"data":"    \"indexing 15: the unit's structure: tokens outside every declaration\"\n"}
+,{"stream_name":"stdout","time":246.087547803,"data":"  ],\n"}
+,{"stream_name":"stdout","time":246.087549967,"data":"  \"calls\": []\n"}
+,{"stream_name":"stdout","time":246.087552211,"data":"}\n"}
+,{"stream_name":"stdout","time":246.08755437,"data":"\n"}
+,{"stream_name":"stdout","time":246.087556493,"data":"\n"}
+,{"stream_name":"stdout","time":246.087813491,"data":"[hearth 14:33:51] done: ok=False in 244.8s\n"}
+,{"stream_name":"stderr","time":248.38749422,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":248.387543336,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":248.720640634,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":248.720666676,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":250.738711917,"data":"[NbConvertApp] Converting notebook __script__.ipynb to html\n"}
+,{"stream_name":"stderr","time":251.902640574,"data":"[NbConvertApp] Writing 397391 bytes to __results__.html\n"}
+]

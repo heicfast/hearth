@@ -390,8 +390,8 @@ impl GpuIndexer {
         self.run(&params, &[(0, blocks), (1, 1), (2, blocks), (3, 1)], &mut timing.kernel_ns).map_err(gpu)?;
         self.scratch.candidate_count.download(&mut candidate_count).map_err(gpu)?;
         let candidate_blocks = candidate_count[0].div_ceil(BLOCK).max(1);
-        self.run(&params, &[(4, candidate_blocks), (5, candidate_blocks), (6, 1)], &mut timing.kernel_ns)
-            .map_err(gpu)?;
+        // One thread a token compacts the candidates; one a candidate finds its start.
+        self.run(&params, &[(4, blocks), (5, candidate_blocks), (6, 1)], &mut timing.kernel_ns).map_err(gpu)?;
         self.scratch.declaration_count.download(&mut declaration_count).map_err(gpu)?;
         let brace_blocks = (declaration_count[0] + 1).div_ceil(BLOCK).max(1);
         self.run(&params, &[(7, brace_blocks)], &mut timing.kernel_ns).map_err(gpu)?;

@@ -1,0 +1,248 @@
+{
+ "config": {
+  "mode": "bench",
+  "inputs": [
+   "tests/data/boundary.c",
+   "tests/data/boundary_offsets.c",
+   "tests/data/comments_literals.c",
+   "tests/data/whitespace_runs.c",
+   "tests/data/realistic.c:1",
+   "tests/data/realistic.c:4",
+   "tests/data/realistic.c:16",
+   "tests/data/realistic.c:64",
+   "tests/data/realistic.c:256"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "index-sqlite",
+  "commit": "cd38e7d"
+ },
+ "steps": {
+  "host-tests": 35.0,
+  "build": 13.8,
+  "bench": 17.2,
+  "probe": 2.8,
+  "probe-clock": 0.8,
+  "expand-counter": 18.4
+ },
+ "snapshot": {
+  "run_id": "20270101T142830Z-a1-bench",
+  "commit": "cd38e7d",
+  "sha256": "6d1f185facd4c5a36b363544f7e91fd59985b10332efdeb476276d133702f611"
+ },
+ "gpus": [
+  "name, memory.total [MiB], compute_cap, driver_version",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04"
+ ],
+ "clocks": {
+  "bench": {
+   "rows": 67,
+   "states": {
+    "1590 MHz, reasons none": 30,
+    "585 MHz, reasons none": 18,
+    "1485 MHz, reasons sw-power-cap": 3,
+    "1305 MHz, reasons sw-power-cap": 3,
+    "1320 MHz, reasons sw-power-cap": 2,
+    "1335 MHz, reasons sw-power-cap": 2,
+    "300 MHz, reasons gpu-idle": 1,
+    "750 MHz, reasons none": 1,
+    "690 MHz, reasons none": 1,
+    "660 MHz, reasons none": 1,
+    "1455 MHz, reasons none": 1,
+    "1470 MHz, reasons sw-power-cap": 1,
+    "1350 MHz, reasons sw-power-cap": 1,
+    "1575 MHz, reasons sw-power-cap": 1,
+    "1275 MHz, reasons sw-power-cap": 1
+   },
+   "power_w": [
+    13.64,
+    75.83
+   ],
+   "temperature_c": [
+    48,
+    57
+   ]
+  },
+  "probe": {
+   "rows": 11,
+   "states": {
+    "1590 MHz, reasons none": 6,
+    "1485 MHz, reasons sw-power-cap": 2,
+    "1500 MHz, reasons sw-power-cap": 1,
+    "1455 MHz, reasons sw-power-cap": 1,
+    "1560 MHz, reasons sw-power-cap": 1
+   },
+   "power_w": [
+    37.36,
+    70.24
+   ],
+   "temperature_c": [
+    55,
+    58
+   ]
+  },
+  "probe-clock": {
+   "rows": 3,
+   "states": {
+    "1590 MHz, reasons none": 2,
+    "1575 MHz, reasons sw-power-cap": 1
+   },
+   "power_w": [
+    38.15,
+    41.28
+   ],
+   "temperature_c": [
+    56,
+    57
+   ]
+  },
+  "expand-counter": {
+   "rows": 68,
+   "states": {
+    "300 MHz, reasons gpu-idle": 49,
+    "360 MHz, reasons gpu-idle": 7,
+    "1590 MHz, reasons none": 3,
+    "960 MHz, reasons none": 2,
+    "840 MHz, reasons none": 1,
+    "780 MHz, reasons none": 1,
+    "720 MHz, reasons none": 1,
+    "630 MHz, reasons none": 1,
+    "450 MHz, reasons gpu-idle": 1,
+    "420 MHz, reasons gpu-idle": 1,
+    "585 MHz, reasons none": 1
+   },
+   "power_w": [
+    16.3,
+    37.75
+   ],
+   "temperature_c": [
+    53,
+    56
+   ]
+  }
+ },
+ "stable": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+ "nightly": "rustc 1.103.0-nightly (543beefeb 2026-12-28)",
+ "expand-counter": {
+  "schema": 5,
+  "path": "/tmp/hearth/tests/data/counter.c",
+  "range": 8,
+  "segments": 1,
+  "tokens": 15,
+  "walk_ns": 17297563770,
+  "variants": [
+   {
+    "max_registers": 0,
+    "workers": 10240,
+    "block": 256,
+    "packed": false,
+    "tasks": 0,
+    "rounds": 0,
+    "expanded_by_host": true,
+    "differences": [],
+    "difference_count": 0,
+    "device_ns": {
+     "upload_ns": 0,
+     "lex_ns": 0,
+     "decode_ns": 0,
+     "decode_kernels_ns": 0,
+     "decode_download_ns": 0,
+     "plan_ns": 0,
+     "tables_ns": 0,
+     "slab_ns": 0,
+     "lexed_ns": 0,
+     "marks_ns": 0,
+     "kernels_ns": 0,
+     "download_ns": 0,
+     "total_ns": 0
+    },
+    "steady_ns": {
+     "upload_ns": 0,
+     "lex_ns": 0,
+     "decode_ns": 0,
+     "decode_kernels_ns": 0,
+     "decode_download_ns": 0,
+     "plan_ns": 0,
+     "tables_ns": 0,
+     "slab_ns": 0,
+     "lexed_ns": 0,
+     "marks_ns": 0,
+     "kernels_ns": 0,
+     "download_ns": 0,
+     "total_ns": 0
+    },
+    "init_ticks": 0,
+    "clock": {
+     "policy": "any",
+     "settled_mhz": 960,
+     "waited_ms": 0,
+     "first": [
+      960,
+      960
+     ],
+     "steady": [
+      null,
+      null
+     ]
+    },
+    "expand_ticks": 0,
+    "op_ticks": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "ops": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "retries": 0,
+    "kernel": {
+     "registers": 0,
+     "local_bytes": 0,
+     "shared_bytes": 0,
+     "max_threads_per_block": 0,
+     "blocks_per_multiprocessor": 0
+    },
+    "overflows": {},
+    "heaviest_retried": null,
+    "waves": [],
+    "note": "the workers stopped at segment 0, token 1801, limit 1806",
+    "ok": true
+   }
+  ],
+  "differences": [],
+  "difference_count": 0,
+  "ok": true
+ },
+ "ok": false,
+ "error": "Traceback (most recent call last):\n  File \"/kaggle/src/script.py\", line 425, in main\n    gpu_step(\"index-sqlite\", [bench, \"--device\", \"0\", \"--trace\", \"--json\", str(index_json), \"index\", \"--input\", str(sqlite), \"--iterations\", \"20\", \"--clock\", \"warm\"], timeout=1800)\n    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/kaggle/src/script.py\", line 329, in gpu_step\n    run(name, command, SOURCE, build_env, timeout=timeout)\n    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/kaggle/src/script.py\", line 137, in run\n    raise RuntimeError(f\"{name} failed:\\n{output[-8000:]}\")\nRuntimeError: index-sqlite failed:\n{\n  \"schema\": 1,\n  \"path\": \"/tmp/hearth/tests/data/realistic.c\",\n  \"tokens\": 16516,\n  \"declarations\": 252,\n  \"functions\": 252,\n  \"model_ns\": 190378,\n  \"kernels\": [\n    \"hearth_index_scan\",\n    \"hearth_index_blocks\",\n    \"hearth_index_place\",\n    \"hearth_index_candidate_blocks\",\n    \"hearth_index_candidates\",\n    \"hearth_index_starts\",\n    \"hearth_index_declarations\",\n    \"hearth_index_braces\"\n  ],\n  \"clock\": {\n    \"policy\": \"warm\",\n    \"settled_mhz\": 585,\n    \"waited_ms\": 2510,\n    \"first\": [\n      585,\n      585\n    ],\n    \"steady\": [\n      585,\n      1170\n    ]\n  },\n  \"ok\": false,\n  \"differences\": [\n    \"indexing 0: the unit's structure: tokens outside every declaration\",\n    \"indexing 1: the unit's structure: tokens outside every declaration\",\n    \"indexing 2: the unit's structure: tokens outside every declaration\",\n    \"indexing 3: the unit's structure: tokens outside every declaration\",\n    \"indexing 4: the unit's structure: tokens outside every declaration\",\n    \"indexing 5: the unit's structure: tokens outside every declaration\",\n    \"indexing 6: the unit's structure: tokens outside every declaration\",\n    \"indexing 7: the unit's structure: tokens outside every declaration\",\n    \"indexing 8: the unit's structure: tokens outside every declaration\",\n    \"indexing 9: the unit's structure: tokens outside every declaration\",\n    \"indexing 10: the unit's structure: tokens outside every declaration\",\n    \"indexing 11: the unit's structure: tokens outside every declaration\",\n    \"indexing 12: the unit's structure: tokens outside every declaration\",\n    \"indexing 13: the unit's structure: tokens outside every declaration\",\n    \"indexing 14: the unit's structure: tokens outside every declaration\",\n    \"indexing 15: the unit's structure: tokens outside every declaration\"\n  ],\n  \"calls\": []\n}\n\n",
+ "wall_seconds": 244.8
+}

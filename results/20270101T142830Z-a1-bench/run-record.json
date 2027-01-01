@@ -1,0 +1,28 @@
+{
+ "run_id": "20270101T142830Z-a1-bench",
+ "account": 1,
+ "username": "umar0x",
+ "commit": "cd38e7d",
+ "snapshot_match": true,
+ "config": {
+  "mode": "bench",
+  "inputs": [
+   "tests/data/boundary.c",
+   "tests/data/boundary_offsets.c",
+   "tests/data/comments_literals.c",
+   "tests/data/whitespace_runs.c",
+   "tests/data/realistic.c:1",
+   "tests/data/realistic.c:4",
+   "tests/data/realistic.c:16",
+   "tests/data/realistic.c:64",
+   "tests/data/realistic.c:256"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "index-sqlite",
+  "commit": "cd38e7d"
+ },
+ "status": "ERROR",
+ "wall_seconds": 244.8,
+ "runner_seconds": 362.1
+}

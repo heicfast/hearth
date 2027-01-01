@@ -1,0 +1,10 @@
+/tmp/hearth/tests/data/realistic.c:1: 70952 bytes
+  hearth_probe_bounds          median      4.9 us  min      4.1 us
+  hearth_probe_walk_count      median     34.5 us  min     33.1 us
+  hearth_probe_walk_emit       median     41.1 us  min     39.9 us
+  hearth_probe_store           median      6.1 us  min      4.9 us
+tests/data/realistic.c:128: 9081856 bytes
+  hearth_probe_bounds          median     23.9 us  min     22.5 us
+  hearth_probe_walk_count      median    657.4 us  min    655.4 us
+  hearth_probe_walk_emit       median   1032.6 us  min   1022.0 us
+  hearth_probe_store           median    677.9 us  min    671.6 us
