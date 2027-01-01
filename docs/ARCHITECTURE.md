@@ -354,6 +354,18 @@ objects from the last of them. The oracle is GCC's object file again: 104 object
 the amalgamation's bodies, 1,418 relocations, all labelled and byte-for-byte as GCC's
 (`tests/init.rs`).
 
+On the device (`hearth_device::body`) the same grammar reads a body into a region of
+global memory laid out by the body's token count alone before anything is read
+(`hearth_abi::body::Layout`): every record is read from at least one token, so each of
+the nineteen tables — the statements and their links, the expressions and their tokens,
+the arguments of the calls, the scope log and the marks of its open blocks, the block
+declarations and the declaration grammar's eleven tables — holds at most as many records
+as the body has tokens, and a thread that needs more reports `OutOfStorage` for the body
+rather than writing past it. A thread takes a body from one counter and reads it whole;
+what a name is bound to is decided as on the host, the body's own declarations innermost,
+then the unit's typedef names. A body's indices are its own, from zero: the host brings
+its records to the body's indices when it compares (`hearth_frontend::body_gpu`).
+
 ## Toolchain constraints
 
 Recorded in `docs/adr/0001-toolchain-split.md`: host code on stable Rust, device code on

@@ -177,6 +177,19 @@ enum Command {
         #[arg(long, default_value = "any")]
         clock: ClockArg,
     },
+    /// Read a preprocessed translation unit's function bodies on the GPU, compare
+    /// every record with the host grammar's, and time repeated readings.
+    Body {
+        /// The main file of the unit; its headers are found beside it.
+        #[arg(long = "input", required = true)]
+        inputs: PathBuf,
+        /// Timed readings, each compared with the host's.
+        #[arg(long, default_value_t = 20)]
+        iterations: u32,
+        /// The clock state the readings are timed in; see `PpExpand::clock`.
+        #[arg(long, default_value = "any")]
+        clock: ClockArg,
+    },
     /// Describe the GPU and the kernel module without running anything.
     Info,
 }
@@ -2010,9 +2023,169 @@ fn declare(cli: &Cli) -> Result<DeclareReport, Box<dyn std::error::Error>> {
     })
 }
 
+/// What reading a unit's function bodies on the device cost and how their records
+/// compare with the host grammar's.
+#[derive(Serialize)]
+struct BodyReport {
+    schema: u32,
+    path: String,
+    tokens: usize,
+    bodies: usize,
+    /// The statements and expressions the host grammar read into every body.
+    records: usize,
+    /// The host grammar's reading of every body, in nanoseconds.
+    host_ns: u128,
+    /// The bytes of the bodies' regions on the device.
+    regions: usize,
+    kernels: [&'static str; 1],
+    /// The clock policy and the readings around the first and the last reading.
+    clock: ClockReport,
+    ok: bool,
+    differences: Vec<String>,
+    calls: Vec<BodyCall>,
+}
+
+/// One reading on the device, in nanoseconds: the upload, the kernel and the download.
+#[derive(Serialize)]
+struct BodyCall {
+    upload_ns: u128,
+    kernel_ns: u128,
+    download_ns: u128,
+    total_ns: u128,
+}
+
+impl From<hearth_frontend::body_gpu::Timing> for BodyCall {
+    fn from(timing: hearth_frontend::body_gpu::Timing) -> Self {
+        Self {
+            upload_ns: timing.upload_ns,
+            kernel_ns: timing.kernel_ns,
+            download_ns: timing.download_ns,
+            total_ns: timing.total_ns,
+        }
+    }
+}
+
+/// Reads a unit's function bodies on the device, `iterations` times, comparing every
+/// reading with the host grammar's.
+fn body(cli: &Cli) -> Result<BodyReport, Box<dyn std::error::Error>> {
+    let Command::Body { inputs, iterations, clock } = &cli.command else {
+        return Err("not a body command".into());
+    };
+    let main = inputs.canonicalize()?;
+    let (expansion, walk) = hearth_frontend::pp_target::preprocess_as_gcc(&main, "gnu99")
+        .map_err(|error| format!("host walk failed: {error}"))?;
+    let tokens = &expansion.output;
+    let sources: Vec<&[u8]> = walk.file_sources().iter().map(|source| &source[..]).collect();
+    let arena = walk.arena();
+    let index = hearth_frontend::index::model(tokens);
+    if index.status != 0 {
+        return Err(format!(
+            "the index of {main:?}: {}",
+            hearth_frontend::index::Index::errors(index.status).join(", ")
+        )
+        .into());
+    }
+    let mut unit = hearth_frontend::declare::read(tokens, &index, &sources, arena);
+    if let Some(error) = unit.records.errors.first() {
+        return Err(format!("the host's declaration grammar: {error:?}").into());
+    }
+    let bound = hearth_frontend::bind::bind(&mut unit);
+    if let Some(error) = bound.errors.first() {
+        return Err(format!("the host's binding pass: {error:?}").into());
+    }
+    let typedefs: Vec<u64> = unit.bound.keys().copied().collect();
+    let reading = Instant::now();
+    let host = hearth_frontend::body_gpu::host_bodies(&mut unit, &index);
+    let host_ns = nanos(reading.elapsed());
+    let records: usize = host
+        .iter()
+        .map(|(_, ranges)| {
+            (ranges.statements.1 - ranges.statements.0 + ranges.expressions.1 - ranges.expressions.0) as usize
+        })
+        .sum();
+
+    let (context, module) = hearth_gpu::open_device(cli.device)?;
+    let mut reader = hearth_frontend::body_gpu::GpuBodyReader::new(&context, &module)?;
+    let bus_id = context.device().pci_bus_id()?;
+    // The load that raises the GPU's clock: the readings themselves, run after run.
+    let (settled_mhz, waited_ms) = settle_clock(&bus_id, *clock, &mut || {
+        let _ = reader.read(tokens, &sources, arena, &typedefs, &host);
+    });
+    let kernels = [hearth_frontend::body_gpu::KERNEL.to_str().expect("the kernel's name is UTF-8")];
+    let (mut differences, mut calls) = (Vec::new(), Vec::with_capacity(*iterations as usize));
+    let mut regions = 0usize;
+    let mut clocks = [None; 4];
+    for iteration in 0..*iterations {
+        if iteration == 0 {
+            clocks[0] = sm_clock(&bus_id);
+        }
+        let found = reader.read(tokens, &sources, arena, &typedefs, &host);
+        if iteration == 0 {
+            clocks[1] = sm_clock(&bus_id);
+        }
+        if iteration + 1 == *iterations {
+            clocks[2] = sm_clock(&bus_id);
+        }
+        match found {
+            Ok((found, timing)) => {
+                differences.extend(
+                    hearth_frontend::body_gpu::differences(&found, &unit, &host)
+                        .into_iter()
+                        .map(|difference| format!("reading {iteration}: {difference}")),
+                );
+                regions = found.regions.len();
+                calls.push(timing.into());
+            }
+            Err(error) => differences.extend(std::iter::once(format!("reading {iteration}: {error}"))),
+        }
+        if iteration + 1 == *iterations {
+            clocks[3] = sm_clock(&bus_id);
+        }
+    }
+    differences.truncate(16);
+    Ok(BodyReport {
+        schema: 1,
+        path: main.display().to_string(),
+        tokens: tokens.len(),
+        bodies: host.len(),
+        records,
+        host_ns,
+        regions,
+        kernels,
+        clock: ClockReport {
+            policy: clock_policy_name(*clock),
+            settled_mhz,
+            waited_ms,
+            first: [clocks[0], clocks[1]],
+            steady: [clocks[2], clocks[3]],
+        },
+        ok: differences.is_empty(),
+        differences,
+        calls,
+    })
+}
+
 fn main() -> std::process::ExitCode {
     let cli = Cli::parse();
     let json_path = cli.json.clone();
+    if let Command::Body { .. } = cli.command {
+        let report = match body(&cli) {
+            Ok(report) => report,
+            Err(error) => return failure(error),
+        };
+        let ok = report.ok;
+        let json = match serde_json::to_string_pretty(&report) {
+            Ok(json) => json,
+            Err(error) => return failure(error),
+        };
+        println!("{json}");
+        if let Some(path) = json_path
+            && let Err(error) = std::fs::write(&path, json.as_bytes())
+        {
+            return failure(error);
+        }
+        return if ok { std::process::ExitCode::SUCCESS } else { std::process::ExitCode::FAILURE };
+    }
     if let Command::Declare { .. } = cli.command {
         let report = match declare(&cli) {
             Ok(report) => report,

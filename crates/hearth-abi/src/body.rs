@@ -159,6 +159,284 @@ pub enum BodyErrorKind {
     OutOfStorage,
 }
 
+/// What a name is bound to in a body's scope log as the statements are read: the
+/// kinds that decide whether a name begins a type. The semantic pass binds the types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Bound {
+    Typedef,
+    Object,
+    Tag,
+}
+
+/// An entry of a body's scope log as the statements are read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScopeEntry {
+    pub name: u64,
+    pub bound: Bound,
+}
+
+/// The tables a body's records are read into, in the order a body's region of memory
+/// holds them: the statements with their links, the expressions with their tokens, the
+/// arguments of the calls, the scope log with the marks of its open blocks, the records
+/// of the block declarations, then the declaration grammar's tables in
+/// [`declare::Table`]'s order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(usize)]
+pub enum Records {
+    Statements,
+    Next,
+    Expressions,
+    Spans,
+    Arguments,
+    Scopes,
+    Marks,
+    Blocks,
+    Specifiers,
+    Layers,
+    Pointers,
+    Suffixes,
+    Declarators,
+    Members,
+    Enumerators,
+    Params,
+    Initializers,
+    InitDeclarators,
+    Attributes,
+}
+
+/// The number of [`Records`].
+pub const RECORDS: usize = Records::Attributes as usize + 1;
+
+impl Records {
+    /// The tables, in the order a region holds them.
+    pub const ALL: [Records; RECORDS] = [
+        Records::Statements,
+        Records::Next,
+        Records::Expressions,
+        Records::Spans,
+        Records::Arguments,
+        Records::Scopes,
+        Records::Marks,
+        Records::Blocks,
+        Records::Specifiers,
+        Records::Layers,
+        Records::Pointers,
+        Records::Suffixes,
+        Records::Declarators,
+        Records::Members,
+        Records::Enumerators,
+        Records::Params,
+        Records::Initializers,
+        Records::InitDeclarators,
+        Records::Attributes,
+    ];
+
+    /// The size of a record of the table.
+    pub fn size(self) -> u32 {
+        use declare::{
+            Attribute, Declarator, EnumeratorDecl, InitDeclarator, Initializer, Layer, MemberDecl, ParamDecl, Suffix,
+        };
+        (match self {
+            Records::Statements => core::mem::size_of::<Stmt>(),
+            Records::Next | Records::Marks | Records::Pointers => 4,
+            Records::Expressions => core::mem::size_of::<expr::Expr>(),
+            Records::Spans => core::mem::size_of::<declare::Span>(),
+            Records::Arguments => core::mem::size_of::<expr::Arg>(),
+            Records::Scopes => core::mem::size_of::<ScopeEntry>(),
+            Records::Blocks => core::mem::size_of::<declare::Declaration>(),
+            Records::Specifiers => core::mem::size_of::<declare::Specifiers>(),
+            Records::Layers => core::mem::size_of::<Layer>(),
+            Records::Suffixes => core::mem::size_of::<Suffix>(),
+            Records::Declarators => core::mem::size_of::<Declarator>(),
+            Records::Members => core::mem::size_of::<MemberDecl>(),
+            Records::Enumerators => core::mem::size_of::<EnumeratorDecl>(),
+            Records::Params => core::mem::size_of::<ParamDecl>(),
+            Records::Initializers => core::mem::size_of::<Initializer>(),
+            Records::InitDeclarators => core::mem::size_of::<InitDeclarator>(),
+            Records::Attributes => core::mem::size_of::<Attribute>(),
+        }) as u32
+    }
+}
+
+/// Where each table of a body's region begins, and the region's size. A region is laid
+/// out by a body's token count alone, before anything is read: every record is read
+/// from at least one token, so a table holds at most as many records as the body has
+/// tokens, and a context that needs more reports [`BodyErrorKind::OutOfStorage`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Layout {
+    /// Per table, the byte offset of its first record from the region's start.
+    pub offsets: [u32; RECORDS],
+    /// The number of tokens the region is laid out for: the records each table holds.
+    pub capacity: u32,
+    pub bytes: u32,
+}
+
+impl Layout {
+    /// The layout of the region of a body of `tokens` tokens.
+    pub fn of(tokens: u32) -> Self {
+        let mut offsets = [0; RECORDS];
+        let mut at = 0u64;
+        for (table, records) in Records::ALL.iter().enumerate() {
+            let size = records.size();
+            at = (at + 7) & !7;
+            offsets[table] = at as u32;
+            at += u64::from(size) * u64::from(tokens);
+        }
+        Layout { offsets, capacity: tokens, bytes: at as u32 }
+    }
+
+    /// The table of [`Records`] the declaration grammar's `table` is.
+    pub fn table(table: declare::Table) -> usize {
+        Records::Specifiers as usize + table as usize
+    }
+}
+
+/// A body the device's kernel reads: its tokens, the braces included, and where its
+/// region of memory begins in the kernel's regions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(C)]
+pub struct Body {
+    pub start: u32,
+    pub end: u32,
+    pub region: u32,
+}
+
+/// What reading a body on the device came to: [`READ`] when it was read whole;
+/// otherwise the error's words as [`BodyError::code`] numbers them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(C)]
+pub struct Status {
+    pub read: u32,
+    pub kind: u32,
+    pub nested: u32,
+    pub at: u32,
+}
+
+impl Status {
+    /// The reading a body that was read whole reports.
+    pub const READ: Status = Status { read: READ, kind: 0, nested: 0, at: 0 };
+}
+
+/// `Status::read` of a body that was read whole.
+pub const READ: u32 = 1;
+
+/// The arrays the body kernel reads and writes.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct BodyParams {
+    pub tokens: *const crate::pp::expand::PpToken,
+    pub token_count: u32,
+    pub slab: declare::Slab,
+    /// The expansion's spelling arena, which the tokens of
+    /// [`crate::pp::expand::SPELLING_ARENA`] file read.
+    pub arena: *const u8,
+    pub bodies: *const Body,
+    pub body_count: u32,
+    /// The unit's typedef names, an open-addressed table with zero for a free slot.
+    pub typedefs: *const u64,
+    pub typedef_capacity: u32,
+    /// The regions of the bodies, each at its [`Body::region`].
+    pub regions: *mut u8,
+    /// Per body, [`RECORDS`] lengths: how many records each of its tables holds.
+    pub lens: *mut u32,
+    pub statuses: *mut Status,
+    /// The counter the threads take bodies from.
+    pub taken: *mut u32,
+}
+
+/// An expression kind's number in a body error's code: [`BodyErrorKind::Expression`]'s
+/// kind, plus [`EXPRESSION_KINDS`] when it is a declaration's kind.
+pub const EXPRESSION_KINDS: u32 = 1000;
+
+/// A declaration kind's number within an expression's, in a body error's code.
+pub const DECLARATION_IN_EXPRESSION: u32 = 2000;
+
+impl BodyError {
+    /// The error as a device reports it in words: the kind's number ([`BodyErrorKind::code`]),
+    /// the number of the kind a kind of the expression or declaration grammar nests, and
+    /// the token.
+    pub fn code(self) -> (u32, u32, u32) {
+        let nested = match self.kind {
+            BodyErrorKind::Expression(ExprErrorKind::Declaration(found)) => DECLARATION_IN_EXPRESSION + found.code(),
+            BodyErrorKind::Expression(found) => EXPRESSION_KINDS + found.code(),
+            BodyErrorKind::Declaration(found) => found.code(),
+            _ => 0,
+        };
+        (self.kind.code(), nested, self.at)
+    }
+
+    /// The error of the words a device reported: none when `kind` is not one.
+    pub fn from_code(kind: u32, nested: u32, at: u32) -> Option<BodyError> {
+        let kind = match kind {
+            0 => return None,
+            1 => BodyErrorKind::UnexpectedToken,
+            2 => BodyErrorKind::CutShort,
+            3 => BodyErrorKind::Unbalanced,
+            4 => BodyErrorKind::Misplaced,
+            5 => {
+                let declaration = nested >= DECLARATION_IN_EXPRESSION;
+                let number = if declaration { nested - DECLARATION_IN_EXPRESSION } else { nested - EXPRESSION_KINDS };
+                let found = if declaration {
+                    ExprErrorKind::Declaration(DeclareErrorKind::from_code(number)?)
+                } else {
+                    ExprErrorKind::from_code(number)?
+                };
+                BodyErrorKind::Expression(found)
+            }
+            6 => BodyErrorKind::Declaration(DeclareErrorKind::from_code(nested)?),
+            7 => BodyErrorKind::TooDeep,
+            8 => BodyErrorKind::OutOfStorage,
+            _ => return None,
+        };
+        Some(BodyError { kind, at })
+    }
+}
+
+impl BodyErrorKind {
+    /// The kind's number as a device reports it.
+    pub fn code(self) -> u32 {
+        match self {
+            BodyErrorKind::UnexpectedToken => 1,
+            BodyErrorKind::CutShort => 2,
+            BodyErrorKind::Unbalanced => 3,
+            BodyErrorKind::Misplaced => 4,
+            BodyErrorKind::Expression(_) => 5,
+            BodyErrorKind::Declaration(_) => 6,
+            BodyErrorKind::TooDeep => 7,
+            BodyErrorKind::OutOfStorage => 8,
+        }
+    }
+}
+
+impl ExprErrorKind {
+    /// The kind's number within a body error's code; a declaration's kind is [`u32::MAX`], carried separately.
+    pub fn code(self) -> u32 {
+        match self {
+            ExprErrorKind::NoOperand => 0,
+            ExprErrorKind::CutShort => 1,
+            ExprErrorKind::Unbalanced => 2,
+            ExprErrorKind::UnexpectedToken => 3,
+            ExprErrorKind::Declaration(_) => u32::MAX,
+            ExprErrorKind::TooDeep => 4,
+            ExprErrorKind::OutOfStorage => 5,
+        }
+    }
+
+    /// The kind of its number, as [`Self::code`] numbers it.
+    pub fn from_code(code: u32) -> Option<ExprErrorKind> {
+        Some(match code {
+            0 => ExprErrorKind::NoOperand,
+            1 => ExprErrorKind::CutShort,
+            2 => ExprErrorKind::Unbalanced,
+            3 => ExprErrorKind::UnexpectedToken,
+            4 => ExprErrorKind::TooDeep,
+            5 => ExprErrorKind::OutOfStorage,
+            _ => return None,
+        })
+    }
+}
+
 /// The tables the body grammar reads and writes: the expression grammar's context, with
 /// a table of statements and one of the block declarations.
 pub trait Context: declare::Context + expr::Context {

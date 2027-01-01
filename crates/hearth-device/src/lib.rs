@@ -9,6 +9,7 @@
 #![cfg_attr(not(feature = "host"), feature(asm_experimental_arch))]
 #![cfg_attr(not(feature = "host"), feature(stdarch_nvptx))]
 
+pub mod body;
 pub mod declare;
 #[cfg(not(feature = "host"))]
 pub mod index;

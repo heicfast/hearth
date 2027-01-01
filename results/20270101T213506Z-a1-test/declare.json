@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "path": "/tmp/hearth/tests/data/macros.c",
+  "tokens": 247,
+  "declarations": 23,
+  "records": 119,
+  "host_ns": 32515,
+  "typedef_launches": 1,
+  "typedef_names": 12,
+  "kernels": [
+    "hearth_declare_typedefs",
+    "hearth_declare_count",
+    "hearth_declare_write"
+  ],
+  "clock": {
+    "policy": "any",
+    "settled_mhz": 780,
+    "waited_ms": 0,
+    "first": [
+      780,
+      750
+    ],
+    "steady": [
+      1590,
+      1590
+    ]
+  },
+  "ok": false,
+  "differences": [
+    "reading 1: the typedef table has no free slot",
+    "reading 2: the typedef table has no free slot",
+    "reading 3: the typedef table has no free slot",
+    "reading 4: the typedef table has no free slot",
+    "reading 5: the typedef table has no free slot",
+    "reading 6: the typedef table has no free slot",
+    "reading 7: the typedef table has no free slot",
+    "reading 8: the typedef table has no free slot",
+    "reading 9: the typedef table has no free slot",
+    "reading 10: the typedef table has no free slot",
+    "reading 11: the typedef table has no free slot",
+    "reading 12: the typedef table has no free slot",
+    "reading 13: the typedef table has no free slot",
+    "reading 14: the typedef table has no free slot",
+    "reading 15: the typedef table has no free slot",
+    "reading 16: the typedef table has no free slot"
+  ],
+  "calls": [
+    {
+      "upload_ns": 362912,
+      "typedef_ns": 61933571,
+      "count_ns": 2508184,
+      "write_ns": 4010509,
+      "download_ns": 170633,
+      "total_ns": 69190840
+    }
+  ]
+}

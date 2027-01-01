@@ -443,6 +443,29 @@ pub struct Slab {
 /// rows out into `bases`, and the writing kernel stores each record at its table's
 /// base for the declaration. An error is packed as the kind in the low eight bits and
 /// the token in the rest.
+impl DeclareErrorKind {
+    /// The kind's number as a device reports it; none has 0.
+    pub fn code(self) -> u32 {
+        self as u32 + 1
+    }
+
+    /// The kind of its number, as [`Self::code`] numbers it; 0 is none.
+    pub fn from_code(code: u32) -> Option<Self> {
+        Some(match code {
+            0 => return None,
+            1 => DeclareErrorKind::UnexpectedToken,
+            2 => DeclareErrorKind::NoName,
+            3 => DeclareErrorKind::CutShort,
+            4 => DeclareErrorKind::OpenList,
+            5 => DeclareErrorKind::NoTerminator,
+            6 => DeclareErrorKind::NotAFunction,
+            7 => DeclareErrorKind::OldStyle,
+            8 => DeclareErrorKind::TooDeep,
+            _ => DeclareErrorKind::OutOfStorage,
+        })
+    }
+}
+
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct DeclareParams {
@@ -480,28 +503,15 @@ pub struct DeclareParams {
 }
 
 impl DeclareParams {
-    /// An error packed for `errors`.
+    /// An error packed for `errors`: the kind's number in the low byte, the token above.
     pub fn pack(error: DeclareError) -> u32 {
-        (error.kind as u32) | (error.at << 8)
+        error.kind.code() | (error.at << 8)
     }
 
     /// The error packed in `word`, when there is one.
     pub fn unpack(word: u32) -> Option<DeclareError> {
-        let kind = (word & 0xff) as u8;
-        let at = word >> 8;
-        let kind = match kind {
-            0 => return None,
-            1 => DeclareErrorKind::UnexpectedToken,
-            2 => DeclareErrorKind::NoName,
-            3 => DeclareErrorKind::CutShort,
-            4 => DeclareErrorKind::OpenList,
-            5 => DeclareErrorKind::NoTerminator,
-            6 => DeclareErrorKind::NotAFunction,
-            7 => DeclareErrorKind::OldStyle,
-            8 => DeclareErrorKind::TooDeep,
-            _ => DeclareErrorKind::OutOfStorage,
-        };
-        Some(DeclareError { kind, at })
+        let kind = DeclareErrorKind::from_code(word & 0xff)?;
+        Some(DeclareError { kind, at: word >> 8 })
     }
 }
 
@@ -1749,5 +1759,30 @@ mod tests {
         host.room = Some(0);
         let error = Parser::new(&mut host, Span { start: 0, end: 3 }).declaration().unwrap_err();
         assert_eq!(error.kind, DeclareErrorKind::OutOfStorage);
+    }
+}
+
+#[cfg(test)]
+mod error_code_tests {
+    use super::{DeclareError, DeclareErrorKind, DeclareParams};
+
+    #[test]
+    fn every_error_packs_and_unpacks() {
+        let kinds = [
+            DeclareErrorKind::UnexpectedToken,
+            DeclareErrorKind::NoName,
+            DeclareErrorKind::CutShort,
+            DeclareErrorKind::OpenList,
+            DeclareErrorKind::NoTerminator,
+            DeclareErrorKind::NotAFunction,
+            DeclareErrorKind::OldStyle,
+            DeclareErrorKind::TooDeep,
+            DeclareErrorKind::OutOfStorage,
+        ];
+        for kind in kinds {
+            let error = DeclareError { kind, at: 0x1234 };
+            assert_eq!(DeclareParams::unpack(DeclareParams::pack(error)), Some(error), "{kind:?}");
+        }
+        assert_eq!(DeclareParams::unpack(0), None);
     }
 }

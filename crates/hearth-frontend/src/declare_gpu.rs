@@ -9,8 +9,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use hearth_abi::declare::{
-    Attribute, DeclareParams, EnumeratorDecl, InitDeclarator, Initializer, Layer, MemberDecl, ParamDecl, Slab,
-    Specifiers, Suffix, TABLES,
+    Attribute, DeclareError, DeclareParams, EnumeratorDecl, InitDeclarator, Initializer, Layer, MemberDecl, ParamDecl,
+    Slab, Specifiers, Suffix, TABLES,
 };
 use hearth_abi::index::Declaration;
 use hearth_abi::pp::expand::PpToken;
@@ -41,8 +41,16 @@ pub enum DeclareGpuError {
     Gpu(hearth_gpu::Error),
     /// The typedef names kept growing after [`MOST_TYPEDEF_LAUNCHES`] launches.
     TypedefsDidNotSettle,
-    /// The typedef table has no free slot for a name.
-    TypedefTableFull,
+    /// A declaration's typedef names did not enter the table: the table holds no free
+    /// slot on the name's probe path, or the declaration holds more records than the
+    /// kernel keeps. The declaration, its error, the names the table holds and its
+    /// capacity are named.
+    TypedefsDidNotEnter {
+        declaration: usize,
+        error: DeclareError,
+        names: usize,
+        capacity: u32,
+    },
 }
 
 impl fmt::Display for DeclareGpuError {
@@ -52,7 +60,10 @@ impl fmt::Display for DeclareGpuError {
             DeclareGpuError::TypedefsDidNotSettle => {
                 write!(f, "the typedef names did not settle in {MOST_TYPEDEF_LAUNCHES} launches")
             }
-            DeclareGpuError::TypedefTableFull => write!(f, "the typedef table has no free slot"),
+            DeclareGpuError::TypedefsDidNotEnter { declaration, error, names, capacity } => write!(
+                f,
+                "declaration {declaration}'s typedef names did not enter the table: {error:?}; the table holds {names} of {capacity}"
+            ),
         }
     }
 }
@@ -400,14 +411,28 @@ impl GpuDeclarer {
         let mut typedef_ns = 0u128;
         let mut launches = 0u32;
         let mut known = names.iter().filter(|&&name| name != 0).count();
+        // The error words start clear: a kernel writes one only for a declaration that
+        // does not read, and a word of the reading before must not be read again.
+        self.scratch.errors.upload(&vec![0u32; declarations]).map_err(gpu)?;
         loop {
             typedef_ns += self.launch(0, &params, blocks).map_err(gpu)?;
             launches += 1;
             self.scratch.typedefs.download(&mut names).map_err(gpu)?;
             let mut errors = vec![0u32; declarations];
             self.scratch.errors.download_prefix(&mut errors).map_err(gpu)?;
-            if errors.iter().any(|&error| error != 0) {
-                return Err(DeclareGpuError::TypedefTableFull);
+            if let Some((declaration, error)) = errors
+                .iter()
+                .zip(0..)
+                .filter_map(|(&word, declaration)| DeclareParams::unpack(word).map(|error| (declaration, error)))
+                .next()
+            {
+                let names = names.iter().filter(|&&name| name != 0).count();
+                return Err(DeclareGpuError::TypedefsDidNotEnter {
+                    declaration,
+                    error,
+                    names,
+                    capacity: self.scratch.typedef_capacity,
+                });
             }
             let found = names.iter().filter(|&&name| name != 0).count();
             if found == known {

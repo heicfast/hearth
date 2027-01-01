@@ -179,8 +179,17 @@ walk is the reference for the GPU passes.
       signed types of equal width, a qualified array's decay losing the element's
       qualifiers, the conditional's composite pointer type, and the overflow builtins'
       `_Bool` result.
-- [ ] The device body pass: one thread a body with work stealing, the typed trees
-      compared with the host's (`docs/adr/0007-function-bodies.md`).
+- [x] The statements and expressions of bodies read on the device
+      (`hearth_device::body`): one thread a body taken from a counter, each body's
+      records in a region of global memory its token count lays out
+      (`hearth_abi::body::Layout`), its indices the body's own. The kernel's thread
+      body run over host arrays reads all 2,544 bodies of the amalgamation exactly as
+      the host's grammar does — every statement, link, expression, token span,
+      argument and declaration record (`tests/body_gpu.rs`, 47 ms against the host's
+      25 ms; 198 MiB of regions).
+- [ ] The bodies typed on the device: the semantic pass over the device's records with
+      the unit's tables, the typed trees compared with the host's; the T4 run of the
+      reading kernel (`hearth-bench body`) is in the notebook's test mode.
 - [ ] Inline assembly operands read and typed (statements are kept as token ranges);
       compound literals typed with their initializer lists; `va_arg` beyond its type;
       VLAs.
