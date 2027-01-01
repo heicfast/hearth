@@ -1,0 +1,115 @@
+# 0006 — Declarations and parsing: one grammar for the host and the device
+
+## Status
+
+Accepted on 2027-01-01. Stage 4 and stage 5 are built as described here.
+
+## Context
+
+The preprocessor leaves a unit as preprocessed tokens with their structural index
+(`hearth_abi::index`): the nesting before every token, the partner of every brace, the
+external declarations in order, and the body of each function definition. What follows
+turns them into types, symbols and an intermediate representation of every function.
+
+Three properties of C shape the work:
+
+- External declarations bind names in order: a typedef, an enum constant or a struct tag
+  declared earlier is visible to every declaration after it, and two declarations of one
+  name must agree. The binding of names is a sequential fold over the declarations.
+- What a declaration *says* depends on nothing but its own tokens and the names bound
+  before it: the declaration-specifiers, declarators, initializers and member lists can
+  be parsed independently of one another, given the names so far.
+- A function body depends on the declarations before it and on nothing in any other
+  body. The bodies are the bulk of a unit — 2,544 of the amalgamation's 7,116
+  declarations, and nearly all of its tokens — and are independent of one another.
+
+The preprocessor's engine (`hearth_abi::pp::expand`) is one implementation of its rules
+that the host walk and the device workers both run, through a `Context` trait that
+stands for the storage. The host build is the oracle the device is compared with, and
+runs under Miri. The lexer and the preprocessor took that shape and it has held: the
+rules are written once, tested on the host without a GPU, and the device side is only
+storage and launches.
+
+## Decision
+
+### One grammar, two contexts
+
+The grammar of declarations, statements and expressions lives in `hearth_abi::parse`,
+`#![no_std]` and allocation-free, as a recursive-descent parser generic over a
+`Context` trait. The context provides the tokens (the unit's tokens and the index), the
+names bound so far, the arenas the parser writes nodes to, and the error sink. The host
+context is a `Vec`-backed arena; the device context is a region of global memory with a
+capacity, per thread or per warp. The parser writes nodes as indices into the arenas,
+never references, and never recurses on the host stack: its own stack of open
+constructs is an array the context provides, so that nesting is bounded by storage and
+not by a thread's stack. A context whose storage runs short reports it, and the caller
+runs the unit again with more: the rule the expansion workers already follow.
+
+### Stage 4, the declaration pass
+
+1. **Parsing the declarations, in parallel.** One thread a declaration reads its tokens
+   into a declaration node: storage class, type specifiers with the member lists and
+   enumerator lists they contain, qualifiers, attributes (skipped and kept as token
+   ranges), each declarator with its pointers, arrays, parameter lists and the token
+   range of its initializer. Nothing is looked up in this step but the tokens: a
+   typedef name is recognized later. The nodes go to an arena sized by the unit's token
+   count, which bounds them.
+2. **Binding, in order.** One thread folds the declaration nodes in order: it resolves
+   each type specifier against the typedefs and tags so far, completes the member
+   lists into layouts (size, alignment, offsets, bit-field allocation as the System V
+   ABI lays them out), evaluates enumerator values and array bounds as constant
+   expressions, and binds each declarator's name: an object, a function with its
+   signature, a typedef, an enumerator, a tag. Two declarations of one name must
+   agree; a disagreement is an error with both positions. The result is the unit's
+   type table and symbol table, in device memory, which every function body reads.
+3. **Initializers.** An initializer is parsed with its declarator's type: braces nest
+   by the type's structure, designators name members and elements, and the constant
+   expressions of an object with static storage duration are evaluated here; the
+   initializers of automatic objects are expressions of the body's scope and are parsed
+   with it.
+
+The fold is sequential and cheap: thousands of declarations against millions of tokens.
+It runs on one device thread, as the skeleton walk of the preprocessor does.
+
+### Stage 5, parsing the bodies
+
+One thread a function definition parses its body's statements and expressions into the
+arena, with the type table and the names bound before the function: every expression
+node carries its type, with the conversions C applies made explicit — the integer
+promotions, the usual arithmetic conversions, the decay of arrays and functions to
+pointers, the conversions of assignments, arguments and returns, and the lvalue
+conversions. Labels, `goto`, `switch` cases and the initializers of automatic objects
+are resolved within the body. Inline assembly is kept as its token range with its
+operands parsed. A function whose arena runs short is parsed again over a larger one.
+
+The arena of a function is sized from its body's token count: a node for a token at
+most, and a few words a node. A unit's arenas are laid out in one device allocation by
+a prefix sum over the body sizes.
+
+### The host as the oracle, and gcc as the oracle of the oracle
+
+The host context runs the same parser in the tests: the amalgamation and the corpus
+parse to the same nodes on both sides, compared as the expansions are. What the nodes
+*mean* — layouts, enumerator values, offsets, the types of expressions — is checked
+against GCC, the reference compiler the project measures itself by:
+
+- For every struct and union of a unit, a generated program prints `sizeof` and the
+  `offsetof` of every member, and the fold's layout must agree, bit-fields included.
+- For enumerator values, array bounds and the values of static initializers, the same.
+
+A difference is a defect in Hearth unless GCC's behaviour is an extension Hearth does
+not claim; the record of each comparison names the units it ran on.
+
+## Consequences
+
+- The rules are written once and tested without a GPU; the device code is storage and
+  launches, measured on a T4 against the host.
+- The parser's recursion is explicit, so the device kernels hold no hidden stack:
+  what a thread uses is in its context, and a unit too large for a context is a
+  reported condition, not a fault.
+- Stage 4's fold is on one thread; its cost is the number of declarations, not of
+  tokens. Should it come to matter, the fold's independence within a declaration's own
+  tokens is what a finer parallelism would use.
+- The intermediate representation is a typed syntax tree with explicit conversions,
+  enough for `-O0` code generation and a sound base for an optimizer tier later; the
+  decision on that tier's IR is deferred to it.
