@@ -287,30 +287,24 @@ fn sm_clock(bus_id: &str) -> Option<u32> {
 /// Brings the GPU to the clock state `policy` asks for, reading the clock after
 /// every step, and returns the last reading and the time taken. A reading is only
 /// taken as settled after two steps that did not change it; without any reading
-/// the policy cannot be pursued and nothing is done.
-fn settle_clock(
-    preprocessor: &mut GpuPreprocessor,
-    walk: &hearth_frontend::pp::HostContext,
-    range: u32,
-    bus_id: &str,
-    policy: ClockArg,
-) -> (Option<u32>, u128) {
+/// the policy cannot be pursued and nothing is done. The load is a run of `load`:
+/// it has to keep the GPU busy without pause, as an expansion does not, its
+/// transfers and host work leaving the GPU idle for more of its time than not.
+fn settle_clock(bus_id: &str, policy: ClockArg, load: &mut dyn FnMut()) -> (Option<u32>, u128) {
     let started = Instant::now();
     let mut reading = sm_clock(bus_id);
     if policy == ClockArg::Any || reading.is_none() {
         return (reading, 0);
     }
     let (budget, least) = match policy {
-        ClockArg::Warm => (Duration::from_secs(12), Duration::from_millis(2500)),
+        ClockArg::Warm => (Duration::from_secs(15), Duration::from_millis(2500)),
         ClockArg::Cold => (Duration::from_secs(30), Duration::from_millis(2500)),
         ClockArg::Any => return (reading, 0),
     };
     let mut flat = 0;
     while started.elapsed() < budget {
         match policy {
-            ClockArg::Warm => {
-                let _ = preprocessor.expand(walk, range);
-            }
+            ClockArg::Warm => load(),
             ClockArg::Cold => std::thread::sleep(Duration::from_millis(250)),
             ClockArg::Any => {}
         }
@@ -1228,12 +1222,12 @@ fn pp_decode(cli: &Cli) -> Result<DecodeReport, Box<dyn std::error::Error>> {
     })
 }
 
-/// Where the GPU's clock is read for a variant: the device, by its PCI name, and
-/// the state it is brought to first.
-#[derive(Debug, Clone)]
+/// Where the GPU's clock is read for a variant: the device, by its PCI name, the
+/// state it is brought to first, and the load that brings it there.
 struct Clocking {
     bus_id: String,
     policy: ClockArg,
+    load: Box<dyn FnMut()>,
 }
 
 /// Expands the unit once with `preprocessor` and records the outcome.
@@ -1244,10 +1238,10 @@ fn variant(
     slabs: &[Vec<u8>],
     range: u32,
     setting: Setting,
-    clocking: &Clocking,
+    clocking: &mut Clocking,
 ) -> Result<Variant, Box<dyn std::error::Error>> {
     let Setting { max_registers, workers, block, layout } = setting;
-    let (settled_mhz, waited_ms) = settle_clock(preprocessor, walk, range, &clocking.bus_id, clocking.policy);
+    let (settled_mhz, waited_ms) = settle_clock(&clocking.bus_id, clocking.policy, &mut clocking.load);
     let before = sm_clock(&clocking.bus_id);
     let device = match preprocessor.expand(walk, range) {
         Ok(device) => device,
@@ -1371,7 +1365,13 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
             hearth_gpu::open_device_with_image(cli.device, &image)?
         };
         let mut preprocessor = GpuPreprocessor::new(&context, &module)?;
-        let clocking = Clocking { bus_id: context.device().pci_bus_id()?, policy: *clock };
+        // The load that raises the GPU's clock: the unit's lexing, run after run.
+        let slab = Slab::new(&walk.file_sources())?;
+        let mut lexer = GpuLexer::new(&context, &module)?;
+        let load = Box::new(move || {
+            let _ = lexer.lex_slab_counted(&slab);
+        });
+        let mut clocking = Clocking { bus_id: context.device().pci_bus_id()?, policy: *clock, load };
         for wave in &waves {
             preprocessor.set_wave(*wave);
             for block in &blocks {
@@ -1385,7 +1385,7 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
                         &slabs,
                         *range,
                         Setting { max_registers: *registers, workers: *wave, block: *block, layout: *layout },
-                        &clocking,
+                        &mut clocking,
                     )?);
                 }
             }
