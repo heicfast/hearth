@@ -388,8 +388,24 @@ fn failed_variant(differences: Vec<String>, setting: Setting) -> Variant {
         rounds: 0,
         difference_count: differences.len(),
         differences,
-        device_ns: SingleCall { upload_ns: 0, marks_ns: 0, kernels_ns: 0, download_ns: 0, total_ns: 0 },
-        steady_ns: SingleCall { upload_ns: 0, marks_ns: 0, kernels_ns: 0, download_ns: 0, total_ns: 0 },
+        device_ns: SingleCall {
+            upload_ns: 0,
+            lex_ns: 0,
+            decode_ns: 0,
+            marks_ns: 0,
+            kernels_ns: 0,
+            download_ns: 0,
+            total_ns: 0,
+        },
+        steady_ns: SingleCall {
+            upload_ns: 0,
+            lex_ns: 0,
+            decode_ns: 0,
+            marks_ns: 0,
+            kernels_ns: 0,
+            download_ns: 0,
+            total_ns: 0,
+        },
         init_ticks: 0,
         expand_ticks: 0,
         op_ticks: [0; OP_KINDS],
@@ -603,6 +619,9 @@ struct KernelTimes {
 #[derive(Serialize, Default)]
 struct SingleCall {
     upload_ns: u128,
+    /// Of the upload: the lexing and the directive decoding.
+    lex_ns: u128,
+    decode_ns: u128,
     marks_ns: u128,
     kernels_ns: u128,
     download_ns: u128,
@@ -625,6 +644,8 @@ fn kernel_times(bench: &BenchRun) -> Vec<KernelTimes> {
 fn single_call(timing: hearth_frontend::Timing) -> SingleCall {
     SingleCall {
         upload_ns: nanos(timing.upload),
+        lex_ns: nanos(timing.lex),
+        decode_ns: nanos(timing.decode),
         marks_ns: nanos(timing.marks),
         kernels_ns: nanos(timing.kernels),
         download_ns: nanos(timing.download),
@@ -809,6 +830,8 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
                 tokens: bench.token_count as usize,
                 single_call_ns: SingleCall {
                     upload_ns: nanos(single.timing.upload),
+                    lex_ns: nanos(single.timing.lex),
+                    decode_ns: nanos(single.timing.decode),
                     marks_ns: nanos(single.timing.marks),
                     kernels_ns: nanos(single.timing.kernels),
                     download_ns: nanos(single.timing.download),
@@ -1051,6 +1074,8 @@ fn slab(cli: &Cli) -> Result<SlabReport, Box<dyn std::error::Error>> {
         .collect();
     let single_call_ns = Some(SingleCall {
         upload_ns: nanos(output.timing.upload),
+        lex_ns: nanos(output.timing.lex),
+        decode_ns: nanos(output.timing.decode),
         marks_ns: nanos(output.timing.marks),
         kernels_ns: nanos(output.timing.kernels),
         download_ns: nanos(output.timing.download),

@@ -251,6 +251,10 @@ fn check_status(status: u32, count: u32, capacity: u32) -> Result<()> {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Timing {
     pub upload: Duration,
+    /// Of the upload: the lexing of the slab, and the decoding of the directives;
+    /// zero for the lexer itself.
+    pub lex: Duration,
+    pub decode: Duration,
     /// The kernel marking where the expansion's tasks may start, with the download
     /// of its marks; zero for the lexer.
     pub marks: Duration,
@@ -561,7 +565,15 @@ impl GpuLexer {
             tokens,
             slab: slab.clone(),
             warnings,
-            timing: Timing { upload, marks: Duration::ZERO, kernels, download, total },
+            timing: Timing {
+                upload,
+                lex: Duration::ZERO,
+                decode: Duration::ZERO,
+                marks: Duration::ZERO,
+                kernels,
+                download,
+                total,
+            },
         })
     }
 

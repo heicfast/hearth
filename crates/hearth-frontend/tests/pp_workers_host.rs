@@ -197,6 +197,8 @@ fn expand(unit: &Unit, range: u32) -> DeviceExpansion {
         rounds,
         timing: Timing {
             upload: Duration::ZERO,
+            lex: Duration::ZERO,
+            decode: Duration::ZERO,
             marks: Duration::ZERO,
             kernels: Duration::ZERO,
             download: Duration::ZERO,

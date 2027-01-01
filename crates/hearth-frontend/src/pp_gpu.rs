@@ -243,6 +243,8 @@ impl GpuPreprocessor {
             lex: lexed.timing,
             decode: Timing {
                 upload: Duration::ZERO,
+                lex: Duration::ZERO,
+                decode: Duration::ZERO,
                 marks: Duration::ZERO,
                 kernels,
                 download: download_started.elapsed(),
@@ -1221,7 +1223,15 @@ impl GpuPreprocessor {
             waves,
             shared: data.shared,
             rounds,
-            timing: Timing { upload: uploaded, marks: marked, kernels, download: downloads, total: started.elapsed() },
+            timing: Timing {
+                upload: uploaded,
+                lex: decoded.lex.total,
+                decode: decoded.decode.total,
+                marks: marked,
+                kernels,
+                download: downloads,
+                total: started.elapsed(),
+            },
         })
     }
 }
