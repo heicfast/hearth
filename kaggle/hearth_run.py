@@ -394,7 +394,6 @@ def main() -> int:
                         summary["expand_memcheck"] = True
                     gpu_step(name, command, timeout=900)
                     summary[name] = json.loads(expand_json.read_text())
-
         if mode == "bench":
             probes = ["--input", "tests/data/realistic.c:64", "--iterations", "20"]
             if sqlite.is_file():
@@ -403,6 +402,11 @@ def main() -> int:
             # What two readings of the device's clock differ by: the workers time their
             # operations with them, and their cost belongs in the account.
             gpu_step("probe-clock", [bench, "--device", "0", "probe-clock"], timeout=600)
+            # A unit whose expansion depends on the order its parts are read in: the
+            # workers report where they stop, and the host's walk expands it.
+            counter_json = WORKING / "expand-counter.json"
+            gpu_step("expand-counter", [bench, "--device", "0", "--trace", "--json", str(counter_json), "pp-expand", "--input", "tests/data/counter.c", "--range", "8"], timeout=600)
+            summary["expand-counter"] = json.loads(counter_json.read_text())
             if sqlite.is_file():
                 # The whole of stage 2 on the amalgamation: the host walk, then the
                 # expansion workers over the walk's segments, at three task ranges. At
@@ -461,6 +465,10 @@ def main() -> int:
         for name in ("expand8", "expand64", "expand-input"):
             if summary["ok"] and name in summary:
                 summary["ok"] = expand_ok(summary[name])
+        if summary["ok"] and "expand-counter" in summary:
+            # Every setting took the host's path for the unit and none reported a difference.
+            variants = summary["expand-counter"]["variants"]
+            summary["ok"] = bool(variants) and all(v["expanded_by_host"] and v["ok"] for v in variants)
     except Exception:
         summary["ok"] = False
         summary["error"] = traceback.format_exc()

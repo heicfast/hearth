@@ -350,6 +350,10 @@ struct Variant {
     /// Tasks the workers ran, counting every run again; and the rounds of settling.
     tasks: usize,
     rounds: usize,
+    /// Whether the host's walk expanded the unit: a unit whose expansion depends on
+    /// the order its parts are read in (`__COUNTER__`) is read in order by the walk,
+    /// the workers having reported where they stopped ([`ExpandError::Sequential`]).
+    expanded_by_host: bool,
     /// Differences from the host's expansion, at most sixteen, and their number.
     differences: Vec<String>,
     difference_count: usize,
@@ -380,6 +384,8 @@ struct Variant {
     /// and range, its ticks and its tokens.
     heaviest_retried: Option<HeavyReport>,
     waves: Vec<WaveReport>,
+    /// What kept the variant from being a device expansion, when something did.
+    note: Option<String>,
     ok: bool,
 }
 
@@ -468,6 +474,7 @@ fn failed_variant(differences: Vec<String>, setting: Setting, clock: ClockReport
         packed: layout == hearth_frontend::Layout::Packed,
         tasks: 0,
         rounds: 0,
+        expanded_by_host: false,
         difference_count: differences.len(),
         differences,
         device_ns: SingleCall {
@@ -516,6 +523,7 @@ fn failed_variant(differences: Vec<String>, setting: Setting, clock: ClockReport
         overflows: BTreeMap::new(),
         heaviest_retried: None,
         waves: Vec::new(),
+        note: None,
         ok: false,
     }
 }
@@ -1263,6 +1271,61 @@ fn pp_decode(cli: &Cli) -> Result<DecodeReport, Box<dyn std::error::Error>> {
     })
 }
 
+/// A variant whose unit the host's walk expanded: nothing was compared against the
+/// walk, since its expansion is the result, and `note` says where the workers stopped.
+fn host_variant(setting: Setting, clock: ClockReport, note: String) -> Variant {
+    Variant {
+        max_registers: setting.max_registers,
+        workers: setting.workers,
+        block: setting.block,
+        packed: setting.layout == hearth_frontend::Layout::Packed,
+        tasks: 0,
+        rounds: 0,
+        expanded_by_host: true,
+        difference_count: 0,
+        differences: Vec::new(),
+        device_ns: empty_call(),
+        steady_ns: empty_call(),
+        init_ticks: 0,
+        clock,
+        expand_ticks: 0,
+        op_ticks: [0; OP_KINDS],
+        ops: [0; OP_KINDS],
+        retries: 0,
+        kernel: KernelReport {
+            registers: 0,
+            local_bytes: 0,
+            shared_bytes: 0,
+            max_threads_per_block: 0,
+            blocks_per_multiprocessor: 0,
+        },
+        overflows: BTreeMap::new(),
+        heaviest_retried: None,
+        waves: Vec::new(),
+        note: Some(note),
+        ok: true,
+    }
+}
+
+/// A call that did not happen.
+fn empty_call() -> SingleCall {
+    SingleCall {
+        upload_ns: 0,
+        lex_ns: 0,
+        decode_ns: 0,
+        decode_kernels_ns: 0,
+        decode_download_ns: 0,
+        plan_ns: 0,
+        tables_ns: 0,
+        slab_ns: 0,
+        lexed_ns: 0,
+        marks_ns: 0,
+        kernels_ns: 0,
+        download_ns: 0,
+        total_ns: 0,
+    }
+}
+
 /// Where the GPU's clock is read for a variant: the device, by its PCI name, the
 /// state it is brought to first, and the load that brings it there.
 struct Clocking {
@@ -1286,6 +1349,21 @@ fn variant(
     let before = sm_clock(&clocking.bus_id);
     let mut device = match preprocessor.expand(walk, range) {
         Ok(device) => device,
+        Err(hearth_frontend::ExpandError::Sequential { segment, start, limit }) => {
+            // The unit's expansion depends on the order its parts are read in: the
+            // host's walk reads it in order, and its expansion is the unit's.
+            return Ok(host_variant(
+                Setting { max_registers, workers, block, layout },
+                ClockReport {
+                    policy: clock_policy_name(clocking.policy),
+                    settled_mhz,
+                    waited_ms,
+                    first: [before, sm_clock(&clocking.bus_id)],
+                    steady: [None, None],
+                },
+                format!("the workers stopped at segment {segment}, token {start}, limit {limit}"),
+            ));
+        }
         Err(error) => {
             let clock = ClockReport {
                 policy: clock_policy_name(clocking.policy),
@@ -1333,6 +1411,7 @@ fn variant(
         packed: layout == hearth_frontend::Layout::Packed,
         tasks: device.segments.iter().map(Vec::len).sum(),
         rounds: device.rounds,
+        expanded_by_host: false,
         difference_count: difference_count + again_count,
         differences,
         device_ns: single_call(device.timing),
@@ -1361,6 +1440,7 @@ fn variant(
             op_ticks: Vec::new(),
         }),
         waves: device.waves.iter().map(WaveReport::from).collect(),
+        note: None,
         ok: difference_count == 0,
     })
 }
