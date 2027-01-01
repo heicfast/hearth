@@ -11,7 +11,7 @@ use clap::{Parser, Subcommand};
 use hearth_abi::pp::worker::{OP_KINDS, WorkerStatus};
 use hearth_frontend::BenchRun;
 use hearth_frontend::{
-    DeviceExpansion, GpuLexer, GpuPreprocessor, Shape, Slab, WORKERS, Wave, compare_decode, compare_stages,
+    BLOCK, DeviceExpansion, GpuLexer, GpuPreprocessor, Shape, Slab, WORKERS, Wave, compare_decode, compare_stages,
     device_shapes, first_mismatch, model_slab, model_stages, reference, reference_of_slab, walk_shapes,
 };
 use serde::Serialize;
@@ -125,6 +125,10 @@ enum Command {
         /// the library's.
         #[arg(long, value_delimiter = ',')]
         workers: Vec<usize>,
+        /// Threads per block of the expansion workers, one expansion per value with
+        /// each wave size; the default is the library's.
+        #[arg(long, value_delimiter = ',')]
+        block: Vec<u32>,
     },
     /// Describe the GPU and the kernel module without running anything.
     Info,
@@ -194,6 +198,14 @@ impl From<&Wave> for WaveReport {
     }
 }
 
+/// One setting of the device's expansion, as the bench varies it.
+#[derive(Debug, Clone, Copy)]
+struct Setting {
+    max_registers: u32,
+    workers: usize,
+    block: u32,
+}
+
 /// One expansion of the unit by the device's workers, under one setting.
 #[derive(Serialize)]
 struct Variant {
@@ -201,6 +213,8 @@ struct Variant {
     max_registers: u32,
     /// How many tasks ran in one wave.
     workers: usize,
+    /// The threads per block of the expansion workers.
+    block: u32,
     /// Tasks the workers ran, counting every run again; and the rounds of settling.
     tasks: usize,
     rounds: usize,
@@ -306,10 +320,12 @@ fn differences(device: &DeviceExpansion, expected: &[Shape], slabs: &[Vec<u8>]) 
 }
 
 /// The record of an expansion that did not complete.
-fn failed_variant(differences: Vec<String>, max_registers: u32, workers: usize) -> Variant {
+fn failed_variant(differences: Vec<String>, setting: Setting) -> Variant {
+    let Setting { max_registers, workers, block } = setting;
     Variant {
         max_registers,
         workers,
+        block,
         tasks: 0,
         rounds: 0,
         difference_count: differences.len(),
@@ -1009,12 +1025,12 @@ fn variant(
     expected: &[Shape],
     slabs: &[Vec<u8>],
     range: u32,
-    max_registers: u32,
-    workers: usize,
+    setting: Setting,
 ) -> Result<Variant, Box<dyn std::error::Error>> {
+    let Setting { max_registers, workers, block } = setting;
     let device = match preprocessor.expand(walk, range) {
         Ok(device) => device,
-        Err(error) => return Ok(failed_variant(vec![format!("{error}")], max_registers, workers)),
+        Err(error) => return Ok(failed_variant(vec![format!("{error}")], setting)),
     };
     let kernel = KernelReport {
         registers: device.kernel.registers,
@@ -1027,13 +1043,16 @@ fn variant(
     // Again, with the device's arrays allocated: what a later translation unit costs.
     let again = match preprocessor.expand(walk, range) {
         Ok(again) => again,
-        Err(error) => return Ok(failed_variant(vec![format!("expanding again: {error}")], max_registers, workers)),
+        Err(error) => {
+            return Ok(failed_variant(vec![format!("expanding again: {error}")], setting));
+        }
     };
     let (found_again, again_count) = differences(&again, expected, slabs);
     let differences: Vec<String> = found.into_iter().chain(found_again).take(16).collect();
     Ok(Variant {
         max_registers,
         workers,
+        block,
         tasks: device.segments.iter().map(Vec::len).sum(),
         rounds: device.rounds,
         difference_count: difference_count + again_count,
@@ -1062,7 +1081,7 @@ fn variant(
 /// Expands a unit on the GPU after a host walk, once per setting, and compares each
 /// expansion with the host's.
 fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
-    let Command::PpExpand { inputs, range, max_registers, workers } = &cli.command else {
+    let Command::PpExpand { inputs, range, max_registers, workers, block } = &cli.command else {
         return Err("not a pp-expand command".into());
     };
     let main = inputs.canonicalize()?;
@@ -1076,6 +1095,7 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
     let expected = walk_shapes(&expansion.output, walk.arena(), &slabs);
     let waves: Vec<usize> =
         if workers.is_empty() { vec![WORKERS] } else { workers.iter().map(|wave| (*wave).max(1)).collect() };
+    let blocks: Vec<u32> = if block.is_empty() { vec![BLOCK] } else { block.to_vec() };
     let mut variants = Vec::new();
     for registers in max_registers {
         let (context, module) = if *registers == 0 {
@@ -1090,14 +1110,27 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
         let mut preprocessor = GpuPreprocessor::new(&context, &module)?;
         for wave in &waves {
             preprocessor.set_wave(*wave);
-            variants.push(variant(&mut preprocessor, &walk, &expected, &slabs, *range, *registers, *wave)?);
+            for block in &blocks {
+                preprocessor.set_block(*block)?;
+                variants.push(variant(
+                    &mut preprocessor,
+                    &walk,
+                    &expected,
+                    &slabs,
+                    *range,
+                    Setting { max_registers: *registers, workers: *wave, block: *block },
+                )?);
+            }
         }
     }
     let differences: Vec<String> = variants
         .iter()
         .flat_map(|variant| {
             variant.differences.iter().map(move |difference| {
-                format!("registers {}, wave {}: {difference}", variant.max_registers, variant.workers)
+                format!(
+                    "registers {}, wave {}, block {}: {difference}",
+                    variant.max_registers, variant.workers, variant.block
+                )
             })
         })
         .take(16)

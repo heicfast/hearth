@@ -10,14 +10,17 @@
 
 #[cfg(not(feature = "host"))]
 use crate::lex::scan;
-use crate::simt::{DeviceSource, block_idx, thread_idx};
+use crate::simt::{DeviceSource, block_dim, block_idx, thread_idx};
 #[cfg(not(feature = "host"))]
 use hearth_abi::pp::MAX_PARAMS;
+#[cfg(not(feature = "host"))]
+use hearth_abi::pp::PpParams;
 use hearth_abi::pp::directive::VARIADIC_NONE;
 #[cfg(not(feature = "host"))]
 use hearth_abi::pp::directive::{DefineError, DirectiveKind, DirectiveRecord, decode_define, directive_kind};
 use hearth_abi::pp::expand::NameHasher;
 use hearth_abi::pp::expand::{Builtin, Context, Expander, Macro, NO_HIDE, PpError, PpToken, SPELLING_ARENA, TokenList};
+use hearth_abi::pp::expr;
 use hearth_abi::pp::hide;
 #[cfg(feature = "host")]
 use hearth_abi::pp::worker::Task;
@@ -26,7 +29,6 @@ use hearth_abi::pp::worker::{
     OP_LOOKUP, OP_NAME, OP_PASTE, OP_SMALL, OP_SPELL, OP_STRINGIZE, OP_WRITE, SegmentRecord, Span, WorkerParams,
     WorkerResult, WorkerStatus, name_slot,
 };
-use hearth_abi::pp::{PpParams, expr};
 use hearth_abi::tokenizer;
 use hearth_abi::tokenizer::Source as _;
 use hearth_abi::{FLAG_STARTS_LINE, Token, TokenKind};
@@ -1052,7 +1054,7 @@ pub unsafe fn hearth_pp_expand(p: &WorkerParams) {
 /// The worker of the calling thread, or nothing when the thread has no task.
 unsafe fn expand_tasks(p: &WorkerParams) {
     unsafe {
-        let w = block_idx() * PpParams::BLOCK + thread_idx();
+        let w = block_idx() * block_dim() + thread_idx();
         if w >= p.task_count {
             return;
         }
@@ -1107,7 +1109,7 @@ pub unsafe fn hearth_pp_gather(p: &GatherParams) {
 
 unsafe fn gather(p: &GatherParams) {
     unsafe {
-        let t = block_idx() * PpParams::BLOCK + thread_idx();
+        let t = block_idx() * block_dim() + thread_idx();
         // The last slot whose offset is at or before `position`: the one holding it.
         let slot_of = |offsets: *const u32, position: u32| -> u32 {
             let (mut low, mut high) = (0u32, p.slots);

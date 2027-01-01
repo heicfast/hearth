@@ -25,7 +25,8 @@ use crate::pp_workers::{
 pub const DECODE_KERNEL_NAMES: [&str; 3] =
     ["hearth_pp_mark_directives", "hearth_pp_scan_dir_blocks", "hearth_pp_decode_directives"];
 
-const BLOCK: u32 = 256;
+/// Threads per block of the kernels, and of the expansion workers unless set otherwise.
+pub const BLOCK: u32 = 256;
 
 struct Kernels {
     mark: Function,
@@ -114,6 +115,10 @@ pub struct GpuPreprocessor {
     large: Option<RetryWorkers>,
     /// How many tasks run in one wave.
     wave: usize,
+    /// Threads per block of the expansion workers: how many threads a multiprocessor
+    /// holds is the register file's, and the block size decides how the blocks spread
+    /// over the multiprocessors when a wave is small.
+    block: u32,
 }
 
 /// The directive pass over one slab.
@@ -149,12 +154,23 @@ impl GpuPreprocessor {
             medium: None,
             large: None,
             wave: WORKERS,
+            block: BLOCK,
         })
     }
 
     /// Sets how many tasks run in one wave.
     pub fn set_wave(&mut self, tasks: usize) {
         self.wave = tasks.max(1);
+    }
+
+    /// Sets the threads per block of the expansion workers: a multiple of 32 from 32
+    /// to [`BLOCK`].
+    pub fn set_block(&mut self, threads: u32) -> std::result::Result<(), ExpandError> {
+        if threads == 0 || threads > BLOCK || threads % 32 != 0 {
+            return Err(ExpandError::Block(threads));
+        }
+        self.block = threads;
+        Ok(())
     }
 
     /// Lexes the files as one slab and decodes their directives.
@@ -518,6 +534,7 @@ impl RetryWorkers {
         gather: &Function,
         base: &hearth_abi::pp::worker::WorkerParams,
         tasks: &[Task],
+        block: u32,
     ) -> std::result::Result<Vec<Retry>, ExpandError> {
         let params = hearth_abi::pp::worker::WorkerParams {
             task_count: tasks.len() as u32,
@@ -539,7 +556,7 @@ impl RetryWorkers {
             ..*base
         };
         self.tasks.upload_prefix(tasks)?;
-        unsafe { kernel.launch(tasks.len().div_ceil(BLOCK as usize).max(1) as u32, BLOCK, 0, &params)? };
+        unsafe { kernel.launch(tasks.len().div_ceil(block as usize).max(1) as u32, block, 0, &params)? };
         context.synchronize()?;
         let mut reports = vec![WorkerResult::PENDING; tasks.len()];
         self.results.download_prefix(&mut reports)?;
@@ -882,7 +899,9 @@ impl GpuPreprocessor {
                 };
                 let part = Instant::now();
                 let launched = Instant::now();
-                unsafe { kernel.launch(tasks.len().div_ceil(BLOCK as usize).max(1) as u32, BLOCK, 0, &params)? };
+                unsafe {
+                    kernel.launch(tasks.len().div_ceil(self.block as usize).max(1) as u32, self.block, 0, &params)?
+                };
                 self.context.synchronize()?;
                 kernels += launched.elapsed();
                 wave.kernel_ns = nanos(part.elapsed());
@@ -949,9 +968,14 @@ impl GpuPreprocessor {
                             slot.insert(RetryWorkers::new(&context, WorkerCapacity::medium(), RETRY_WORKERS)?)
                         }
                     };
-                    for ((slot, task), (report, output)) in
-                        batch.iter().zip(medium.run(&context, kernel, &self.kernels.gather, &params, &tasks)?)
-                    {
+                    for ((slot, task), (report, output)) in batch.iter().zip(medium.run(
+                        &context,
+                        kernel,
+                        &self.kernels.gather,
+                        &params,
+                        &tasks,
+                        self.block,
+                    )?) {
                         account(report);
                         let (report, output) = if report.status & OVERFLOW != 0 {
                             let large = match &mut self.large {
@@ -960,7 +984,7 @@ impl GpuPreprocessor {
                             };
                             alone += 1;
                             large
-                                .run(&context, kernel, &self.kernels.gather, &params, &[*task])?
+                                .run(&context, kernel, &self.kernels.gather, &params, &[*task], self.block)?
                                 .pop()
                                 .ok_or(ExpandError::MissingReport)?
                         } else {

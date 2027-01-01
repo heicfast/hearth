@@ -34,6 +34,11 @@ pub fn block_idx() -> u32 {
     position().0
 }
 
+#[inline(always)]
+pub fn block_dim() -> u32 {
+    position().2
+}
+
 /// The host build's stand-in for the device's clock counter: it advances by one per
 /// call, so that tests can check the readings' order and nothing else.
 pub fn clock64() -> u64 {

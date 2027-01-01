@@ -368,6 +368,13 @@ def main() -> int:
                     expand_json = WORKING / f"{name}.json"
                     gpu_step(name, [bench, "--device", "0", "--trace", "--json", str(expand_json), "pp-expand", "--input", str(sqlite), "--range", task_range, *settings.get(task_range, [])], timeout=1800)
                     summary[name] = json.loads(expand_json.read_text())
+                # How many threads share a multiprocessor: the same tasks in waves of
+                # 10,240, 1,280 and 256 with blocks of 256 and 32 threads. A wave of
+                # 1,280 tasks in blocks of 32 puts 32 threads on each of the 40
+                # multiprocessors; the default puts 256 there.
+                residency_json = WORKING / "expand-sqlite-residency.json"
+                gpu_step("expand-sqlite-residency", [bench, "--device", "0", "--trace", "--json", str(residency_json), "pp-expand", "--input", str(sqlite), "--range", "256", "--workers", "10240,1280,256", "--block", "256,32"], timeout=1800)
+                summary["expand-sqlite-residency"] = json.loads(residency_json.read_text())
         comparison = None
         if find_baseline() is not None:
             comparison = compare(build_env, [SQLITE, SOURCE / "tests/data/realistic.c"])

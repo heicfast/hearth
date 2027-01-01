@@ -280,6 +280,8 @@ pub enum ExpandError {
     EmptyRange,
     #[error("the device reported nothing for a task run again over the largest storage")]
     MissingReport,
+    #[error("{0} threads per block is not a multiple of 32 within 32..=256")]
+    Block(u32),
     /// The name table marks free slots by a zero hash, so a name hashing to zero
     /// would vanish from it; the lookup is changed rather than the unit.
     #[error("a macro name hashed to zero, which the name table reserves for free slots")]
