@@ -18,6 +18,6 @@ pub use pp_gpu::{
     walk_shapes,
 };
 pub use pp_workers::{
-    ExpandError, MAX_ROUNDS, NO_TOKEN, Run, TaskOutput, WORKER_STACK, WorkerCapacity, WorkerData, accepted, unsettled,
-    worker_data,
+    ExpandError, MAX_ROUNDS, NO_TOKEN, Run, TaskOutput, WORKER_STACK, WorkerCapacity, WorkerData, accepted,
+    pack_offsets, unsettled, worker_data,
 };

@@ -393,7 +393,8 @@ fn the_kernel_transcription_of_the_directive_pass_matches_the_host_decoder() {
         params: model.params.clone(),
         hashes_head: Vec::new(),
         block_counts: Vec::new(),
-        timing: Default::default(),
+        lex: Default::default(),
+        decode: Default::default(),
     };
     let differences = hearth_frontend::compare_decode(&decoded, &borrowed).expect("host decoding");
     assert!(differences.is_empty(), "{differences:#?}");

@@ -206,9 +206,55 @@ pub struct WorkerParams {
     pub arguments_capacity: u32,
     pub hides_capacity: u32,
     pub arena_capacity: u32,
+    /// The walk's answers to `__has_include` in the unit, sorted by includer then
+    /// operand, without duplicates.
+    pub has_includes: *const HasIncludeAnswer,
+    pub has_include_count: u32,
     /// The names of the builtins whose answers depend on what came before.
     pub counter_name: u64,
     pub has_include_name: u64,
+}
+
+/// An answer of `__has_include` or `__has_include_next` in a file, as the walk gave
+/// it: the workers cannot search for headers, so they take the walk's answers, which
+/// cover every query the walk's expansion met, and report a query outside them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct HasIncludeAnswer {
+    /// The hash of the including file's name, as the walk knows it.
+    pub includer: u64,
+    /// The hash of the operand's spelling: its tokens' spellings in order, a space
+    /// before a token that had whitespace before it.
+    pub operand: u64,
+    pub found: u8,
+}
+
+/// The packing of one wave's kept outputs into two contiguous arrays, so that the host
+/// downloads them with two copies instead of two per task.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct GatherParams {
+    /// The workers' outputs, `output_capacity` tokens apart, and their arenas,
+    /// `arena_capacity + 16` bytes apart.
+    pub outputs: *const PpToken,
+    pub arenas: *const u8,
+    pub output_capacity: u32,
+    pub arena_capacity: u32,
+    /// Per slot of the wave, in order: where its tokens begin in `packed_tokens` and its
+    /// spellings in `packed_arena`. The offsets do not decrease, and a slot whose output
+    /// is not kept takes the offset of the next kept one, so that a search for the last
+    /// slot at or before a position never stops on it.
+    pub token_offsets: *const u32,
+    pub arena_offsets: *const u32,
+    /// Per slot of the wave: how many tokens and bytes it produced.
+    pub results: *const WorkerResult,
+    pub slots: u32,
+    pub packed_tokens: *mut PpToken,
+    pub packed_arena: *mut u8,
+    /// The threads at work: `token_total` copy a token each, the next `arena_total` a
+    /// byte each.
+    pub token_total: u32,
+    pub arena_total: u32,
 }
 
 /// The slot a name's entry is probed at first: the upper and lower halves of the

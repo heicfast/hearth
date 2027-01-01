@@ -351,6 +351,13 @@ def main() -> int:
             if sqlite.is_file():
                 probes = ["--input", str(sqlite), "--input", "tests/data/realistic.c:128", "--iterations", "20"]
             gpu_step("probe", [bench, "--device", "0", "probe", *probes], timeout=600)
+            if sqlite.is_file():
+                # The whole of stage 2 on the amalgamation: the host walk, then the
+                # expansion workers over the walk's segments, at two task ranges.
+                for name, task_range in (("expand-sqlite-256", "256"), ("expand-sqlite-64", "64")):
+                    expand_json = WORKING / f"{name}.json"
+                    gpu_step(name, [bench, "--device", "0", "--trace", "--json", str(expand_json), "pp-expand", "--input", str(sqlite), "--range", task_range], timeout=1800)
+                    summary[name] = json.loads(expand_json.read_text())
         comparison = None
         if find_baseline() is not None:
             comparison = compare(build_env, [SQLITE, SOURCE / "tests/data/realistic.c"])

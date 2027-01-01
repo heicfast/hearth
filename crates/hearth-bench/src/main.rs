@@ -140,7 +140,7 @@ struct DecodeReport {
     /// Differences from the host's decoding, at most sixteen, and their number.
     differences: Vec<String>,
     difference_count: usize,
-    /// Wall time of the lexer's and the directive pass's kernels with their
+    /// Wall time of the lexer's kernels, and of the directive pass's, each with its
     /// transfers, in nanoseconds.
     lex_ns: SingleCall,
     decode_ns: SingleCall,
@@ -342,6 +342,15 @@ fn kernel_times(bench: &BenchRun) -> Vec<KernelTimes> {
             KernelTimes { name, median_ns: samples[samples.len() / 2], samples_ns: samples }
         })
         .collect()
+}
+
+fn single_call(timing: hearth_frontend::Timing) -> SingleCall {
+    SingleCall {
+        upload_ns: nanos(timing.upload),
+        kernels_ns: nanos(timing.kernels),
+        download_ns: nanos(timing.download),
+        total_ns: nanos(timing.total),
+    }
 }
 
 fn nanos(duration: Duration) -> u128 {
@@ -728,9 +737,7 @@ fn pp_decode(cli: &Cli) -> Result<DecodeReport, Box<dyn std::error::Error>> {
     let borrowed = sources.iter().map(Vec::as_slice).collect::<Vec<_>>();
     let (context, module) = hearth_gpu::open_device(cli.device)?;
     let mut preprocessor = GpuPreprocessor::new(&context, &module)?;
-    let started = Instant::now();
     let decoded = preprocessor.decode(&borrowed)?;
-    let decode_total = started.elapsed();
     let differences =
         compare_decode(&decoded, &borrowed).map_err(|error| format!("host decoding failed: {error:?}"))?;
     let mut files = Vec::new();
@@ -751,18 +758,8 @@ fn pp_decode(cli: &Cli) -> Result<DecodeReport, Box<dyn std::error::Error>> {
         directives: decoded.directives.len(),
         difference_count: differences.len(),
         differences: differences.iter().take(16).map(ToString::to_string).collect(),
-        lex_ns: SingleCall {
-            upload_ns: nanos(decoded.timing.upload),
-            kernels_ns: nanos(decoded.timing.kernels),
-            download_ns: nanos(decoded.timing.download),
-            total_ns: nanos(decoded.timing.total),
-        },
-        decode_ns: SingleCall {
-            upload_ns: 0,
-            kernels_ns: nanos(decoded.timing.kernels),
-            download_ns: nanos(decoded.timing.download),
-            total_ns: nanos(decode_total),
-        },
+        lex_ns: single_call(decoded.lex),
+        decode_ns: single_call(decoded.decode),
         hashes_head: decoded.hashes_head.iter().copied().take(16).collect(),
         block_counts: decoded.block_counts.clone(),
         ok: differences.is_empty(),

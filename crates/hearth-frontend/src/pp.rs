@@ -412,6 +412,8 @@ pub struct HostContext {
     /// The length of the spelling arena before the walk expanded anything: the
     /// names of the builtins, which a worker's context shares.
     shared_len: u32,
+    /// The answers given to `__has_include` so far, for the expansion workers.
+    has_includes: Vec<hearth_abi::pp::worker::HasIncludeAnswer>,
     /// The result of the expansion.
     output: Vec<PpToken>,
     /// The results of argument expansions.
@@ -442,6 +444,7 @@ impl HostContext {
             segments: Vec::new(),
             supported: Vec::new(),
             shared_len: 0,
+            has_includes: Vec::new(),
             output: Vec::new(),
             arguments: Vec::new(),
             warnings: Vec::new(),
@@ -561,6 +564,15 @@ impl HostContext {
         &self.supported
     }
 
+    /// The answers given to `__has_include` and `__has_include_next` during the walk,
+    /// sorted by file and operand.
+    pub fn has_includes(&self) -> Vec<hearth_abi::pp::worker::HasIncludeAnswer> {
+        let mut answers = self.has_includes.clone();
+        answers.sort_unstable_by_key(|answer| (answer.includer, answer.operand));
+        answers.dedup_by_key(|answer| (answer.includer, answer.operand));
+        answers
+    }
+
     /// The spelling arena: the builtins' names first, then the walk's own spellings.
     pub fn arena(&self) -> &[u8] {
         &self.arena
@@ -610,6 +622,7 @@ impl HostContext {
             hides: Vec::new(),
             events: self.events.clone(),
             by_name: self.by_name.clone(),
+            has_includes: self.has_includes.clone(),
             position: 0,
             segments: Vec::new(),
             supported: self.supported.clone(),
@@ -753,6 +766,22 @@ impl HostContext {
 
     /// The text of a list's tokens, with a space where a token had whitespace
     /// before it. For header names, pragmas and the arguments of `#line`.
+    /// The hash of an operand's spelling for the workers' table of `__has_include`
+    /// answers, computed as they compute it.
+    fn has_include_operand(&mut self, list: TokenList) -> u64 {
+        let mut hasher = hearth_abi::pp::expand::NameHasher::new();
+        for index in 0..list.len() {
+            let token = self.token_at(list, index);
+            if index > 0 && token.space {
+                hasher.push(b' ');
+            }
+            for byte in self.spelling_of(token) {
+                hasher.push(byte);
+            }
+        }
+        hasher.finish()
+    }
+
     fn text_of(&mut self, list: TokenList) -> String {
         let mut text = String::new();
         for index in 0..list.len() {
@@ -1285,8 +1314,16 @@ impl Context for HostContext {
             Builtin::Time => "\"00:00:00\"".to_string(),
             Builtin::Timestamp => "\"Fri Jan  1 00:00:00 2027\"".to_string(),
             Builtin::HasInclude { next } => {
-                // The operand is a header name, taken as written.
+                // The operand is a header name, taken as written. The answer is recorded
+                // for the workers, keyed by the file and the operand as written.
                 let operand = operand.ok_or(PpError::InvalidBody { line: at.line })?;
+                let includer = name_hash(self.files[self.current].name.as_bytes());
+                let spelled = self.has_include_operand(operand);
+                if let Some(answer) =
+                    self.has_includes.iter().find(|answer| answer.includer == includer && answer.operand == spelled)
+                {
+                    return self.number(u64::from(answer.found), at);
+                }
                 let found = match self.header_name(operand)? {
                     Some((name, angled)) => {
                         let from = Some(self.files[self.current].name.clone());
@@ -1295,6 +1332,11 @@ impl Context for HostContext {
                     }
                     None => false,
                 };
+                self.has_includes.push(hearth_abi::pp::worker::HasIncludeAnswer {
+                    includer,
+                    operand: spelled,
+                    found: u8::from(found),
+                });
                 u8::from(found).to_string()
             }
             Builtin::Has => {

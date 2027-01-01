@@ -5,7 +5,9 @@
 
 use hearth_abi::Token;
 use hearth_abi::pp::expand::{NO_HIDE, PpToken, name_hash};
-use hearth_abi::pp::worker::{EventKind, EventRecord, NameEntry, SegmentRecord, Span, Task, name_slot};
+use hearth_abi::pp::worker::{
+    EventKind, EventRecord, HasIncludeAnswer, NameEntry, SegmentRecord, Span, Task, WorkerResult, name_slot,
+};
 
 /// The expansion workers' view of the unit, built from the host walk's records.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -23,6 +25,8 @@ pub struct WorkerData {
     /// range lies after the unit's tokens.
     pub params: Vec<Token>,
     pub supported: Vec<u64>,
+    /// The walk's answers to `__has_include`, sorted as the workers search them.
+    pub has_includes: Vec<HasIncludeAnswer>,
     /// One task per range of `range_len` tokens of every segment.
     pub tasks: Vec<Task>,
     pub base_file: Span,
@@ -126,6 +130,7 @@ pub fn worker_data(
         data.events.push(record);
     }
     data.supported = walk.supported().to_vec();
+    data.has_includes = walk.has_includes();
     // The workers find a name's events through the table, so the events are grouped
     // by name, each group in position order.
     let mut order: Vec<(u64, u32)> =
@@ -210,6 +215,12 @@ impl Run {
     pub fn new(start: u32, consumed: u32, tokens: Vec<PpToken>, arena: Vec<u8>) -> Self {
         Self { start, consumed, tokens, arena }
     }
+
+    /// Gives the run its output, fetched after its report.
+    pub fn set_output(&mut self, tokens: Vec<PpToken>, arena: Vec<u8>) {
+        self.tokens = tokens;
+        self.arena = arena;
+    }
 }
 
 /// One accepted task's output with the spellings its tokens refer to.
@@ -226,6 +237,11 @@ pub struct TaskOutput {
 pub enum ExpandError {
     #[error("the worker of task {task} (segment {segment}, tokens {start}..{limit}) stopped with status {status:#x}")]
     WorkerStopped { task: usize, segment: u32, start: u32, limit: u32, status: u32 },
+    /// A task met `__COUNTER__` or `__has_include`, whose answers depend on what came
+    /// before or on the header search. From its segment on, the unit expands in order;
+    /// the host walk's output is that expansion.
+    #[error("the task (segment {segment}, tokens {start}..{limit}) needs sequential expansion from its segment on")]
+    Sequential { segment: u32, start: u32, limit: u32 },
     #[error("the tasks did not settle after {rounds} waves")]
     NotSettled { rounds: usize },
     #[error("a task's range has no tokens")]
@@ -269,6 +285,24 @@ pub fn unsettled(data: &WorkerData, runs: &mut [Option<Run>]) -> Vec<(usize, Tas
         }
     }
     pending
+}
+
+/// Where every slot of a wave has its output: the sums of the kept outputs before it.
+/// A slot whose output is not kept takes the offset of the next kept one, which keeps
+/// the offsets from decreasing.
+pub fn pack_offsets(results: &[WorkerResult], kept: &[bool]) -> (Vec<u32>, Vec<u32>, u32, u32) {
+    let mut tokens = Vec::with_capacity(results.len());
+    let mut arenas = Vec::with_capacity(results.len());
+    let (mut token_total, mut arena_total) = (0u32, 0u32);
+    for (result, &kept) in results.iter().zip(kept) {
+        tokens.push(token_total);
+        arenas.push(arena_total);
+        if kept {
+            token_total += result.output;
+            arena_total += result.arena;
+        }
+    }
+    (tokens, arenas, token_total, arena_total)
 }
 
 /// The accepted tasks' outputs, segment by segment, in order.

@@ -9,13 +9,15 @@ use hearth_abi::Token;
 use hearth_abi::pp::MAX_PARAMS;
 use hearth_abi::pp::directive::DirectiveRecord;
 use hearth_abi::pp::expand::{PpToken, SPELLING_ARENA};
-use hearth_abi::pp::worker::{EventRecord, NameEntry, SegmentRecord, Span, Task, WorkerResult};
+use hearth_abi::pp::worker::{
+    EventRecord, GatherParams, HasIncludeAnswer, NameEntry, SegmentRecord, Span, Task, WorkerResult, WorkerStatus,
+};
 use hearth_gpu::{Context, DeviceBuffer, Function, Module};
 
 use crate::lex::{Error, GpuLexer, Slab, Timing};
 use crate::pp_workers::{
-    ExpandError, MAX_ROUNDS, NO_TOKEN, Run, TaskOutput, WORKER_STACK, WORKERS, WorkerCapacity, accepted, unsettled,
-    worker_data,
+    ExpandError, MAX_ROUNDS, NO_TOKEN, Run, TaskOutput, WORKER_STACK, WORKERS, WorkerCapacity, accepted, pack_offsets,
+    unsettled, worker_data,
 };
 
 /// Entry names of the directive pass, in launch order.
@@ -29,6 +31,7 @@ struct Kernels {
     scan_blocks: Function,
     decode: Function,
     expand: Function,
+    gather: Function,
 }
 
 impl Kernels {
@@ -38,6 +41,7 @@ impl Kernels {
             scan_blocks: module.function(c"hearth_pp_scan_dir_blocks")?,
             decode: module.function(c"hearth_pp_decode_directives")?,
             expand: module.function(c"hearth_pp_expand")?,
+            gather: module.function(c"hearth_pp_gather")?,
         })
     }
 }
@@ -119,7 +123,11 @@ pub struct Decoded {
     pub hashes_head: Vec<u32>,
     /// The directives per block of tokens, for diagnosis.
     pub block_counts: Vec<u32>,
-    pub timing: Timing,
+    /// The lexing of the slab.
+    pub lex: Timing,
+    /// The three kernels of the pass with their downloads; the pass uploads nothing
+    /// but its parameters.
+    pub decode: Timing,
 }
 
 impl GpuPreprocessor {
@@ -136,9 +144,7 @@ impl GpuPreprocessor {
 
     /// Lexes the files as one slab and decodes their directives.
     pub fn decode(&mut self, sources: &[&[u8]]) -> Result<Decoded> {
-        let started = std::time::Instant::now();
         let lexed = self.lexer.lex_slab(&Slab::new(sources)?)?;
-        let lex = started.elapsed();
         let tokens = lexed.tokens.len();
         self.scratch.ensure(&self.context, tokens as u32)?;
         let blocks = (tokens as u32).div_ceil(BLOCK).max(1);
@@ -161,13 +167,15 @@ impl GpuPreprocessor {
             self.kernels.scan_blocks.launch(1, BLOCK, 0, &params)?;
         }
         self.context.synchronize()?;
+        let mut kernels = decode_started.elapsed();
         let mut count = [0u32; 1];
         self.scratch.dir_count.download(&mut count)?;
         self.scratch.ensure_params(&self.context, count[0])?;
         params.dir_params = self.scratch.dir_params.as_ptr();
+        let second = std::time::Instant::now();
         unsafe { self.kernels.decode.launch(count[0].div_ceil(BLOCK).max(1), BLOCK, 0, &params)? };
         self.context.synchronize()?;
-        let decode = decode_started.elapsed();
+        kernels += second.elapsed();
         let download_started = std::time::Instant::now();
         let mut directives = vec![DirectiveRecord::EMPTY; count[0] as usize];
         self.scratch.dir_records.download_prefix(&mut directives)?;
@@ -184,11 +192,12 @@ impl GpuPreprocessor {
             params: params_out,
             hashes_head,
             block_counts,
-            timing: Timing {
-                upload: lex,
-                kernels: decode,
+            lex: lexed.timing,
+            decode: Timing {
+                upload: Duration::ZERO,
+                kernels,
                 download: download_started.elapsed(),
-                total: started.elapsed(),
+                total: decode_started.elapsed(),
             },
         })
     }
@@ -472,8 +481,14 @@ struct WorkerScratch {
     names: Grown<NameEntry>,
     params: Grown<Token>,
     supported: Grown<u64>,
+    has_includes: Grown<HasIncludeAnswer>,
     tasks: Grown<Task>,
     results: Grown<WorkerResult>,
+    /// The packing of a wave's kept outputs.
+    token_offsets: Grown<u32>,
+    arena_offsets: Grown<u32>,
+    packed_tokens: Grown<PpToken>,
+    packed_arena: Grown<u8>,
     work: Grown<PpToken>,
     output: Grown<PpToken>,
     arguments: Grown<PpToken>,
@@ -492,8 +507,13 @@ impl WorkerScratch {
             names: Grown::new(context)?,
             params: Grown::new(context)?,
             supported: Grown::new(context)?,
+            has_includes: Grown::new(context)?,
             tasks: Grown::new(context)?,
             results: Grown::new(context)?,
+            token_offsets: Grown::new(context)?,
+            arena_offsets: Grown::new(context)?,
+            packed_tokens: Grown::new(context)?,
+            packed_arena: Grown::new(context)?,
             work: Grown::new(context)?,
             output: Grown::new(context)?,
             arguments: Grown::new(context)?,
@@ -557,6 +577,7 @@ impl GpuPreprocessor {
             scratch.names.upload(&context, &data.names)?;
             scratch.params.upload(&context, &data.params)?;
             scratch.supported.upload(&context, &data.supported)?;
+            scratch.has_includes.upload(&context, &data.has_includes)?;
             scratch.ensure_workers(&context, WORKERS)?;
             (
                 hearth_abi::pp::worker::WorkerParams {
@@ -572,6 +593,8 @@ impl GpuPreprocessor {
                     shared_len: data.shared.len() as u32,
                     supported: scratch.supported.as_ptr(),
                     supported_count: data.supported.len() as u32,
+                    has_includes: scratch.has_includes.as_ptr(),
+                    has_include_count: data.has_includes.len() as u32,
                     segments: scratch.segments.as_ptr(),
                     events: scratch.events.as_ptr(),
                     names: scratch.names.as_ptr(),
@@ -621,7 +644,14 @@ impl GpuPreprocessor {
                 let downloading = Instant::now();
                 let mut results = vec![WorkerResult::PENDING; tasks.len()];
                 scratch.results.buffer.download_prefix(&mut results)?;
-                for (slot, ((index, task), result)) in chunk.iter().zip(&results).enumerate() {
+                for ((index, task), result) in chunk.iter().zip(&results) {
+                    if result.status == WorkerStatus::Sequential as u32 {
+                        return Err(ExpandError::Sequential {
+                            segment: task.segment,
+                            start: task.start,
+                            limit: task.limit,
+                        });
+                    }
                     if result.status != 0 {
                         return Err(ExpandError::WorkerStopped {
                             task: *index,
@@ -631,11 +661,49 @@ impl GpuPreprocessor {
                             status: result.status,
                         });
                     }
-                    let mut tokens = vec![NO_TOKEN; result.output as usize];
-                    scratch.output.buffer.download_prefix_at(&mut tokens, slot * capacity.output as usize)?;
-                    let mut arena = vec![0u8; result.arena as usize];
-                    scratch.arena.buffer.download_prefix_at(&mut arena, slot * (capacity.arena as usize + 16))?;
-                    runs[*index] = Some(Run::new(task.start, result.consumed, tokens, arena));
+                    runs[*index] = Some(Run::new(task.start, result.consumed, Vec::new(), Vec::new()));
+                }
+                // Which of the wave's runs stand is decided before their outputs
+                // leave the device: only those are packed and downloaded.
+                unsettled(&data, &mut runs);
+                let kept: Vec<bool> = chunk.iter().map(|(index, _)| runs[*index].is_some()).collect();
+                let (token_offsets, arena_offsets, token_total, arena_total) = pack_offsets(&results, &kept);
+                let mut packed_tokens = vec![NO_TOKEN; token_total as usize];
+                let mut packed_arena = vec![0u8; arena_total as usize];
+                if token_total + arena_total > 0 {
+                    scratch.token_offsets.upload(&context, &token_offsets)?;
+                    scratch.arena_offsets.upload(&context, &arena_offsets)?;
+                    scratch.packed_tokens.ensure(&context, packed_tokens.len())?;
+                    scratch.packed_arena.ensure(&context, packed_arena.len())?;
+                    let gather = GatherParams {
+                        outputs: scratch.output.as_ptr(),
+                        arenas: scratch.arena.as_ptr() as *const u8,
+                        output_capacity: capacity.output,
+                        arena_capacity: capacity.arena,
+                        token_offsets: scratch.token_offsets.as_ptr() as *const u32,
+                        arena_offsets: scratch.arena_offsets.as_ptr() as *const u32,
+                        results: scratch.results.as_ptr() as *const WorkerResult,
+                        slots: tasks.len() as u32,
+                        packed_tokens: scratch.packed_tokens.as_ptr(),
+                        packed_arena: scratch.packed_arena.as_ptr(),
+                        token_total,
+                        arena_total,
+                    };
+                    let threads = token_total + arena_total;
+                    unsafe { self.kernels.gather.launch(threads.div_ceil(BLOCK).max(1), BLOCK, 0, &gather)? };
+                    self.context.synchronize()?;
+                    scratch.packed_tokens.buffer.download_prefix(&mut packed_tokens)?;
+                    scratch.packed_arena.buffer.download_prefix(&mut packed_arena)?;
+                }
+                for (slot, (index, _)) in chunk.iter().enumerate() {
+                    if let Some(run) = &mut runs[*index] {
+                        let result = results[slot];
+                        let (tokens, arena) = (token_offsets[slot] as usize, arena_offsets[slot] as usize);
+                        run.set_output(
+                            packed_tokens[tokens..tokens + result.output as usize].to_vec(),
+                            packed_arena[arena..arena + result.arena as usize].to_vec(),
+                        );
+                    }
                 }
                 downloads += downloading.elapsed();
             }

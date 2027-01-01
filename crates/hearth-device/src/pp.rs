@@ -18,7 +18,9 @@ use hearth_abi::pp::directive::VARIADIC_NONE;
 use hearth_abi::pp::directive::{DefineError, DirectiveKind, DirectiveRecord, decode_define, directive_kind};
 use hearth_abi::pp::expand::NameHasher;
 use hearth_abi::pp::expand::{Builtin, Context, Expander, Macro, NO_HIDE, PpError, PpToken, SPELLING_ARENA, TokenList};
-use hearth_abi::pp::worker::{EventKind, SegmentRecord, Span, WorkerParams, WorkerResult, WorkerStatus, name_slot};
+use hearth_abi::pp::worker::{
+    EventKind, GatherParams, HasIncludeAnswer, SegmentRecord, Span, WorkerParams, WorkerResult, WorkerStatus, name_slot,
+};
 use hearth_abi::pp::{PpParams, expr};
 use hearth_abi::tokenizer;
 use hearth_abi::tokenizer::Source as _;
@@ -752,7 +754,41 @@ impl Context for WorkerContext<'_> {
             Builtin::Date => self.constant(TokenKind::StringLiteral, b"\"Jan  1 2027\"", at),
             Builtin::Time => self.constant(TokenKind::StringLiteral, b"\"00:00:00\"", at),
             Builtin::Timestamp => self.constant(TokenKind::StringLiteral, b"\"Fri Jan  1 00:00:00 2027\"", at),
-            Builtin::Counter | Builtin::HasInclude { .. } => self.overflow(WorkerStatus::Sequential),
+            Builtin::Counter => self.overflow(WorkerStatus::Sequential),
+            Builtin::HasInclude { .. } => {
+                // The walk answered every query the expansion meets, by file and by
+                // operand as written; one outside its answers needs the header search.
+                let operand = operand.ok_or(PpError::InvalidBody { line: at.line })?;
+                let mut hasher = NameHasher::new();
+                for k in 0..self.file_name.len {
+                    hasher.push(unsafe { *self.p.shared.add((self.file_name.off + k) as usize) });
+                }
+                let includer = hasher.finish();
+                let mut hasher = NameHasher::new();
+                for index in 0..operand.len() {
+                    let token = match operand {
+                        TokenList::Generated { start, .. } => self.generated(start + index),
+                        TokenList::Input { start, .. } => self.input(start + index),
+                    };
+                    if index > 0 && token.space {
+                        hasher.push(b' ');
+                    }
+                    for byte in Speller::new(self, token) {
+                        hasher.push(byte);
+                    }
+                }
+                let spelled = hasher.finish();
+                let answers = unsafe {
+                    core::slice::from_raw_parts(
+                        self.p.has_includes.cast::<HasIncludeAnswer>(),
+                        self.p.has_include_count as usize,
+                    )
+                };
+                match answers.binary_search_by_key(&(includer, spelled), |answer| (answer.includer, answer.operand)) {
+                    Ok(index) => self.decimal(u64::from(answers[index].found != 0), at),
+                    Err(_) => self.overflow(WorkerStatus::Sequential),
+                }
+            }
             Builtin::Has => {
                 let operand = operand.ok_or(PpError::InvalidBody { line: at.line })?;
                 let name = match operand {
@@ -816,5 +852,58 @@ unsafe fn expand_tasks(p: &WorkerParams) {
         };
         *p.results.add(w as usize) =
             WorkerResult { consumed, output: context.output_len, arena: context.arena_len, status };
+    }
+}
+
+/// Copies the kept outputs of a wave into two contiguous arrays: one thread per token
+/// and per arena byte.
+///
+/// # Safety
+///
+/// See [`GatherParams`]: the per-worker arrays must hold `slots` strides, the packed
+/// arrays `token_total` tokens and `arena_total` bytes, and the offsets and results
+/// `slots` entries each. Launch with [`PpParams::BLOCK`] threads per block.
+#[cfg(not(feature = "host"))]
+#[unsafe(no_mangle)]
+pub extern "ptx-kernel" fn hearth_pp_gather(p: GatherParams) {
+    unsafe { gather(&p) }
+}
+
+/// The host build's entry point of [`hearth_pp_gather`], run thread by thread.
+///
+/// # Safety
+///
+/// As for the device's `hearth_pp_gather`.
+#[cfg(feature = "host")]
+pub unsafe fn hearth_pp_gather(p: &GatherParams) {
+    unsafe { gather(p) }
+}
+
+unsafe fn gather(p: &GatherParams) {
+    unsafe {
+        let t = block_idx() * PpParams::BLOCK + thread_idx();
+        // The last slot whose offset is at or before `position`: the one holding it.
+        let slot_of = |offsets: *const u32, position: u32| -> u32 {
+            let (mut low, mut high) = (0u32, p.slots);
+            while low < high {
+                let middle = (low + high) / 2;
+                if *offsets.add(middle as usize) <= position {
+                    low = middle + 1;
+                } else {
+                    high = middle;
+                }
+            }
+            low - 1
+        };
+        if t < p.token_total {
+            let slot = slot_of(p.token_offsets, t);
+            let k = t - *p.token_offsets.add(slot as usize);
+            *p.packed_tokens.add(t as usize) = *p.outputs.add((slot * p.output_capacity + k) as usize);
+        } else if t - p.token_total < p.arena_total {
+            let a = t - p.token_total;
+            let slot = slot_of(p.arena_offsets, a);
+            let k = a - *p.arena_offsets.add(slot as usize);
+            *p.packed_arena.add(a as usize) = *p.arenas.add((slot * (p.arena_capacity + 16) + k) as usize);
+        }
     }
 }

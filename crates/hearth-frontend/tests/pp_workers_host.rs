@@ -7,11 +7,11 @@ use std::time::Duration;
 
 use hearth_abi::Token;
 use hearth_abi::pp::expand::PpToken;
-use hearth_abi::pp::worker::{Task, WorkerParams, WorkerResult, WorkerStatus};
+use hearth_abi::pp::worker::{GatherParams, Task, WorkerParams, WorkerResult, WorkerStatus};
 use hearth_frontend::pp::{self, MemoryHeaders};
 use hearth_frontend::{
     DeviceExpansion, MAX_ROUNDS, NO_TOKEN, Run, Shape, Slab, Timing, WorkerCapacity, WorkerData, accepted,
-    device_shapes, reference, unsettled, walk_shapes, worker_data,
+    device_shapes, pack_offsets, reference, unsettled, walk_shapes, worker_data,
 };
 
 #[path = "common/corpus.rs"]
@@ -91,6 +91,8 @@ fn run(unit: &Unit, data: &WorkerData, capacity: WorkerCapacity, task: Task) -> 
         shared_len: data.shared.len() as u32,
         supported: data.supported.as_ptr(),
         supported_count: data.supported.len() as u32,
+        has_includes: data.has_includes.as_ptr(),
+        has_include_count: data.has_includes.len() as u32,
         segments: data.segments.as_ptr(),
         events: data.events.as_ptr(),
         names: data.names.as_ptr(),
@@ -213,13 +215,147 @@ fn a_unit_with_line_directives_and_undefinitions_expands_like_the_walk() {
 }
 
 #[test]
-fn counter_and_has_include_report_sequential() {
-    let unit =
-        unit("file.c", "#define C __COUNTER__\nint a = C;\n#if __has_include(\"nope.h\")\nint b;\n#endif\n", &[]);
+fn counter_reports_sequential() {
+    let unit = unit("file.c", "#define C __COUNTER__\nint a = C;\n", &[]);
     let data = worker_data(&unit.walk, unit.tokens.len() as u32, 64, &unit.slab.starts).expect("the workers' data");
     let statuses: Vec<u32> =
         data.tasks.iter().map(|&task| run(&unit, &data, WorkerCapacity::default(), task).0.status).collect();
     let sequential = WorkerStatus::Sequential as u32;
     assert!(statuses.iter().all(|&status| status & sequential != 0), "{statuses:#x?}");
     assert!(statuses.iter().any(|&status| status != sequential), "{statuses:#x?}");
+}
+
+/// `__has_include` is answered from the walk's table of answers, by file and operand;
+/// a query outside it reports `Sequential`.
+#[test]
+fn has_include_is_answered_from_the_walks_table() {
+    let source = "#include \"a.h\"\n#if __has_include(\"b.h\") && __has_include(<c.h>) && !__has_include(\"nope.h\")\nint found = 1;\n#else\nint found = 0;\n#endif\n#if a_has_b\nint a_saw_b = 1;\n#endif\n";
+    let headers = [
+        (
+            "a.h",
+            "#pragma once\n#define a_has_b __has_include(\"b.h\")\n#define a_has_d __has_include(\"d.h\")\nint d_seen = a_has_d;\n",
+        ),
+        ("b.h", "#pragma once\n#define B 2\n"),
+        ("c.h", "#pragma once\n#define C 3\n"),
+        ("d.h", "#pragma once\n#define D 4\n"),
+    ];
+    let with_headers = unit("main.c", source, &headers);
+    assert_eq!(with_headers.walk.has_includes().len(), 4, "one answer per file and operand");
+    for range in [1, 4, 64] {
+        assert_matches_walk(&with_headers, range, "the unit with __has_include");
+    }
+    // A query the walk never made is outside the table.
+    let outside = unit("main.c", "#if __has_include(\"b.h\")\nint b = 1;\n#endif\n", &[]);
+    let data =
+        worker_data(&outside.walk, outside.tokens.len() as u32, 64, &outside.slab.starts).expect("the workers' data");
+    let statuses: Vec<u32> =
+        data.tasks.iter().map(|&task| run(&outside, &data, WorkerCapacity::default(), task).0.status).collect();
+    let sequential = WorkerStatus::Sequential as u32;
+    assert!(statuses.iter().all(|&status| status & sequential != 0), "{statuses:#x?}");
+}
+
+/// Three tasks run as the threads of one launch over three slots of storage; the
+/// gather then packs the outputs of the first and the third, as the driver does for
+/// the runs that stand.
+#[test]
+fn the_gather_packs_the_kept_outputs_of_a_wave() {
+    let unit = unit(
+        "file.c",
+        "#define twice(x) ((x) + (x))\n#define paste(a, b) a ## b\nint a = twice(1); int b = twice(paste(1, 2)); int c = twice(3);\n",
+        &[],
+    );
+    let data = worker_data(&unit.walk, unit.tokens.len() as u32, 7, &unit.slab.starts).expect("the workers' data");
+    assert!(data.tasks.len() >= 3, "the unit has three tasks at least: {}", data.tasks.len());
+    let tasks: Vec<Task> = data.tasks.iter().take(3).copied().collect();
+    let capacity = WorkerCapacity::default();
+    let slots = tasks.len();
+    let mut work = vec![NO_TOKEN; slots * capacity.work as usize];
+    let mut output = vec![NO_TOKEN; slots * capacity.output as usize];
+    let mut arguments = vec![NO_TOKEN; slots * capacity.arguments as usize];
+    let mut hides = vec![0u64; slots * 2 * capacity.hides as usize];
+    let mut arena = vec![0u8; slots * (capacity.arena as usize + 16)];
+    let mut results = vec![WorkerResult::PENDING; slots];
+    let params = WorkerParams {
+        src: unit.slab.bytes.as_ptr(),
+        tokens: unit.tokens.as_ptr(),
+        token_count: unit.tokens.len() as u32,
+        params: data.params.as_ptr(),
+        params_count: data.params.len() as u32,
+        file_starts: unit.slab.starts.as_ptr(),
+        file_count: unit.slab.starts.len() as u32,
+        file_names: data.file_names.as_ptr(),
+        shared: data.shared.as_ptr(),
+        shared_len: data.shared.len() as u32,
+        supported: data.supported.as_ptr(),
+        supported_count: data.supported.len() as u32,
+        has_includes: data.has_includes.as_ptr(),
+        has_include_count: data.has_includes.len() as u32,
+        segments: data.segments.as_ptr(),
+        events: data.events.as_ptr(),
+        names: data.names.as_ptr(),
+        name_slots: data.names.len() as u32,
+        base_file: data.base_file,
+        tasks: tasks.as_ptr(),
+        task_count: slots as u32,
+        results: results.as_mut_ptr(),
+        work: work.as_mut_ptr(),
+        output: output.as_mut_ptr(),
+        arguments: arguments.as_mut_ptr(),
+        hides: hides.as_mut_ptr(),
+        arena: arena.as_mut_ptr(),
+        work_capacity: capacity.work,
+        output_capacity: capacity.output,
+        arguments_capacity: capacity.arguments,
+        hides_capacity: capacity.hides,
+        arena_capacity: capacity.arena,
+        counter_name: data.counter_name,
+        has_include_name: data.has_include_name,
+    };
+    for w in 0..slots as u32 {
+        hearth_device::simt::as_thread(0, w, 256, 1, || unsafe { hearth_device::pp::hearth_pp_expand(&params) });
+        assert_eq!(results[w as usize].status, 0, "slot {w}");
+        assert!(results[w as usize].output > 0, "slot {w} produced tokens");
+    }
+    let kept = [true, false, true];
+    let (token_offsets, arena_offsets, token_total, arena_total) = pack_offsets(&results, &kept);
+    let mut packed_tokens = vec![NO_TOKEN; token_total as usize];
+    let mut packed_arena = vec![0u8; arena_total as usize];
+    let gather = GatherParams {
+        outputs: output.as_ptr(),
+        arenas: arena.as_ptr(),
+        output_capacity: capacity.output,
+        arena_capacity: capacity.arena,
+        token_offsets: token_offsets.as_ptr(),
+        arena_offsets: arena_offsets.as_ptr(),
+        results: results.as_ptr(),
+        slots: slots as u32,
+        packed_tokens: packed_tokens.as_mut_ptr(),
+        packed_arena: packed_arena.as_mut_ptr(),
+        token_total,
+        arena_total,
+    };
+    let threads = token_total + arena_total;
+    for t in 0..threads {
+        let blocks = threads.div_ceil(256);
+        hearth_device::simt::as_thread(t / 256, t % 256, 256, blocks, || unsafe {
+            hearth_device::pp::hearth_pp_gather(&gather)
+        });
+    }
+    for (w, is_kept) in kept.iter().enumerate() {
+        let result = results[w];
+        let tokens_at = w * capacity.output as usize;
+        let arena_at = w * (capacity.arena as usize + 16);
+        if *is_kept {
+            let at = token_offsets[w] as usize;
+            assert_eq!(
+                &packed_tokens[at..at + result.output as usize],
+                &output[tokens_at..tokens_at + result.output as usize]
+            );
+            let at = arena_offsets[w] as usize;
+            assert_eq!(
+                &packed_arena[at..at + result.arena as usize],
+                &arena[arena_at..arena_at + result.arena as usize]
+            );
+        }
+    }
 }
