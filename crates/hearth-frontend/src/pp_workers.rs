@@ -404,30 +404,28 @@ pub fn judge(data: &WorkerData, tasks: &[Task], runs: &[Option<Run>]) -> Vec<Ver
     // A release build too: a task list shorter than the runs judges the wrong runs.
     assert_eq!(tasks.len(), runs.len(), "one run per task");
     let mut verdicts = Vec::with_capacity(tasks.len());
-    let (mut rest, mut runs) = (tasks, runs);
-    while !rest.is_empty() {
-        let segment = rest[0].segment as usize;
-        let count = rest.partition_point(|task| task.segment as usize == segment);
-        let (here, below) = runs.split_at(count);
-        let mut expected = data.segments[segment].tokens[0];
-        for (task, run) in rest[..count].iter().zip(here) {
-            if expected >= task.limit {
-                verdicts.push(Verdict::PassedOver);
-                continue;
+    // The segment being judged and where its reading stands; the tasks of a segment
+    // lie together, so one pass over the tasks sees each segment's in its turn.
+    let (mut segment, mut expected) = (usize::MAX, 0);
+    for (task, run) in tasks.iter().zip(runs) {
+        if task.segment as usize != segment {
+            segment = task.segment as usize;
+            expected = data.segments[segment].tokens[0];
+        }
+        if expected >= task.limit {
+            verdicts.push(Verdict::PassedOver);
+            continue;
+        }
+        match run {
+            Some(run) if run.start == expected => {
+                expected = run.consumed;
+                verdicts.push(Verdict::Stands);
             }
-            match run {
-                Some(run) if run.start == expected => {
-                    expected = run.consumed;
-                    verdicts.push(Verdict::Stands);
-                }
-                _ => {
-                    verdicts.push(Verdict::Again(expected));
-                    expected = task.limit;
-                }
+            _ => {
+                verdicts.push(Verdict::Again(expected));
+                expected = task.limit;
             }
         }
-        rest = &rest[count..];
-        runs = below;
     }
     verdicts
 }

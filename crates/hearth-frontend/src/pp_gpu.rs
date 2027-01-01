@@ -1178,14 +1178,20 @@ impl GpuPreprocessor {
                 wave.arena_bytes = arena_total;
                 wave.host_ns = nanos(part.elapsed());
                 let part = Instant::now();
-                let mut packed_tokens = vec![NO_TOKEN; token_total as usize];
-                let mut packed_arena = vec![0u8; arena_total as usize];
+                // The packed outputs land at the end of the expansion's buffers, whose
+                // room is reserved first: the buffers are then written once.
+                let tokens_from = outputs.len();
+                let spellings_from = spellings.len();
                 if token_total + arena_total > 0 {
+                    outputs.reserve_exact(token_total as usize);
+                    spellings.reserve_exact(arena_total as usize);
                     scratch.token_offsets.upload(&context, &token_offsets)?;
                     scratch.arena_offsets.upload(&context, &arena_offsets)?;
-                    scratch.packed_tokens.ensure(&context, packed_tokens.len())?;
-                    scratch.packed_arena.ensure(&context, packed_arena.len())?;
+                    scratch.packed_tokens.ensure(&context, token_total as usize)?;
+                    scratch.packed_arena.ensure(&context, arena_total as usize)?;
                 }
+                outputs.resize(tokens_from + token_total as usize, NO_TOKEN);
+                spellings.resize(spellings_from + arena_total as usize, 0);
                 wave.alloc_ns = nanos(part.elapsed());
                 let part = Instant::now();
                 if token_total + arena_total > 0 {
@@ -1211,13 +1217,15 @@ impl GpuPreprocessor {
                 wave.gather_ns = nanos(part.elapsed());
                 let part = Instant::now();
                 if token_total + arena_total > 0 {
-                    scratch.packed_tokens.buffer.download_prefix(&mut packed_tokens)?;
-                    scratch.packed_arena.buffer.download_prefix(&mut packed_arena)?;
+                    let (tokens, spellings) = (&mut outputs[tokens_from..], &mut spellings[spellings_from..]);
+                    scratch.packed_tokens.buffer.download_prefix(tokens)?;
+                    scratch.packed_arena.buffer.download_prefix(spellings)?;
                 }
                 wave.packed_ns = nanos(part.elapsed());
                 let part = Instant::now();
-                // Each kept run's output goes into the expansion's buffers, copied
-                // once, and the run records where.
+                // Each kept run's record names its output: where the wave's packed
+                // outputs lie in the expansion's buffers, or, for a task run again
+                // over larger storage, the copy of that run's output appended here.
                 let mut keep = |tokens: &[PpToken], arena: &[u8], run: &mut Run| {
                     let at = (outputs.len(), spellings.len());
                     outputs.extend_from_slice(tokens);
@@ -1230,11 +1238,11 @@ impl GpuPreprocessor {
                     match retried[slot].take() {
                         Some((tokens, arena)) => keep(&tokens, &arena, run),
                         None => {
-                            let (tokens, arena) = (token_offsets[slot] as usize, arena_offsets[slot] as usize);
-                            keep(
-                                &packed_tokens[tokens..tokens + result.output as usize],
-                                &packed_arena[arena..arena + result.arena as usize],
-                                run,
+                            run.set_output(
+                                tokens_from + token_offsets[slot] as usize
+                                    ..tokens_from + token_offsets[slot] as usize + result.output as usize,
+                                spellings_from + arena_offsets[slot] as usize
+                                    ..spellings_from + arena_offsets[slot] as usize + result.arena as usize,
                             );
                         }
                     }
