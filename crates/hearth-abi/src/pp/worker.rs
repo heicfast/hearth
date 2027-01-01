@@ -242,6 +242,11 @@ pub struct WorkerParams {
     pub tasks: *const Task,
     pub task_count: u32,
     pub results: *mut WorkerResult,
+    /// How many workers' storage the arrays below interleave: element `i` of a
+    /// worker's array is the `i * strides + slot`-th element, the worker being
+    /// `slot`. The threads of a warp then reach neighbouring elements with one
+    /// memory transaction, where storage lying worker by worker took one each.
+    pub strides: u32,
     /// Per worker, `strides` apart: the work storage, the output, the argument
     /// results, the hide set nodes (a parent index and a name each) and the spelling
     /// arena. Every arena has sixteen bytes of slack after its capacity for the
@@ -287,12 +292,11 @@ pub struct HasIncludeAnswer {
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct GatherParams {
-    /// The workers' outputs, `output_capacity` tokens apart, and their arenas,
-    /// `arena_capacity + 16` bytes apart.
+    /// The workers' outputs and arenas, interleaved as [`WorkerParams::strides`]
+    /// says of the workers' storage.
     pub outputs: *const PpToken,
     pub arenas: *const u8,
-    pub output_capacity: u32,
-    pub arena_capacity: u32,
+    pub strides: u32,
     /// Per slot of the wave, in order: where its tokens begin in `packed_tokens` and its
     /// spellings in `packed_arena`. The offsets do not decrease, and a slot whose output
     /// is not kept takes the offset of the next kept one, so that a search for the last

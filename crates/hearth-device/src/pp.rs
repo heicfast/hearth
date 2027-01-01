@@ -10,7 +10,7 @@
 
 #[cfg(not(feature = "host"))]
 use crate::lex::scan;
-use crate::simt::{CoherentSource, DeviceSource, block_idx, thread_idx};
+use crate::simt::{DeviceSource, block_idx, thread_idx};
 #[cfg(not(feature = "host"))]
 use hearth_abi::pp::MAX_PARAMS;
 use hearth_abi::pp::directive::VARIADIC_NONE;
@@ -242,6 +242,36 @@ macro_rules! counted {
     }};
 }
 
+/// One worker's elements in an array whose workers' parts interleave: element `i` of
+/// the worker's part is the `i * strides + slot`-th element of the array. The threads
+/// of a warp then reach their elements with one memory transaction, where parts lying
+/// worker by worker took one each.
+#[derive(Clone, Copy)]
+struct Placed<T> {
+    array: *mut T,
+    strides: usize,
+    slot: usize,
+}
+
+impl<T> Placed<T> {
+    #[inline(always)]
+    fn at(self, at: usize) -> *mut T {
+        unsafe { self.array.add(at * self.strides + self.slot) }
+    }
+}
+
+/// A worker's arena as a source: its bytes lie among the other workers', and were
+/// written during this launch, so they are read coherently, not through the
+/// read-only cache.
+struct ArenaSource(Placed<u8>);
+
+impl tokenizer::Source for ArenaSource {
+    #[inline(always)]
+    unsafe fn byte(&mut self, index: u32) -> u8 {
+        unsafe { self.0.at(index as usize).read() }
+    }
+}
+
 /// One expansion worker's view of the unit and of its own storage.
 pub struct WorkerContext<'a> {
     p: &'a WorkerParams,
@@ -310,26 +340,19 @@ impl<'a> WorkerContext<'a> {
         }
     }
 
-    fn work(&self) -> *mut PpToken {
-        unsafe { self.p.work.add(self.slot * self.p.work_capacity as usize) }
+    /// The worker's part of `array`.
+    fn placed<T>(&self, array: *mut T) -> Placed<T> {
+        Placed { array, strides: self.p.strides as usize, slot: self.slot }
     }
 
-    fn output(&self) -> *mut PpToken {
-        unsafe { self.p.output.add(self.slot * self.p.output_capacity as usize) }
+    /// Where element `at` of the worker's part of `array` lies.
+    fn at<T>(&self, array: *mut T, at: usize) -> *mut T {
+        self.placed(array).at(at)
     }
 
-    fn arguments(&self) -> *mut PpToken {
-        unsafe { self.p.arguments.add(self.slot * self.p.arguments_capacity as usize) }
-    }
-
-    /// Node `i` of the hide sets is the pair of `u64` at `2 * i`: the parent, then the name.
-    fn hides(&self) -> *mut u64 {
-        unsafe { self.p.hides.add(self.slot * 2 * self.p.hides_capacity as usize) }
-    }
-
-    /// The worker's arena, with sixteen bytes of slack after its capacity.
-    fn arena(&self) -> *mut u8 {
-        unsafe { self.p.arena.add(self.slot * (self.p.arena_capacity as usize + 16)) }
+    /// Node `i` of the hide sets is the pair at `2 * i`: the parent, then the name.
+    fn hide(&self, node: u32, part: usize) -> *mut u64 {
+        self.at(self.p.hides, 2 * node as usize + part)
     }
 
     /// Records that the storage `flag` names ran short, and ends the worker.
@@ -392,9 +415,8 @@ impl<'a> WorkerContext<'a> {
         }
         let off = self.arena_len;
         unsafe {
-            let arena = self.arena();
             for (k, b) in bytes.enumerate() {
-                *arena.add(off as usize + k) = b;
+                *self.at(self.p.arena, off as usize + k) = b;
             }
         }
         self.arena_len += len as u32;
@@ -454,7 +476,7 @@ impl<'a> WorkerContext<'a> {
         if self.work_len >= self.p.work_capacity {
             return self.overflow(WorkerStatus::WorkOverflow);
         }
-        unsafe { *self.work().add(self.work_len as usize) = token };
+        unsafe { *self.at(self.p.work, self.work_len as usize) = token };
         self.work_len += 1;
         self.work_peak = self.work_peak.max(self.work_len);
         Ok(())
@@ -465,14 +487,14 @@ impl<'a> WorkerContext<'a> {
             if self.arguments_len >= self.p.arguments_capacity {
                 return self.overflow(WorkerStatus::ArgumentsOverflow);
             }
-            unsafe { *self.arguments().add(self.arguments_len as usize) = token };
+            unsafe { *self.at(self.p.arguments, self.arguments_len as usize) = token };
             self.arguments_len += 1;
             self.arguments_peak = self.arguments_peak.max(self.arguments_len);
         } else {
             if self.output_len >= self.p.output_capacity {
                 return self.overflow(WorkerStatus::OutputOverflow);
             }
-            unsafe { *self.output().add(self.output_len as usize) = token };
+            unsafe { *self.at(self.p.output, self.output_len as usize) = token };
             self.output_len += 1;
         }
         Ok(())
@@ -542,8 +564,8 @@ impl<'a> WorkerContext<'a> {
             return self.overflow(WorkerStatus::HidesOverflow);
         }
         unsafe {
-            *self.hides().add(2 * self.hides_len as usize) = u64::from(parent);
-            *self.hides().add(2 * self.hides_len as usize + 1) = name;
+            *self.hide(self.hides_len, 0) = u64::from(parent);
+            *self.hide(self.hides_len, 1) = name;
         }
         let node = self.hides_len;
         self.hides_len += 1;
@@ -555,7 +577,7 @@ impl<'a> WorkerContext<'a> {
         let mut node = hide;
         unsafe {
             while node != NO_HIDE {
-                let (parent, stored) = (*self.hides().add(2 * node as usize), *self.hides().add(2 * node as usize + 1));
+                let (parent, stored) = (*self.hide(node, 0), *self.hide(node, 1));
                 if stored == name {
                     return true;
                 }
@@ -569,8 +591,7 @@ impl<'a> WorkerContext<'a> {
         let mut result = NO_HIDE;
         let mut node = a;
         while node != NO_HIDE {
-            let (parent, name) =
-                unsafe { (*self.hides().add(2 * node as usize), *self.hides().add(2 * node as usize + 1)) };
+            let (parent, name) = unsafe { (*self.hide(node, 0), *self.hide(node, 1)) };
             if self.hide_has(b, name) {
                 result = self.hide_add(result, name)?;
             }
@@ -583,8 +604,7 @@ impl<'a> WorkerContext<'a> {
         let mut result = a;
         let mut node = b;
         while node != NO_HIDE {
-            let (parent, name) =
-                unsafe { (*self.hides().add(2 * node as usize), *self.hides().add(2 * node as usize + 1)) };
+            let (parent, name) = unsafe { (*self.hide(node, 0), *self.hide(node, 1)) };
             if !self.hide_has(result, name) {
                 result = self.hide_add(result, name)?;
             }
@@ -630,7 +650,7 @@ impl Iterator for Speller<'_> {
                     let byte = if self.next < self.context.p.shared_len {
                         *self.context.p.shared.add(self.next as usize)
                     } else {
-                        *self.context.arena().add((self.next - self.context.p.shared_len) as usize)
+                        *self.context.at(self.context.p.arena, (self.next - self.context.p.shared_len) as usize)
                     };
                     self.next += 1;
                     return Some(byte);
@@ -665,11 +685,11 @@ impl Context for WorkerContext<'_> {
     }
 
     fn generated(&self, index: u32) -> PpToken {
-        unsafe { *self.work().add(index as usize) }
+        unsafe { *self.at(self.p.work, index as usize) }
     }
 
     fn replace(&mut self, index: u32, token: PpToken) {
-        unsafe { *self.work().add(index as usize) = token }
+        unsafe { *self.at(self.p.work, index as usize) = token }
     }
 
     fn generated_len(&self) -> u32 {
@@ -685,7 +705,7 @@ impl Context for WorkerContext<'_> {
     }
 
     fn argument(&self, index: u32) -> PpToken {
-        unsafe { *self.arguments().add(index as usize) }
+        unsafe { *self.at(self.p.arguments, index as usize) }
     }
 
     fn store_bounds(&mut self, bounds: &[u32]) -> Result<u32, PpError> {
@@ -693,10 +713,9 @@ impl Context for WorkerContext<'_> {
             return self.overflow(WorkerStatus::BoundsOverflow);
         }
         let start = self.bounds_len;
-        let base = self.slot * self.p.bounds_capacity as usize;
         unsafe {
             for (k, &bound) in bounds.iter().enumerate() {
-                *self.p.bounds.add(base + start as usize + k) = bound;
+                *self.at(self.p.bounds, start as usize + k) = bound;
             }
         }
         self.bounds_len += bounds.len() as u32;
@@ -704,7 +723,7 @@ impl Context for WorkerContext<'_> {
     }
 
     fn bound(&self, start: u32, index: u32) -> u32 {
-        unsafe { *self.p.bounds.add(self.slot * self.p.bounds_capacity as usize + (start + index) as usize) }
+        unsafe { *self.at(self.p.bounds, (start + index) as usize) }
     }
 
     fn drop_bounds(&mut self, start: u32) {
@@ -743,16 +762,15 @@ impl Context for WorkerContext<'_> {
             return self.overflow(WorkerStatus::ArenaOverflow);
         }
         let off = self.arena_len;
-        let arena = self.arena();
         for (k, byte) in (off..).zip(Speller::new(self, left).chain(Speller::new(self, right))) {
-            unsafe { *arena.add(k as usize) = byte };
+            unsafe { *self.at(self.p.arena, k as usize) = byte };
         }
         self.arena_len += len as u32;
         // The pasted bytes must be one preprocessing token.
         let mut lexed = [Token::EMPTY; 2];
         let mut count = 0;
         unsafe {
-            let source = CoherentSource::new(arena);
+            let source = ArenaSource(self.placed(self.p.arena));
             // The lexer bounds a token by the buffer's length, not by the region's
             // end: the pasted text is the whole buffer, or an identifier would run on
             // into whatever the arena holds after it.
@@ -789,12 +807,12 @@ impl Context for WorkerContext<'_> {
     fn stringize(&mut self, tokens: TokenList, at: PpToken) -> Result<PpToken, PpError> {
         let off = self.arena_len;
         let capacity = self.p.arena_capacity;
-        let arena = self.arena();
+        let arena = self.placed(self.p.arena);
         let mut k = off;
         let mut overflow = false;
         let mut put = |byte: u8| {
             if k < capacity {
-                unsafe { *arena.add(k as usize) = byte };
+                unsafe { *arena.at(k as usize) = byte };
                 k += 1;
             } else {
                 overflow = true;
@@ -1060,12 +1078,12 @@ unsafe fn gather(p: &GatherParams) {
         if t < p.token_total {
             let slot = slot_of(p.token_offsets, t);
             let k = t - *p.token_offsets.add(slot as usize);
-            *p.packed_tokens.add(t as usize) = *p.outputs.add((slot * p.output_capacity + k) as usize);
+            *p.packed_tokens.add(t as usize) = *p.outputs.add((k * p.strides + slot) as usize);
         } else if t - p.token_total < p.arena_total {
             let a = t - p.token_total;
             let slot = slot_of(p.arena_offsets, a);
             let k = a - *p.arena_offsets.add(slot as usize);
-            *p.packed_arena.add(a as usize) = *p.arenas.add((slot * (p.arena_capacity + 16) + k) as usize);
+            *p.packed_arena.add(a as usize) = *p.arenas.add((k * p.strides + slot) as usize);
         }
     }
 }
