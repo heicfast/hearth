@@ -169,7 +169,7 @@ walk is the reference for the GPU passes.
       declarations bound through the binding pass with their initializers typed; calls
       checked against prototypes; GCC's builtins predeclared, the atomic and sync
       families typed by their pointer argument. On the amalgamation: 2,544 bodies,
-      374,186 typed nodes, 52 ms, no error (`tests/sema.rs`).
+      374,186 typed nodes, 53 ms, no error (`tests/sema.rs`).
 - [x] The GCC oracle for types (`tests/sema_gcc.rs`): the unit is written again with
       `_Static_assert(__builtin_types_compatible_p(typeof(<expression>), <hearth's
       type>), "")` after every statement and GCC judges it — 163,847 expressions of the
@@ -184,8 +184,16 @@ walk is the reference for the GPU passes.
 - [ ] Inline assembly operands read and typed (statements are kept as token ranges);
       compound literals typed with their initializer lists; `va_arg` beyond its type;
       VLAs.
-- [ ] The initializers of `static` objects of function bodies written as the
-      unit's are (99 in the amalgamation; the pass types them, the writer does not).
+- [x] The `static` objects of function bodies written as the unit's are, as the
+      typing pass binds them (`hearth_frontend::init::block_objects`): 104 in the
+      amalgamation, 103 with an initializer, their images, sections and 1,418
+      relocations GCC's object file's (`tests/init.rs`). Their private names follow
+      GCC's numbering, which the oracle measures: a static object of a body is numbered
+      when the expression that first reads it is gimplified — the right operand of an
+      assignment before the object stored into, an index before the array, the address
+      of an array passed to a call after the other arguments — the objects of a body
+      no expression reads after them, a body's nested blocks before its own objects;
+      a statement without a side effect and the operand of `sizeof` read nothing.
 
 ## M5 — Register allocation and x86-64 lowering
 

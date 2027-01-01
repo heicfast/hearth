@@ -46,6 +46,9 @@ pub struct Local {
     /// The initializer's record in the initializer table, for an object the body
     /// initializes; [`NO_NODE`] for none.
     pub initializer: u32,
+    /// The init-declarator that declares the object in the body; [`NO_NODE`] for a
+    /// parameter.
+    pub declarator: u32,
 }
 
 /// An entry of a body's scope log: what a block declared.
@@ -148,6 +151,8 @@ pub enum SemaErrorKind {
     String(expr::StringError),
     /// An initializer's expression the grammar could not read.
     Expression(expr::ExprErrorKind),
+    /// The initializer of a `static` object of the body, which the writer could not read.
+    Initializer(crate::init::InitErrorKind),
     /// A construct the pass does not type yet.
     Unsupported(&'static str),
     /// Statements and expressions nested deeper than [`MAX_DEPTH`].
@@ -197,20 +202,41 @@ pub trait Context: Tables + body::Context {
     /// Sets the typed arguments of the initializer `initializer`: the converted value of
     /// one that is not braced, the values of the items of one that is, linked in order.
     fn set_initializer_types(&mut self, initializer: u32, args: Args);
+    /// Writes the initializer `initializer` of the `static` object `name` of the body
+    /// declared as `local`, whose scope is open: its image, as the unit's static
+    /// initializers are written.
+    fn static_object(&mut self, name: u64, local: Local, initializer: u32) -> Result<(), crate::init::InitError>;
+    /// Records that the `static` object of the body the init-declarator `declarator`
+    /// declares is used, the first time it is: the uses of a unit are numbered as the
+    /// pass reaches them, which is the order the objects' private names follow.
+    fn static_used(&mut self, declarator: u32);
+    /// The number of uses recorded so far.
+    fn uses(&self) -> u32;
+    /// Makes the use of the `static` object of the body the init-declarator
+    /// `declarator` declares the latest of those recorded since the use `since`: an
+    /// assignment stores into its left object after its right operand is read, an
+    /// index is read before the array it indexes, a call names the address of an
+    /// object after its other arguments. A use recorded before `since`, or none, is
+    /// left as it is.
+    fn static_used_last(&mut self, declarator: u32, since: u32);
 }
 
 /// Types the body `body`, a compound statement, of the function of type `function`:
 /// every expression of every statement, resolving names through the body's scopes and
 /// the unit's bindings. The parameters are bound in the body's outermost scope, as C
-/// declares them.
+/// declares them, which is open while the body is typed and closed after it.
 pub fn type_body<T: Context>(tables: &mut T, function: TypeId, body: u32) -> Result<(), SemaError> {
     let function = tables.ty(function);
-    let mut pass = Pass { returns: function.target, switch: NO_TYPE, root: body, depth: 0 };
+    let mut pass =
+        Pass { returns: function.target, switch: NO_TYPE, root: body, depth: 0, discarded: 0, unevaluated: 0 };
     tables.clear_scopes();
     for index in function.record..function.record + function.record_len {
         let param = tables.param(index);
         if param.name != NO_NAME {
-            tables.bind_scoped(param.name, Scoped::Object(Local { ty: param.ty, storage: 0, initializer: NO_NODE }));
+            tables.bind_scoped(
+                param.name,
+                Scoped::Object(Local { ty: param.ty, storage: 0, initializer: NO_NODE, declarator: NO_NODE }),
+            );
         }
     }
     let Stmt::Compound { first, .. } = tables.stmt(body) else {
@@ -219,14 +245,24 @@ pub fn type_body<T: Context>(tables: &mut T, function: TypeId, body: u32) -> Res
             at: tables.stmt_tokens(body).start,
         });
     };
-    block(&mut pass, tables, first)
+    tables.open_scope();
+    let found = block(&mut pass, tables, first);
+    tables.close_scope();
+    found
 }
 
 /// The type of the expression `root` as written, for a `sizeof` or an `_Alignof` of
 /// it in a constant expression: the expression is typed as a body's would be, with the
 /// scopes open at the time, and keeps the type it has before any conversion.
 pub fn type_expression<T: Context>(tables: &mut T, root: u32) -> Result<TypeId, SemaError> {
-    let mut pass = Pass { returns: TypeKind::Void as TypeId, switch: NO_TYPE, root: body::NO_STMT, depth: 0 };
+    let mut pass = Pass {
+        returns: TypeKind::Void as TypeId,
+        switch: NO_TYPE,
+        root: body::NO_STMT,
+        depth: 0,
+        discarded: 0,
+        unevaluated: 0,
+    };
     let value = expression(&mut pass, tables, root)?;
     Ok(value.ty)
 }
@@ -250,6 +286,12 @@ struct Pass {
     /// The body's compound statement, where a label is looked for.
     root: u32,
     depth: u32,
+    /// How many expressions whose value is discarded the pass is within: a statement's
+    /// expression or the left operand of a comma. Their reads are no use of an object,
+    /// as the statement is dropped when nothing in it has a side effect.
+    discarded: u32,
+    /// How many operands not evaluated the pass is within, as `sizeof` takes.
+    unevaluated: u32,
 }
 
 impl Pass {
@@ -289,7 +331,10 @@ fn statement_inner<T: Context>(pass: &mut Pass, tables: &mut T, at: u32) -> Type
             found
         }
         Stmt::Expr { root, .. } => {
-            let value = rvalue(pass, tables, root)?;
+            pass.discarded += 1;
+            let value = rvalue(pass, tables, root);
+            pass.discarded -= 1;
+            let value = value?;
             tables.set_operands(at, Operands::one(value.node));
             Ok(())
         }
@@ -400,12 +445,23 @@ fn bind_declaration<T: Context>(pass: &mut Pass, tables: &mut T, declaration: u3
         let init = tables.init_declarator(at);
         let name = tables.declarator(init.declarator).name;
         if !is_typedef && name != NO_NAME {
-            let local = Local { ty, storage, initializer: init.initializer };
+            let local = Local { ty, storage, initializer: init.initializer, declarator: at };
             tables.bind_scoped(name, Scoped::Object(local));
+            // A `static` object of the body has static storage duration: its
+            // initializer is written as the unit's are, while its scope is open.
+            if local.storage & declare::STATIC != 0 && fault.is_none() {
+                fault = tables
+                    .static_object(name, local, init.initializer)
+                    .err()
+                    .map(|found| SemaError { kind: SemaErrorKind::Initializer(found.kind), at: found.at });
+            }
             // The object is in scope from its declarator on, as its initializer may
             // name it: `int a = a + 1;` reads it (undefined, but typed).
             if init.initializer != NO_NODE && fault.is_none() {
+                // The expression of a static initializer is data: it uses no object.
+                pass.unevaluated += u32::from(local.storage & declare::STATIC != 0);
                 fault = initializer(pass, tables, init.initializer, ty).err();
+                pass.unevaluated -= u32::from(local.storage & declare::STATIC != 0);
             }
         }
     })
@@ -724,6 +780,16 @@ fn read<T: Context>(pass: &Pass, tables: &mut T, value: Val, at: u32) -> Typed_<
     Ok(Val { node, from: value.from, ty, lvalue: false })
 }
 
+/// Types with `f` an expression that has a side effect or decides control flow: the
+/// reads within it are uses of their objects even where the value of the whole is
+/// discarded, as the statement it is part of is kept.
+fn kept<T: Context>(pass: &mut Pass, tables: &mut T, f: impl FnOnce(&mut Pass, &mut T) -> Typed_<Val>) -> Typed_<Val> {
+    let discarded = core::mem::replace(&mut pass.discarded, 0);
+    let found = f(pass, tables);
+    pass.discarded = discarded;
+    found
+}
+
 /// The value of the expression `from` ([`value_of`]).
 fn rvalue<T: Context>(pass: &mut Pass, tables: &mut T, from: u32) -> Typed_<Val> {
     let value = expression(pass, tables, from)?;
@@ -891,7 +957,8 @@ fn expression_inner<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, at: 
             put(pass, tables, from, ty, true, parsed)
         }
         Expr::Ident(name) => {
-            let (ty, lvalue) = match tables.scoped(name) {
+            let scoped = tables.scoped(name);
+            let (ty, lvalue) = match scoped {
                 Some(Scoped::Typedef(_)) => return Err(pass.error(SemaErrorKind::TypeNameAsValue(name), at)),
                 Some(Scoped::Object(local)) => (local.ty, true),
                 Some(Scoped::Constant(value)) => (u32::from(value.kind), false),
@@ -905,6 +972,16 @@ fn expression_inner<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, at: 
                     None => return Err(pass.error(SemaErrorKind::Unbound(name), at)),
                 },
             };
+            // An object of the body with static storage duration is used where its
+            // value or address is taken, unless the value is discarded and the
+            // object is not volatile, whose read is a side effect kept.
+            if let Some(Scoped::Object(local)) = scoped
+                && local.storage & declare::STATIC != 0
+                && pass.unevaluated == 0
+                && (pass.discarded == 0 || tables.ty(ty).qualifiers & types::QUAL_VOLATILE != 0)
+            {
+                tables.static_used(local.declarator);
+            }
             let lvalue = lvalue && bare(tables, ty).kind != TypeKind::Function;
             put(pass, tables, from, ty, lvalue, parsed)
         }
@@ -945,7 +1022,10 @@ fn expression_inner<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, at: 
         }
         Expr::SizeofExpr(operand) | Expr::AlignofExpr(operand) => {
             // The operand is not evaluated, and keeps the type it has as written.
-            let value = expression(pass, tables, operand)?;
+            pass.unevaluated += 1;
+            let value = expression(pass, tables, operand);
+            pass.unevaluated -= 1;
+            let value = value?;
             let ty = tables.ty(value.ty);
             if ty.kind == TypeKind::Function || ty.size == 0 && ty.kind != TypeKind::Void {
                 return Err(pass.error(SemaErrorKind::WrongOperand("a complete type"), at));
@@ -1078,7 +1158,7 @@ fn unary<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, op: Unary, oper
             put(pass, tables, from, value.ty, false, Expr::Unary(op, value.node))
         }
         Unary::PreInc | Unary::PreDec | Unary::PostInc | Unary::PostDec => {
-            let value = modifiable(pass, tables, operand)?;
+            let value = kept(pass, tables, |pass, tables| modifiable(pass, tables, operand))?;
             let ty = bare(tables, value.ty);
             if !ty.is_arithmetic() && ty.kind != TypeKind::Pointer {
                 return Err(pass.error(SemaErrorKind::NotScalar, at));
@@ -1103,8 +1183,18 @@ fn binary<T: Context>(
     right: u32,
     at: u32,
 ) -> Typed_<Val> {
-    let l = rvalue(pass, tables, left)?;
-    let r = rvalue(pass, tables, right)?;
+    // The left operand of a comma is a statement of its own, whose value is discarded;
+    // a logical operator's operands are the conditions of statements: kept.
+    let logical = op == Binary::LogAnd || op == Binary::LogOr;
+    pass.discarded += u32::from(op == Binary::Comma);
+    let l = rvalue(pass, tables, left);
+    pass.discarded -= u32::from(op == Binary::Comma);
+    let l = l?;
+    let r = if logical {
+        kept(pass, tables, |pass, tables| rvalue(pass, tables, right))?
+    } else {
+        rvalue(pass, tables, right)?
+    };
     let (l, r, ty) = binary_values(pass, tables, op, l, r, at)?;
     put(pass, tables, from, ty, false, Expr::Binary(op, l, r))
 }
@@ -1207,11 +1297,20 @@ fn assigned<T: Context>(
     right: u32,
     at: u32,
 ) -> Typed_<Val> {
-    let l = modifiable(pass, tables, left)?;
+    let since = tables.uses();
+    let l = kept(pass, tables, |pass, tables| modifiable(pass, tables, left))?;
     let ty = unqualified(tables, l.ty);
-    let r = rvalue(pass, tables, right)?;
+    let r = kept(pass, tables, |pass, tables| rvalue(pass, tables, right))?;
     let converted = match kind {
-        expr::Assign::Plain => assign(pass, tables, r, l.ty, at)?,
+        expr::Assign::Plain => {
+            let converted = assign(pass, tables, r, l.ty, at)?;
+            // The store into the object on the left comes after the right operand is
+            // read; the indexes and pointers within the left operand come before it.
+            if let Some(declarator) = stored(tables, left) {
+                tables.static_used_last(declarator, since);
+            }
+            converted
+        }
         expr::Assign::Compound(op) => {
             // The operation on the value of the left operand and the right operand,
             // converted back to the left's type.
@@ -1239,9 +1338,10 @@ fn conditional<T: Context>(
     otherwise: u32,
     at: u32,
 ) -> Typed_<Val> {
-    let c = scalar(pass, tables, condition)?;
-    let l = rvalue(pass, tables, then)?;
-    let r = rvalue(pass, tables, otherwise)?;
+    // The arms are read into the statement's result whichever is taken: kept.
+    let c = kept(pass, tables, |pass, tables| scalar(pass, tables, condition))?;
+    let l = kept(pass, tables, |pass, tables| rvalue(pass, tables, then))?;
+    let r = kept(pass, tables, |pass, tables| rvalue(pass, tables, otherwise))?;
     let (lt, rt) = (bare(tables, l.ty), bare(tables, r.ty));
     let record = |ty: Type| matches!(ty.kind, TypeKind::Struct | TypeKind::Union);
     let (l, r, ty) = if lt.is_arithmetic() && rt.is_arithmetic() {
@@ -1338,7 +1438,7 @@ enum AtomicResult {
 /// the function's return type. An atomic or sync builtin's result is the type its
 /// pointer argument points to.
 fn call<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, callee: u32, args: expr::Args, at: u32) -> Typed_<Val> {
-    let callee_value = expression(pass, tables, callee)?;
+    let callee_value = kept(pass, tables, |pass, tables| expression(pass, tables, callee))?;
     let callee_value = value_of(pass, tables, callee_value, at)?;
     let pointed = bare(tables, callee_value.ty);
     if pointed.kind != TypeKind::Pointer || bare(tables, pointed.target).kind != TypeKind::Function {
@@ -1357,7 +1457,7 @@ fn call<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, callee: u32, arg
     let pointee = match atomic {
         Some(_) => {
             let at = tables.arg(args.first).expr;
-            let pointer = rvalue(pass, tables, at)?;
+            let pointer = kept(pass, tables, |pass, tables| rvalue(pass, tables, at))?;
             if bare(tables, pointer.ty).kind != TypeKind::Pointer {
                 return Err(pass.error(SemaErrorKind::WrongOperand("a pointer"), tables.expr_tokens(at).start));
             }
@@ -1366,10 +1466,11 @@ fn call<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, callee: u32, arg
         None => None,
     };
     let (mut first, mut last) = (NO_ARG, NO_ARG);
+    let since = tables.uses();
     let mut entry = args.first;
     for index in 0..args.count {
         let at = tables.arg(entry).expr;
-        let value = rvalue(pass, tables, at)?;
+        let value = kept(pass, tables, |pass, tables| rvalue(pass, tables, at))?;
         let node = if let (Some(found), Some(pointee)) = (atomic, pointee) {
             let last_value = args.count - u32::from(found.order);
             match index {
@@ -1391,6 +1492,16 @@ fn call<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, callee: u32, arg
         }
         entry = tables.arg(entry).next;
     }
+    // An argument that is the address of a static object of the body is named by the
+    // call's statement, which is built after the other arguments are read.
+    let mut entry = args.first;
+    for _ in 0..args.count {
+        let at = tables.arg(entry).expr;
+        if let Some(declarator) = addressed_static(tables, at) {
+            tables.static_used_last(declarator, since);
+        }
+        entry = tables.arg(entry).next;
+    }
     if prototyped && args.count < ty.record_len {
         return Err(pass.error(SemaErrorKind::BadCall("too few arguments"), at));
     }
@@ -1408,8 +1519,13 @@ fn call<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, callee: u32, arg
 
 /// Types `object[index]`, which is `*(object + index)`: an lvalue of the element type.
 fn indexed<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, object: u32, index: u32, at: u32) -> Typed_<Val> {
+    let since = tables.uses();
     let l = rvalue(pass, tables, object)?;
     let r = rvalue(pass, tables, index)?;
+    // An element of an array is found by its index before the array is read.
+    if let Some(declarator) = stored(tables, object) {
+        tables.static_used_last(declarator, since);
+    }
     let (lt, rt) = (bare(tables, l.ty), bare(tables, r.ty));
     let pointer = if lt.kind == TypeKind::Pointer && rt.is_integer() {
         l
@@ -1420,6 +1536,46 @@ fn indexed<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, object: u32, 
     };
     let element = bare(tables, pointable(pass, tables, pointer)?.ty).target;
     put(pass, tables, from, element, bare(tables, element).kind != TypeKind::Function, Expr::Index(l.node, r.node))
+}
+
+/// The `static` object of the body whose address the expression `root` is: the object
+/// itself, as an array decays to a pointer, or the operand of `&`.
+fn addressed_static<T: Context>(tables: &T, root: u32) -> Option<u32> {
+    let (name, array) = match tables.expr(root) {
+        Expr::Ident(name) => (name, true),
+        Expr::Unary(Unary::Address, operand) => match tables.expr(operand) {
+            Expr::Ident(name) => (name, false),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    match tables.scoped(name) {
+        Some(Scoped::Object(local))
+            if local.storage & declare::STATIC != 0 && (!array || bare(tables, local.ty).kind == TypeKind::Array) =>
+        {
+            Some(local.declarator)
+        }
+        _ => None,
+    }
+}
+
+/// The `static` object of the body the expression `root` is an element or a member of,
+/// reached through arrays and members only: the object an assignment to it stores into,
+/// read after its index and the right operand of the assignment. [`None`] for any other
+/// expression, in particular one reached through a pointer, which is read first.
+fn stored<T: Context>(tables: &T, root: u32) -> Option<u32> {
+    match tables.expr(root) {
+        Expr::Index(object, _) | Expr::Member(object, _, false) => stored(tables, object),
+        Expr::Ident(name) => match tables.scoped(name) {
+            Some(Scoped::Object(local))
+                if local.storage & declare::STATIC != 0 && bare(tables, local.ty).kind != TypeKind::Pointer =>
+            {
+                Some(local.declarator)
+            }
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// Types a member access through the object `object`: the member's type, qualified as

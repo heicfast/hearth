@@ -337,6 +337,23 @@ size. Its oracle is GCC's object file: the host compiles the unit and compares e
 initialized object's bytes (`objcopy`) and relocation (`readelf`) with Hearth's; on the
 amalgamation 98 objects and 650 relocations agree.
 
+A `static` object declared in a function body has static storage duration and is
+written the same way: the typing pass, binding the declaration, hands it to the host
+with its initializer, and the host writes it while the object's scope is open (its
+initializer may name it). The objects of bodies carry private names, `name.N`, numbered
+as GCC numbers them — measured, as GCC's rule is nowhere written: a symbol's private
+name is taken when GCC builds the name index of its symbol table, which it walks
+newest first, and a body's static object enters the table when the expression that
+first reads it is gimplified — the right operand of a plain assignment before the
+object stored into, an index before the array indexed, the address of an array passed
+to a call after the call's other arguments — the objects a body has that no expression
+reads after them (a body's nested blocks before its own objects, both in reverse order
+of the source), each body after the one before it. The pass records the uses in that
+order (`sema::Context::{static_used, static_used_last}`) and the host numbers the
+objects from the last of them. The oracle is GCC's object file again: 104 objects of
+the amalgamation's bodies, 1,418 relocations, all labelled and byte-for-byte as GCC's
+(`tests/init.rs`).
+
 ## Toolchain constraints
 
 Recorded in `docs/adr/0001-toolchain-split.md`: host code on stable Rust, device code on

@@ -409,8 +409,10 @@ the bound tables and compiled with `gcc -std=gnu99 -fsyntax-only`.
 | Static assertions generated and accepted by GCC | 5,825, 0 rejected |
 | Static initializers written (`hearth_frontend::init`) | 98 objects, 242 strings, 650 relocations in 1.3 ms, 0 errors |
 | Objects and relocations byte-for-byte GCC's object file (`gcc -c`, `readelf`, `objcopy`) | 98 and 650, 0 differ |
+| Static objects of function bodies written (`hearth_frontend::init::block_objects`) | 104 objects (103 initialized), 1,418 relocations, 0 errors |
+| Static objects of bodies byte-for-byte GCC's object file, private names included | 104 and 1,418, 0 differ |
 | Function bodies read (`hearth_frontend::declare::Unit::read_body`) | 2,544 bodies, 73,646 statements in 21 ms, 0 errors |
-| Function bodies typed (`hearth_abi::sema`) | 2,544 bodies, 374,186 typed nodes in 52 ms, 0 errors |
+| Function bodies typed (`hearth_abi::sema`), the bodies' static objects written as they are bound | 2,544 bodies, 374,186 typed nodes, 104 static objects in 57 ms (53 ms without the objects), 0 errors |
 | Expression types judged by GCC's `typeof` (`tests/sema_gcc.rs`) | 163,847 static assertions over 2,527 bodies, 0 rejected |
 
 The assertions cover the `sizeof` of every complete structure, union and enumeration by

@@ -7,7 +7,6 @@ use hearth_abi::bind::Tables;
 use hearth_abi::expr::{Convert, Expr};
 use hearth_abi::pp::expand::PpToken;
 use hearth_abi::pp::expand::name_hash;
-use hearth_abi::sema::Scoped;
 use hearth_abi::types::{NO_TYPE, TypeKind};
 use hearth_frontend::bind::bind;
 use hearth_frontend::declare::{Unit, read};
@@ -171,8 +170,15 @@ fn the_scopes_of_a_block_end_with_it() {
     let Expr::Assign(_, left, _) = unit.typed[assigned].node else { unreachable!() };
     assert_eq!(unit.ty(unit.typed[left as usize].ty).kind, TypeKind::Int);
     assert!(unit.typed[left as usize].lvalue);
-    // The outer `T` is int again after the block: `T i = 2` declares an int.
-    assert!(unit.scopes.iter().any(|(name, scoped)| matches!(scoped, Scoped::Object(local) if *name == name_hash(b"i") && unit.ty(local.ty).kind == TypeKind::Int)), "{tree}");
+    // The outer `T` is int again after the block: `i`, declared as `T`, is an int.
+    assert!(
+        unit.typed.iter().any(|typed| matches!(typed.node, Expr::Ident(name) if name == name_hash(b"i"))
+            && unit.ty(typed.ty).kind == TypeKind::Int
+            && typed.lvalue),
+        "{tree}"
+    );
+    // The body's scope is closed once the body is typed: its names are no longer bound.
+    assert!(!unit.scopes.iter().any(|(name, _)| *name == name_hash(b"i")), "{tree}");
     // `s.x = 1`: the member is an int lvalue of a structure.
     let member = unit.typed.iter().position(|typed| matches!(typed.node, Expr::Member(_, _, false))).expect("a member");
     let Expr::Member(base, _, false) = unit.typed[member].node else { unreachable!() };

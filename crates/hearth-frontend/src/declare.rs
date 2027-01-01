@@ -133,6 +133,21 @@ pub struct Unit<'a> {
     pub operands: Vec<Operands>,
     /// The typed arguments of each initializer of the body being typed, by initializer.
     pub initializer_types: Vec<hearth_abi::expr::Args>,
+    /// The function definition being typed, by number of position, for the objects its
+    /// body declares.
+    pub typing: u32,
+    /// The `static` objects the bodies declare, in order of declaration, and among
+    /// them those with an initializer, written.
+    pub block_statics: Vec<crate::init::BlockStatic>,
+    /// The static objects of bodies in the order of their first use, by the
+    /// init-declarator declaring each.
+    pub static_order: Vec<u32>,
+    /// The tree of the open blocks of the body being typed, innermost last: each
+    /// holds the static objects declared in it.
+    static_frames: Vec<crate::init::Statics>,
+    pub block_objects: Vec<crate::init::Object>,
+    /// The strings and relocations of every object's initializer written so far.
+    pub static_data: crate::init::Data,
 }
 
 macro_rules! push {
@@ -281,6 +296,7 @@ impl hearth_abi::body::Context for Unit<'_> {
                             ty: hearth_abi::types::NO_TYPE,
                             storage: 0,
                             initializer: NO_NODE,
+                            declarator: NO_NODE,
                         })
                     };
                     self.scopes.push((name, scoped));
@@ -298,16 +314,49 @@ impl hearth_abi::body::Context for Unit<'_> {
 
     fn open_scope(&mut self) {
         self.scope_marks.push(self.scopes.len() as u32);
+        self.static_frames.push(crate::init::Statics::default());
     }
 
     fn close_scope(&mut self) {
         let mark = self.scope_marks.pop().unwrap_or(0);
         self.scopes.truncate(mark as usize);
+        // The static objects a block declares but no expression reads follow those of
+        // its nested blocks; the body's, once its scope closes, are numbered.
+        if let Some(frame) = self.static_frames.pop()
+            && !frame.is_empty()
+        {
+            match self.static_frames.last_mut() {
+                Some(parent) => parent.children.push(frame),
+                None => self.number_unread(&frame),
+            }
+        }
     }
 
     fn clear_scopes(&mut self) {
         self.scopes.clear();
         self.scope_marks.clear();
+        self.static_frames.clear();
+    }
+}
+
+impl Unit<'_> {
+    /// Numbers the static objects of the body's block tree `frame` that no expression
+    /// read, after those read: each block's nested blocks before its own objects, the
+    /// nested blocks in reverse order of the source and the objects in reverse order of
+    /// their declaration, as GCC numbers them.
+    fn number_unread(&mut self, frame: &crate::init::Statics) {
+        for child in frame.children.iter().rev() {
+            self.number_unread(child);
+        }
+        for &declarator in frame.own.iter().rev() {
+            hearth_abi::sema::Context::static_used(self, declarator);
+        }
+    }
+
+    /// The use index of the static object of a body the init-declarator `declarator`
+    /// declares, when there is one.
+    fn block_static_used(&mut self, declarator: u32) -> Option<&mut u32> {
+        self.block_statics.iter_mut().rev().find(|found| found.declarator == declarator).map(|found| &mut found.used)
     }
 }
 
@@ -380,6 +429,66 @@ impl hearth_abi::sema::Context for Unit<'_> {
         hearth_abi::expr::ExprParser::new(self, span).expression()
     }
 
+    fn static_object(
+        &mut self,
+        name: u64,
+        local: hearth_abi::sema::Local,
+        initializer: u32,
+    ) -> Result<(), hearth_abi::init::InitError> {
+        self.block_statics.push(crate::init::BlockStatic {
+            name,
+            declarator: local.declarator,
+            initializer,
+            used: crate::init::UNUSED,
+        });
+        // The object's block is the innermost open one; a body's own objects are
+        // declared in its outermost scope, which the pass keeps open.
+        self.static_frames.last_mut().expect("a block is open").own.push(local.declarator);
+        let mut object = crate::init::Object {
+            name,
+            declaration: self.typing,
+            image: vec![0; hearth_abi::bind::Tables::ty(self, local.ty).size as usize],
+            relocations: Vec::new(),
+            label: None,
+        };
+        // An object without an initializer is zero-initialized, as `.bss` holds it.
+        if initializer != NO_NODE {
+            let record = hearth_abi::bind::Tables::initializer(self, initializer);
+            let mut data = std::mem::take(&mut self.static_data);
+            let written = hearth_abi::init::initialize(self, &mut data, local.ty, record, &mut object.image);
+            self.static_data = data;
+            written?;
+            object.relocations = self.static_data.relocations_taken();
+        }
+        self.block_objects.push(object);
+        Ok(())
+    }
+
+    fn static_used(&mut self, declarator: u32) {
+        let next = self.static_order.len() as u32;
+        let Some(used) = self.block_static_used(declarator) else { return };
+        if *used == crate::init::UNUSED {
+            *used = next;
+            self.static_order.push(declarator);
+        }
+    }
+
+    fn uses(&self) -> u32 {
+        self.static_order.len() as u32
+    }
+
+    fn static_used_last(&mut self, declarator: u32, since: u32) {
+        let Some(from) = self.static_order.iter().position(|&found| found == declarator) else { return };
+        if from >= since as usize && from + 1 < self.static_order.len() {
+            self.static_order.remove(from);
+            self.static_order.push(declarator);
+            let moved = self.static_order[from..].to_vec();
+            for (used, found) in moved.into_iter().enumerate() {
+                *self.block_static_used(found).expect("a static object of a body") = (from + used) as u32;
+            }
+        }
+    }
+
     fn set_initializer_types(&mut self, initializer: u32, args: hearth_abi::expr::Args) {
         let at = initializer as usize;
         if self.initializer_types.len() <= at {
@@ -445,6 +554,12 @@ impl<'a> Unit<'a> {
             typed_args: Vec::new(),
             operands: Vec::new(),
             initializer_types: Vec::new(),
+            typing: 0,
+            block_statics: Vec::new(),
+            static_order: Vec::new(),
+            static_frames: Vec::new(),
+            block_objects: Vec::new(),
+            static_data: crate::init::Data::new(),
         };
         for token in tokens {
             let spelling = unit_spelling(tokens, sources, arena, token);
