@@ -13,3 +13,6 @@ description = "Data types shared across the host/device boundary in Hearth"
 # Set by the device crate's device build: paths that are warm on a host but cold on
 # a GPU stay out of line there, so that the hot path holds fewer registers.
 device = []
+# Set by the device crate's count build: the engine times its own work between the
+# context operations and adds it to the context's account, by phase.
+count = []

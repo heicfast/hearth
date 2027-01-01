@@ -865,6 +865,21 @@ impl Iterator for Speller<'_> {
 }
 
 impl Context for WorkerContext<'_> {
+    #[cfg(feature = "count")]
+    fn now(&self) -> u64 {
+        crate::simt::clock64()
+    }
+
+    #[cfg(not(feature = "count"))]
+    fn now(&self) -> u64 {
+        0
+    }
+
+    #[cfg(feature = "count")]
+    fn phase(&mut self, phase: usize, ticks: u64) {
+        self.op_ticks[phase].set(self.op_ticks[phase].get() + ticks);
+    }
+
     fn input(&mut self, index: u32) -> PpToken {
         counted!(self, OP_INPUT, self.input_untimed(index))
     }

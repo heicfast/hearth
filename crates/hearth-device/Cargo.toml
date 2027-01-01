@@ -16,7 +16,7 @@ crate-type = ["cdylib", "rlib"]
 default = ["count"]
 # The expansion workers time and count every context operation by kind; a build
 # without it measures what the counting itself costs.
-count = []
+count = ["hearth-abi/count"]
 # Compiles the expansion worker for the host, one thread at a time, so that tests run
 # it under Miri; the device build never enables it.
 host = []

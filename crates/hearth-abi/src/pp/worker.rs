@@ -126,8 +126,12 @@ pub const OP_SPELL: usize = 8;
 pub const OP_PASTE: usize = 9;
 pub const OP_STRINGIZE: usize = 10;
 pub const OP_BOUNDS: usize = 11;
+/// The engine's own work between the operations, by phase: the scan over a run's
+/// frames, reading invocations; and the steps of a substitution.
+pub const OP_SCAN: usize = 12;
+pub const OP_STEP: usize = 13;
 /// How many kinds there are.
-pub const OP_KINDS: usize = 12;
+pub const OP_KINDS: usize = 14;
 
 /// What a worker reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

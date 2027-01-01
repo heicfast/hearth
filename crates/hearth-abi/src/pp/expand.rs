@@ -18,6 +18,7 @@
 use core::mem::MaybeUninit;
 
 use crate::TokenKind;
+use crate::pp::worker::{OP_SCAN, OP_STEP};
 
 /// `file` of a token whose bytes the preprocessor created: stringizing, pasting or a
 /// builtin's value.
@@ -347,6 +348,15 @@ const VA_OPT: u64 = name_hash(b"__VA_OPT__");
 
 /// Storage, macro table and byte access of one expansion.
 pub trait Context {
+    /// The clock the context's operations are timed with, for timing the engine's
+    /// own work between them; zero where nothing is timed.
+    fn now(&self) -> u64 {
+        0
+    }
+    /// Adds `ticks` to the account of the engine's phase `phase`, one of
+    /// [`super::worker::OP_SCAN`] and [`super::worker::OP_STEP`]; nothing where
+    /// nothing is timed.
+    fn phase(&mut self, _phase: usize, _ticks: u64) {}
     /// Token `index` of the input stream; beyond its end, a token that matches
     /// nothing ([`super::expr::END`]).
     fn input(&mut self, index: u32) -> PpToken;
@@ -591,11 +601,17 @@ impl<C: Context> Expander<C> {
         self.run_count = 1;
         while self.run_count > 0 {
             let top = self.run_count - 1;
+            let started = self.context.now();
             if self.run(top).subst.is_some() {
                 self.substitute(top)?;
-            } else if !self.scan(top)? {
-                self.frame_count = self.run(top).frame_base;
-                self.run_count -= 1;
+                self.context.phase(OP_STEP, self.context.now().saturating_sub(started));
+            } else {
+                let more = self.scan(top)?;
+                self.context.phase(OP_SCAN, self.context.now().saturating_sub(started));
+                if !more {
+                    self.frame_count = self.run(top).frame_base;
+                    self.run_count -= 1;
+                }
             }
         }
         Ok(())
