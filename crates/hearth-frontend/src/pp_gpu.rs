@@ -900,7 +900,7 @@ impl GpuPreprocessor {
         let started = Instant::now();
         let sources = walk.file_sources();
         let decoded = self.decode(&sources, Tokens::Device)?;
-        let data = worker_data(walk, decoded.tokens.len() as u32, &decoded.slab.starts)?;
+        let data = worker_data(walk, decoded.token_count, &decoded.slab.starts)?;
         let context = Arc::clone(&self.context);
         let scratch = match &mut self.workers {
             Some(scratch) => scratch,
@@ -922,7 +922,7 @@ impl GpuPreprocessor {
             hearth_abi::pp::worker::WorkerParams {
                 src: self.lexer.device_source(),
                 tokens: self.lexer.device_tokens(),
-                token_count: decoded.tokens.len() as u32,
+                token_count: decoded.token_count,
                 params: scratch.params.as_ptr(),
                 params_count: data.params.len() as u32,
                 param_hashes: scratch.param_hashes.as_ptr(),
@@ -967,7 +967,7 @@ impl GpuPreprocessor {
             &self.kernels.cuts,
             self.lexer.device_source(),
             self.lexer.device_tokens(),
-            decoded.tokens.len() as u32,
+            decoded.token_count,
             &data,
         )?;
         let marked = marked.elapsed();
