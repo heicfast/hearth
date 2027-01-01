@@ -92,4 +92,5 @@ The numbers are from `tests/sema.rs` and `tests/sema_gcc.rs` in release mode wit
 `HEARTH_SQLITE` naming the amalgamation and `HEARTH_SEMA_STEP=1` judging every body;
 the oracle compiles one 18 MB unit in 2 s. The T4 run `20270101T184714Z-a2-test`
 (complete, memcheck clean) shows the device kernels reading wrong names; the cause is
-the host's missing upload, fixed here; the rerun is recorded when it completes.
+the host's missing upload, fixed here; the rerun `results/20270101T221522Z-a2-test`
+reads the unit as the host does twenty times under the memory checker.

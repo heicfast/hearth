@@ -154,7 +154,10 @@ walk is the reference for the GPU passes.
       amalgamation's 7,115 declarations (`tests/declare_gpu.rs`, 34 ms); the first T4
       run with the stack limit (`results/20270101T184714Z-a2-test`) passed memcheck and
       showed the host never uploading the per-file starts of the source slab, so the
-      device read every file's bytes from offset 0 — fixed, rerun pending.
+      device read every file's bytes from offset 0 — fixed; the rerun
+      `results/20270101T221522Z-a2-test` reads the unit as the host does twenty times
+      under the memory checker (its first reading once failed on a stale error word,
+      which the launcher now clears before each reading).
 
 ## M4 — Parser to IR
 

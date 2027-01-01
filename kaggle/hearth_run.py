@@ -452,6 +452,17 @@ def main() -> int:
                     summary["declare_memcheck"] = True
                 if gpu_step("declare", command, timeout=900):
                     summary["declare"] = json.loads(declare_json.read_text())
+                # The function bodies of the amalgamation read by the device's kernel,
+                # under the memory checker: the kernel addresses its regions by hand.
+                # The amalgamation is fetched for every mode but info.
+                if sqlite.is_file():
+                    body_json = WORKING / "body-sqlite-memcheck.json"
+                    command = [bench, "--device", "0", "--trace", "--json", str(body_json), "body", "--input", str(sqlite), "--iterations", "2"]
+                    if sanitizer is not None:
+                        command = [sanitizer, "--tool", "memcheck", "--error-exitcode", "99", *command]
+                        summary["body_memcheck"] = True
+                    if gpu_step("body-sqlite-memcheck", command, timeout=1800):
+                        summary["body-sqlite-memcheck"] = json.loads(body_json.read_text())
 
         if mode == "bench":
             probes = ["--input", str(sqlite), "--input", "tests/data/realistic.c:128", "--iterations", "20"]
@@ -482,17 +493,8 @@ def main() -> int:
             declare_json = WORKING / "declare-sqlite.json"
             if gpu_step("declare-sqlite", [bench, "--device", "0", "--trace", "--json", str(declare_json), "declare", "--input", str(sqlite), "--iterations", "20", "--clock", "warm"], timeout=1800):
                 summary["declare-sqlite"] = json.loads(declare_json.read_text())
-            # The function bodies of the amalgamation read on the GPU: under the
-            # memory checker first, as the kernel addresses its regions by hand, then
-            # twenty times under load, every record compared with the host grammar's.
-            body_json = WORKING / "body-sqlite-memcheck.json"
-            command = [bench, "--device", "0", "--trace", "--json", str(body_json), "body", "--input", str(sqlite), "--iterations", "2"]
-            sanitizer = find_compute_sanitizer()
-            if sanitizer is not None:
-                command = [sanitizer, "--tool", "memcheck", "--error-exitcode", "99", *command]
-                summary["body_memcheck"] = True
-            if gpu_step("body-sqlite-memcheck", command, timeout=1800):
-                summary["body-sqlite-memcheck"] = json.loads(body_json.read_text())
+            # The function bodies of the amalgamation read on the GPU, twenty times
+            # under load, every record compared with the host grammar's.
             body_json = WORKING / "body-sqlite.json"
             if gpu_step("body-sqlite", [bench, "--device", "0", "--trace", "--json", str(body_json), "body", "--input", str(sqlite), "--iterations", "20", "--clock", "warm"], timeout=1800):
                 summary["body-sqlite"] = json.loads(body_json.read_text())
