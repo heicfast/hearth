@@ -15,10 +15,11 @@
 mod api;
 mod error;
 
-use std::ffi::{CStr, c_int, c_void};
+use std::ffi::{CStr, c_int};
 use std::fmt;
 use std::marker::PhantomData;
 use std::path::Path;
+use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -39,15 +40,6 @@ pub const TARGET_SM: &str = env!("HEARTH_DEVICE_SM");
 
 /// Driver library soname on Linux x86-64.
 const DRIVER_SONAME: &str = "libcuda.so.1";
-
-/// How the driver compiles the embedded PTX for the device.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct JitOptions {
-    /// The most registers a thread of a kernel may hold; the compiler keeps the rest
-    /// in local memory. More threads of a kernel then share a multiprocessor. Zero
-    /// leaves the choice to the compiler.
-    pub max_registers: u32,
-}
 
 /// `CU_LIMIT_STACK_SIZE`: the per-thread stack size, in bytes.
 const LIMIT_STACK_SIZE: u32 = 0x00;
@@ -230,22 +222,10 @@ impl Context {
     /// so a terminator is appended when the image lacks one; PTX with a NUL byte before
     /// its end is rejected rather than truncated.
     pub fn load_module(self: &Arc<Self>, image: &[u8]) -> Result<Module> {
-        self.load_module_with(image, JitOptions::default())
-    }
-
-    /// Loads an image as [`Context::load_module`] does, compiling PTX with `options`.
-    pub fn load_module_with(self: &Arc<Self>, image: &[u8], options: JitOptions) -> Result<Module> {
         let image = driver_image(image)?;
-        let mut registers = options.max_registers as c_int;
-        let choices: Vec<(c_int, *mut c_void)> = if registers > 0 {
-            vec![(api::JIT_MAX_REGISTERS, (&mut registers as *mut c_int).cast())]
-        } else {
-            Vec::new()
-        };
         let raw = self.enter("cuModuleLoadDataEx", |api| {
             let mut raw: api::Handle = std::ptr::null_mut();
-            // Each value pointer lives as long as this call, which reads it.
-            (unsafe { api.module_load_data(&mut raw, image.as_ptr().cast(), &choices) }, raw)
+            (api.module_load_data(&mut raw, image.as_ptr().cast()), raw)
         })?;
         Ok(Module { context: Arc::clone(self), raw })
     }
@@ -542,19 +522,44 @@ impl<T> DeviceBuffer<T> {
 
 /// Opens `ordinal`, retains its primary context and loads the embedded device module.
 pub fn open_device(ordinal: u32) -> Result<(Arc<Context>, Arc<Module>)> {
-    open_device_with(ordinal, JitOptions::default())
+    open_device_with_image(ordinal, DEVICE_PTX)
 }
 
-/// Opens device `ordinal` as [`open_device`] does, compiling [`DEVICE_PTX`] with `options`.
-pub fn open_device_with(ordinal: u32, options: JitOptions) -> Result<(Arc<Context>, Arc<Module>)> {
+/// Opens device `ordinal` as [`open_device`] does, loading `image` in place of
+/// [`DEVICE_PTX`]: an ELF image, or PTX.
+pub fn open_device_with_image(ordinal: u32, image: &[u8]) -> Result<(Arc<Context>, Arc<Module>)> {
     let driver = Arc::new(Driver::new()?);
     if ordinal >= driver.device_count()? {
         return Err(Error::NoDevice);
     }
     let device = Arc::new(driver.device(ordinal)?);
     let context = Arc::new(device.context()?);
-    let module = Arc::new(context.load_module_with(DEVICE_PTX, options)?);
+    let module = Arc::new(context.load_module(image)?);
     Ok((context, module))
+}
+
+/// Assembles `ptx` for architecture `sm`, such as [`TARGET_SM`], with the CUDA
+/// assembler at `ptxas`, and returns the ELF image. A thread of the result then holds
+/// at most `max_registers` registers, when that is not zero: the rest of its values
+/// live in local memory, and more of the kernel's threads share a multiprocessor.
+pub fn assemble(ptx: &[u8], sm: &str, max_registers: u32, ptxas: &Path) -> Result<Vec<u8>> {
+    let dir = std::env::temp_dir().join(format!("hearth-assemble-{}-{}", std::process::id(), max_registers));
+    std::fs::create_dir_all(&dir)
+        .map_err(|error| Error::Assembler { call: "create_dir_all", message: error.to_string() })?;
+    let (source, image) = (dir.join("hearth_device.ptx"), dir.join("hearth_device.cubin"));
+    std::fs::write(&source, ptx).map_err(|error| Error::Assembler { call: "write", message: error.to_string() })?;
+    let mut command = Command::new(ptxas);
+    command.args(["-arch", sm, "-o"]).arg(&image).arg(&source);
+    if max_registers > 0 {
+        command.arg(format!("-maxrregcount={max_registers}"));
+    }
+    let output = command.output().map_err(|error| Error::Assembler { call: "ptxas", message: error.to_string() })?;
+    let assembled = std::fs::read(&image).map_err(|error| Error::Assembler {
+        call: "read",
+        message: format!("{error}; ptxas said: {}", String::from_utf8_lossy(&output.stderr)),
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+    assembled
 }
 
 const ELF_MAGIC: &[u8; 4] = b"\x7fELF";

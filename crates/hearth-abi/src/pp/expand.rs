@@ -340,6 +340,7 @@ impl NameHasher {
 
 /// The name of the parameter that holds `...` arguments.
 pub const VA_ARGS: &str = "__VA_ARGS__";
+const VA_ARGS_HASH: u64 = name_hash(b"__VA_ARGS__");
 const VA_OPT: u64 = name_hash(b"__VA_OPT__");
 
 /// Storage, macro table and byte access of one expansion.
@@ -379,6 +380,10 @@ pub trait Context {
     fn name_of(&mut self, token: PpToken) -> u64;
     /// Whether two tokens are spelled the same.
     fn same_spelling(&mut self, a: PpToken, b: PpToken) -> bool;
+    /// The hash of the name of parameter `index` of a macro's parameter list, as
+    /// [`Self::name_of`] computes it. A context may compute a parameter's hash once,
+    /// when it stores the list.
+    fn parameter_hash(&mut self, parameters: TokenList, index: u32) -> u64;
     /// One token spelled as `left` followed by `right`, placed at `left`; an error
     /// when that spelling is not one preprocessing token.
     fn paste(&mut self, left: PpToken, right: PpToken) -> Result<PpToken, PpError>;
@@ -785,10 +790,18 @@ impl<C: Context> Expander<C> {
             subst.out_start = end;
             subst.pending = None;
         }
+        // A token of the replacement list read ahead of the substitution's position,
+        // and its index there.
+        let mut ahead: Option<(u32, PpToken)> = None;
         loop {
-            match Self::step(context, subst)? {
-                Flow::Continue => {}
-                Flow::Finished => {
+            let index = subst.next;
+            let current = match ahead {
+                Some((at, token)) if at == index => token,
+                _ => token(context, subst.macro_.body, index),
+            };
+            match Self::step(context, subst, index, current)? {
+                (Flow::Continue, next_ahead) => ahead = next_ahead,
+                (Flow::Finished, _) => {
                     let result = TokenList::Generated { start: subst.out_start, end: context.generated_len() };
                     Self::finish(context, result, subst)?;
                     context.drop_bounds(subst.bounds);
@@ -800,7 +813,7 @@ impl<C: Context> Expander<C> {
                     *frame_count += 1;
                     return Ok(());
                 }
-                Flow::Nested(own_end, results) => {
+                (Flow::Nested(own_end, results), _) => {
                     subst.pending = Some((own_end, results));
                     let nested_list = argument(context, subst, subst.expanding);
                     let nested = *run_count;
@@ -824,8 +837,16 @@ impl<C: Context> Expander<C> {
         }
     }
 
-    /// Handles one token of the replacement list being substituted.
-    fn step(context: &mut C, subst: &mut Subst) -> Result<Flow, PpError> {
+    /// Handles the token at index `at` of the replacement list, `current` unless
+    /// leaving a finished `__VA_OPT__` group moves the position on. Returns what the
+    /// step did, and, with its index, the token after the one it handled when the
+    /// substitution is to read it next, so that the caller need not read it again.
+    fn step(
+        context: &mut C,
+        subst: &mut Subst,
+        at: u32,
+        current: PpToken,
+    ) -> Result<(Flow, Option<(u32, PpToken)>), PpError> {
         // Leaving `__VA_OPT__` groups whose tokens are all read.
         while subst.group_count > 1 && subst.next >= subst.groups[subst.group_count - 1].0 {
             let (_, resume) = subst.groups[subst.group_count - 1];
@@ -833,22 +854,32 @@ impl<C: Context> Expander<C> {
             subst.next = resume;
         }
         let body = subst.macro_.body;
+        let current = if subst.next == at { current } else { token(context, body, subst.next) };
         if subst.next >= body.len() {
-            return Ok(Flow::Finished);
+            return Ok((Flow::Finished, None));
         }
-        let current = token(context, body, subst.next);
         subst.next += 1;
-        let after = if subst.next < body.len() { Some(token(context, body, subst.next)) } else { None };
-        let parameter = if current.is_name() { Self::parameter_of(context, subst.macro_, current) } else { None };
+        let after_index = subst.next;
+        let after = if after_index < body.len() { Some(token(context, body, after_index)) } else { None };
+        // A name's hash tells a parameter, `__VA_OPT__` and other names apart.
+        let hash = if current.is_name() { Some(context.name_of(current)) } else { None };
+        let parameter = hash.and_then(|hash| Self::parameter_of(context, subst.macro_, current, hash));
 
         if current.is(TokenKind::HashHash) {
             let Some(right) = after else { return Err(PpError::InvalidBody { line: current.line }) };
             subst.next += 1;
-            let right_parameter = if right.is_name() { Self::parameter_of(context, subst.macro_, right) } else { None };
+            let right_parameter = if right.is_name() {
+                let hash = context.name_of(right);
+                Self::parameter_of(context, subst.macro_, right, hash)
+            } else {
+                None
+            };
             return match right_parameter {
-                Some(parameter) if argument(context, subst, parameter).is_empty() => Ok(Flow::Continue),
-                Some(parameter) => Self::glue(context, subst, argument(context, subst, parameter)),
-                None => Self::paste_onto_last(context, subst, right).map(|_| Flow::Continue),
+                Some(parameter) if argument(context, subst, parameter).is_empty() => Ok((Flow::Continue, None)),
+                Some(parameter) => {
+                    Self::glue(context, subst, argument(context, subst, parameter)).map(|flow| (flow, None))
+                }
+                None => Self::paste_onto_last(context, subst, right).map(|_| (Flow::Continue, None)),
             };
         }
         if current.is(TokenKind::Hash) && subst.macro_.function_like {
@@ -856,50 +887,51 @@ impl<C: Context> Expander<C> {
             if !after.is_name() {
                 return Err(PpError::InvalidBody { line: current.line });
             }
-            let parameter =
-                Self::parameter_of(context, subst.macro_, after).ok_or(PpError::InvalidBody { line: current.line })?;
+            let hash = context.name_of(after);
+            let parameter = Self::parameter_of(context, subst.macro_, after, hash)
+                .ok_or(PpError::InvalidBody { line: current.line })?;
             subst.next += 1;
             let string = context.stringize(argument(context, subst, parameter), current)?;
             context.push(string)?;
-            return Ok(Flow::Continue);
+            return Ok((Flow::Continue, None));
         }
         if let Some(parameter) = parameter {
             let list = argument(context, subst, parameter);
             if after.is_some_and(|after| after.is(TokenKind::HashHash)) {
                 // Pasting uses the argument as written.
-                return Self::copy(context, list);
+                return Self::copy(context, list).map(|flow| (flow, None));
             }
             if list.is_empty() {
-                return Ok(Flow::Continue);
+                return Ok((Flow::Continue, after.map(|token| (after_index, token))));
             }
             // The argument is expanded on its own before it is substituted.
             subst.expanding = parameter;
-            return Ok(Flow::Nested(context.generated_len(), context.arguments_len()));
+            return Ok((Flow::Nested(context.generated_len(), context.arguments_len()), None));
         }
         if current.is(TokenKind::Comma) && after.is_some_and(|after| after.is(TokenKind::HashHash)) {
             // GNU: `, ## __VA_ARGS__` drops the comma when the call left out the
             // variable arguments, and otherwise keeps the comma and the arguments
             // apart; an empty argument supplied keeps its comma.
-            if let Some(variadic) = subst.macro_.variadic {
-                let following =
-                    if subst.next + 1 < body.len() { Some(token(context, body, subst.next + 1)) } else { None };
-                if following.is_some_and(|following| {
-                    following.is_name() && Self::parameter_of(context, subst.macro_, following) == Some(variadic)
-                }) {
+            if let Some(variadic) = subst.macro_.variadic
+                && subst.next + 1 < body.len()
+            {
+                let following = token(context, body, subst.next + 1);
+                let names_variadic = following.is_name() && {
+                    let hash = context.name_of(following);
+                    Self::parameter_of(context, subst.macro_, following, hash) == Some(variadic)
+                };
+                if names_variadic {
                     subst.next += 1; // the `##`
                     if subst.variadic_absent {
-                        return Ok(Flow::Continue); // and the comma is not emitted
+                        return Ok((Flow::Continue, None)); // and the comma is not emitted
                     }
                 }
             }
         }
-        if current.is_name() && context.name_of(current) == VA_OPT {
-            // A decoder rejects `__VA_OPT__` outside a variadic macro; it is an
-            // ordinary identifier to the engine then.
-            let Some(variadic) = subst.macro_.variadic else {
-                context.push(current)?;
-                return Ok(Flow::Continue);
-            };
+        // `__VA_OPT__` is a keyword in a variadic macro's replacement list only: a
+        // decoder rejects it elsewhere, where it is an ordinary identifier.
+        if hash == Some(VA_OPT) && subst.macro_.variadic.is_some() {
+            let variadic = subst.macro_.variadic.unwrap_or(0);
             let Some(after) = after else { return Err(PpError::InvalidBody { line: subst.line }) };
             if !after.is(TokenKind::LParen) {
                 return Err(PpError::InvalidBody { line: subst.line });
@@ -916,25 +948,27 @@ impl<C: Context> Expander<C> {
             } else {
                 subst.next = close + 1;
             }
-            return Ok(Flow::Continue);
+            return Ok((Flow::Continue, None));
         }
         context.push(current)?;
-        Ok(Flow::Continue)
+        // The token after this one is read next, unless the step moved past it.
+        Ok((Flow::Continue, after.filter(|_| subst.next == after_index).map(|token| (after_index, token))))
     }
 
-    /// The parameter a token of the replacement list names, when it names one.
-    fn parameter_of(context: &mut C, macro_: Macro, name: PpToken) -> Option<u32> {
+    /// The parameter a token of the replacement list names, when it names one. A
+    /// parameter whose name hashes to something other than the token's `hash` is not
+    /// it; one whose hash matches is compared by spelling.
+    fn parameter_of(context: &mut C, macro_: Macro, name: PpToken, hash: u64) -> Option<u32> {
         for index in 0..macro_.parameters.len() {
-            let parameter = token(context, macro_.parameters, index);
-            if context.same_spelling(name, parameter) {
-                return Some(index);
+            if context.parameter_hash(macro_.parameters, index) == hash {
+                let parameter = token(context, macro_.parameters, index);
+                if context.same_spelling(name, parameter) {
+                    return Some(index);
+                }
             }
         }
         let variadic = macro_.variadic?;
-        if variadic == macro_.parameters.len() && context.name_of(name) == name_hash(b"__VA_ARGS__") {
-            return Some(variadic);
-        }
-        None
+        (variadic == macro_.parameters.len() && hash == VA_ARGS_HASH).then_some(variadic)
     }
 
     fn copy(context: &mut C, tokens: TokenList) -> Result<Flow, PpError> {
@@ -1096,6 +1130,9 @@ impl<C: Context + ?Sized> Context for &mut C {
     }
     fn same_spelling(&mut self, a: PpToken, b: PpToken) -> bool {
         (**self).same_spelling(a, b)
+    }
+    fn parameter_hash(&mut self, parameters: TokenList, index: u32) -> u64 {
+        (**self).parameter_hash(parameters, index)
     }
     fn paste(&mut self, left: PpToken, right: PpToken) -> Result<PpToken, PpError> {
         (**self).paste(left, right)

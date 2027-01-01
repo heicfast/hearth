@@ -1,0 +1,88 @@
+{
+ "config": {
+  "mode": "bench",
+  "inputs": [
+   "tests/data/boundary.c",
+   "tests/data/boundary_offsets.c",
+   "tests/data/comments_literals.c",
+   "tests/data/whitespace_runs.c",
+   "tests/data/realistic.c:1",
+   "tests/data/realistic.c:4",
+   "tests/data/realistic.c:16",
+   "tests/data/realistic.c:64",
+   "tests/data/realistic.c:256"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "stage2-batched-retries",
+  "commit": "386cc60"
+ },
+ "steps": {
+  "host-tests": 33.8,
+  "build": 11.4,
+  "bench": 16.1,
+  "probe": 2.8
+ },
+ "snapshot": {
+  "run_id": "20270101T055610Z-a2-bench",
+  "commit": "386cc60",
+  "sha256": "9a7099afbe9460d966e2892ae25b172890a6d999613e5231a609710f6dc20ddd"
+ },
+ "gpus": [
+  "name, memory.total [MiB], compute_cap, driver_version",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04"
+ ],
+ "clocks": {
+  "bench": {
+   "rows": 63,
+   "states": {
+    "1590 MHz, reasons none": 30,
+    "585 MHz, reasons none": 13,
+    "630 MHz, reasons none": 2,
+    "1500 MHz, reasons sw-power-cap": 2,
+    "1485 MHz, reasons sw-power-cap": 2,
+    "1575 MHz, reasons sw-power-cap": 2,
+    "1395 MHz, reasons sw-power-cap": 2,
+    "1350 MHz, reasons sw-power-cap": 2,
+    "1335 MHz, reasons sw-power-cap": 2,
+    "300 MHz, reasons gpu-idle": 1,
+    "780 MHz, reasons none": 1,
+    "750 MHz, reasons none": 1,
+    "1515 MHz, reasons sw-power-cap": 1,
+    "1365 MHz, reasons sw-power-cap": 1,
+    "1380 MHz, reasons sw-power-cap": 1
+   },
+   "power_w": [
+    9.86,
+    70.49
+   ],
+   "temperature_c": [
+    42,
+    54
+   ]
+  },
+  "probe": {
+   "rows": 11,
+   "states": {
+    "1590 MHz, reasons none": 6,
+    "1485 MHz, reasons sw-power-cap": 3,
+    "1500 MHz, reasons sw-power-cap": 1,
+    "1395 MHz, reasons sw-power-cap": 1
+   },
+   "power_w": [
+    34.73,
+    81.4
+   ],
+   "temperature_c": [
+    51,
+    55
+   ]
+  }
+ },
+ "stable": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+ "nightly": "rustc 1.103.0-nightly (543beefeb 2026-12-28)",
+ "ok": false,
+ "error": "Traceback (most recent call last):\n  File \"/kaggle/src/script.py\", line 365, in main\n    gpu_step(name, [bench, \"--device\", \"0\", \"--trace\", \"--json\", str(expand_json), \"pp-expand\", \"--input\", str(sqlite), \"--range\", task_range, *settings.get(task_range, [])], timeout=1800)\n    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/kaggle/src/script.py\", line 280, in gpu_step\n    run(name, command, SOURCE, build_env, timeout=timeout)\n    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/kaggle/src/script.py\", line 137, in run\n    raise RuntimeError(f\"{name} failed:\\n{output[-8000:]}\")\nRuntimeError: expand-sqlite-256 failed:\nessor\": 1\n      },\n      \"overflows\": {\n        \"other\": 53,\n        \"work\": 53\n      },\n      \"waves\": [\n        {\n          \"tasks\": 6665,\n          \"kept\": 6348,\n          \"retried\": 41,\n          \"retried_alone\": 0,\n          \"tokens\": 629256,\n          \"arena_bytes\": 19108,\n          \"kernel_ns\": 75513786,\n          \"reports_ns\": 331995,\n          \"retries_ns\": 117438414,\n          \"host_ns\": 4418123,\n          \"alloc_ns\": 3276960,\n          \"gather_ns\": 243233,\n          \"packed_ns\": 2839226,\n          \"expand_ticks\": 168108621930,\n          \"max_expand_ticks\": 185155267\n        },\n        {\n          \"tasks\": 287,\n          \"kept\": 276,\n          \"retried\": 11,\n          \"retried_alone\": 0,\n          \"tokens\": 43286,\n          \"arena_bytes\": 1259,\n          \"kernel_ns\": 33940045,\n          \"reports_ns\": 34103,\n          \"retries_ns\": 41102321,\n          \"host_ns\": 424533,\n          \"alloc_ns\": 141951,\n          \"gather_ns\": 25863,\n          \"packed_ns\": 295821,\n          \"expand_ticks\": 10009092581,\n          \"max_expand_ticks\": 64766395\n        },\n        {\n          \"tasks\": 56,\n          \"kept\": 55,\n          \"retried\": 1,\n          \"retried_alone\": 0,\n          \"tokens\": 10034,\n          \"arena_bytes\": 123,\n          \"kernel_ns\": 14103650,\n          \"reports_ns\": 19072,\n          \"retries_ns\": 7700367,\n          \"host_ns\": 250055,\n          \"alloc_ns\": 28537,\n          \"gather_ns\": 12538,\n          \"packed_ns\": 96081,\n          \"expand_ticks\": 1144891776,\n          \"max_expand_ticks\": 22200224\n        },\n        {\n          \"tasks\": 15,\n          \"kept\": 15,\n          \"retried\": 0,\n          \"retried_alone\": 0,\n          \"tokens\": 3498,\n          \"arena_bytes\": 10,\n          \"kernel_ns\": 6431234,\n          \"reports_ns\": 11405,\n          \"retries_ns\": 802,\n          \"host_ns\": 210715,\n          \"alloc_ns\": 16434,\n          \"gather_ns\": 11347,\n          \"packed_ns\": 37442,\n          \"expand_ticks\": 150719340,\n          \"max_expand_ticks\": 10047956\n        },\n        {\n          \"tasks\": 4,\n          \"kept\": 4,\n          \"retried\": 0,\n          \"retried_alone\": 0,\n          \"tokens\": 972,\n          \"arena_bytes\": 25,\n          \"kernel_ns\": 3406262,\n          \"reports_ns\": 9185,\n          \"retries_ns\": 434,\n          \"host_ns\": 198499,\n          \"alloc_ns\": 10307,\n          \"gather_ns\": 10151,\n          \"packed_ns\": 21474,\n          \"expand_ticks\": 20974796,\n          \"max_expand_ticks\": 5243699\n        },\n        {\n          \"tasks\": 2,\n          \"kept\": 2,\n          \"retried\": 0,\n          \"retried_alone\": 0,\n          \"tokens\": 335,\n          \"arena_bytes\": 10,\n          \"kernel_ns\": 1617605,\n          \"reports_ns\": 8862,\n          \"retries_ns\": 201,\n          \"host_ns\": 195701,\n          \"alloc_ns\": 8913,\n          \"gather_ns\": 8797,\n          \"packed_ns\": 16436,\n          \"expand_ticks\": 4800122,\n          \"max_expand_ticks\": 2400061\n        },\n        {\n          \"tasks\": 1,\n          \"kept\": 1,\n          \"retried\": 0,\n          \"retried_alone\": 0,\n          \"tokens\": 226,\n          \"arena_bytes\": 0,\n          \"kernel_ns\": 1360108,\n          \"reports_ns\": 8468,\n          \"retries_ns\": 268,\n          \"host_ns\": 193907,\n          \"alloc_ns\": 8561,\n          \"gather_ns\": 9510,\n          \"packed_ns\": 8968,\n          \"expand_ticks\": 1991786,\n          \"max_expand_ticks\": 1991786\n        }\n      ],\n      \"ok\": false\n    }\n  ],\n  \"differences\": [\n    \"registers 0, wave 4096: token 71445: device Shape { kind: 0, spelling: [99, 104, 97, 99, 104, 97, 95, 98, 108, 111, 99, 107], line: 34189, file: 2, space: true }, host Shape { kind: 57, spelling: [45, 62], line: 34837, file: 2, space: false }; around: [\\\"&\\\", \\\"zIn\\\", \\\"[\\\", \\\"pMem\\\", \\\"->\\\", \\\"n\\\", \\\"&\\\", \\\"~\\\"]\",\n    \"registers 0, wave 4096: token 71446: device Shape { kind: 52, spelling: [40], line: 34189, file: 2, space: false }, host Shape { kind: 0, spelling: [110], line: 34837, file: 2, space: false }; around: [\\\"zIn\\\", \\\"[\\\", \\\"pMem\\\", \\\"->\\\", \\\"n\\\", \\\"&\\\", \\\"~\\\", \\\"1\\\"]\",\n    \"registers 0, wave 4096: token 71447: device Shape { kind: 0, spelling: [117, 51, 50], line: 34189, file: 2, space: false }, host Shape { kind: 60, spelling: [38], line: 34837, file: 2, space: false }; around: [\\\"[\\\", \\\"pMem\\\", \\\"->\\\", \\\"n\\\", \\\"&\\\", \\\"~\\\", \\\"1\\\", \\\"]\\\"]\",\n    \"registers 0, wave 4096: token 71448: device Shape { kind: 61, spelling: [42], line: 34189, file: 2, space: true }, host Shape { kind: 64, spelling: [126], line: 34837, file: 2, space: false }; around: [\\\"pMem\\\", \\\"->\\\", \\\"n\\\", \\\"&\\\", \\\"~\\\", \\\"1\\\", \\\"]\\\", \\\";\\\"]\",\n    \"registers 0, wave 4096: token 71449: device Shape { kind: 0, spelling: [111, 117, 116], line: 34189, file: 2, space: false }, host Shape { kind: 40, spelling: [49], line: 34837, file: 2, space: false }; around: [\\\"->\\\", \\\"n\\\", \\\"&\\\", \\\"~\\\", \\\"1\\\", \\\"]\\\", \\\";\\\", \\\"while\\\"]\",\n    \"registers 0, wave 4096: token 71450: device Shape { kind: 95, spelling: [44], line: 34189, file: 2, space: false }, host Shape { kind: 51, spelling: [93], line: 34837, file: 2, space: false }; around: [\\\"n\\\", \\\"&\\\", \\\"~\\\", \\\"1\\\", \\\"]\\\", \\\";\\\", \\\"while\\\", \\\"(\\\"]\",\n    \"registers 0, wave 4096: token 71451: device Shape { kind: 5, spelling: [99, 111, 110, 115, 116], line: 34189, file: 2, space: true }, host Shape { kind: 82, spelling: [59], line: 34837, file: 2, space: false }; around: [\\\"&\\\", \\\"~\\\", \\\"1\\\", \\\"]\\\", \\\";\\\", \\\"while\\\", \\\"(\\\", \\\"zIn\\\"]\",\n    \"registers 0, wave 4096: token 71452: device Shape { kind: 0, spelling: [117, 51, 50], line: 34189, file: 2, space: true }, host Shape { kind: 34, spelling: [119, 104, 105, 108, 101], line: 34838, file: 2, space: true }; around: [\\\"~\\\", \\\"1\\\", \\\"]\\\", \\\";\\\", \\\"while\\\", \\\"(\\\", \\\"zIn\\\", \\\"<\\\"]\",\n    \"registers 0, wave 4096: token 71453: device Shape { kind: 61, spelling: [42], line: 34189, file: 2, space: true }, host Shape { kind: 52, spelling: [40], line: 34838, file: 2, space: false }; around: [\\\"1\\\", \\\"]\\\", \\\";\\\", \\\"while\\\", \\\"(\\\", \\\"zIn\\\", \\\"<\\\", \\\"zTerm\\\"]\",\n    \"registers 0, wave 4096: token 71454: device Shape { kind: 0, spelling: [105, 110], line: 34189, file: 2, space: false }, host Shape { kind: 0, spelling: [122, 73, 110], line: 34838, file: 2, space: true }; around: [\\\"]\\\", \\\";\\\", \\\"while\\\", \\\"(\\\", \\\"zIn\\\", \\\"<\\\", \\\"zTerm\\\", \\\")\\\"]\",\n    \"registers 0, wave 4096: token 71455: device Shape { kind: 53, spelling: [41], line: 34189, file: 2, space: false }, host Shape { kind: 70, spelling: [60], line: 34838, file: 2, space: false }; around: [\\\";\\\", \\\"while\\\", \\\"(\\\", \\\"zIn\\\", \\\"<\\\", \\\"zTerm\\\", \\\")\\\", \\\"{\\\"]\",\n    \"registers 0, wave 4096: token 71456: device Shape { kind: 54, spelling: [123], line: 34189, file: 2, space: false }, host Shape { kind: 0, spelling: [122, 84, 101, 114, 109], line: 34838, file: 2, space: false }; around: [\\\"while\\\", \\\"(\\\", \\\"zIn\\\", \\\"<\\\", \\\"zTerm\\\", \\\")\\\", \\\"{\\\", \\\"temp\\\"]\",\n    \"registers 0, wave 4096: token 71457: device Shape { kind: 18, spelling: [105, 110, 116], line: 34190, file: 2, space: true }, host Shape { kind: 53, spelling: [41], line: 34838, file: 2, space: true }; around: [\\\"(\\\", \\\"zIn\\\", \\\"<\\\", \\\"zTerm\\\", \\\")\\\", \\\"{\\\", \\\"temp\\\", \\\"=\\\"]\",\n    \"registers 0, wave 4096: token 71458: device Shape { kind: 0, spelling: [105], line: 34190, file: 2, space: true }, host Shape { kind: 54, spelling: [123], line: 34838, file: 2, space: false }; around: [\\\"zIn\\\", \\\"<\\\", \\\"zTerm\\\", \\\")\\\", \\\"{\\\", \\\"temp\\\", \\\"=\\\", \\\"*\\\"]\",\n    \"registers 0, wave 4096: token 71459: device Shape { kind: 82, spelling: [59], line: 34190, file: 2, space: false }, host Shape { kind: 0, spelling: [116, 101, 109, 112], line: 34839, file: 2, space: true }; around: [\\\"<\\\", \\\"zTerm\\\", \\\")\\\", \\\"{\\\", \\\"temp\\\", \\\"=\\\", \\\"*\\\", \\\"zIn\\\"]\",\n    \"registers 0, wave 4096: token 71460: device Shape { kind: 0, spelling: [117, 51, 50], line: 34191, file: 2, space: true }, host Shape { kind: 84, spelling: [61], line: 34839, file: 2, space: true }; around: [\\\"zTerm\\\", \\\")\\\", \\\"{\\\", \\\"temp\\\", \\\"=\\\", \\\"*\\\", \\\"zIn\\\", \\\";\\\"]\"\n  ],\n  \"difference_count\": 160380,\n  \"ok\": false\n}\n\n",
+ "wall_seconds": 173.4
+}

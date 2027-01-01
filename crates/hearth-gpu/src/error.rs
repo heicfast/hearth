@@ -24,6 +24,8 @@ pub enum Error {
     SizeMismatch { expected: usize, actual: usize },
     #[error("{call} returned a negative {what}: {value}")]
     NegativeAttribute { call: &'static str, what: &'static str, value: i32 },
+    #[error("{call} failed while assembling the device code: {message}")]
+    Assembler { call: &'static str, message: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

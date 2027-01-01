@@ -24,6 +24,9 @@ pub struct WorkerData {
     /// The parameter names of every `#define`, as tokens; an event's `parameters`
     /// range lies after the unit's tokens.
     pub params: Vec<Token>,
+    /// The hash of each parameter name in `params`, so that a worker compares a
+    /// name to a parameter without reading the parameter's spelling.
+    pub param_hashes: Vec<u64>,
     pub supported: Vec<u64>,
     /// The walk's answers to `__has_include`, sorted as the workers search them.
     pub has_includes: Vec<HasIncludeAnswer>,
@@ -64,6 +67,7 @@ pub fn worker_data(
         let file = walk.file_starts_of(index);
         index - file.checked_sub(1).map_or(0, |previous| params_before[previous])
     };
+    let sources = walk.file_sources();
     data.segments = walk
         .segments()
         .iter()
@@ -107,12 +111,14 @@ pub fn worker_data(
                 // slab holds every file, so the names move by the file's start there.
                 let file = walk.file_starts_of(macro_.parameters.start());
                 let first = data.params.len() as u32;
-                data.params.extend(
-                    walk.tokens()[macro_.parameters.start() as usize
-                        ..(macro_.parameters.start() + macro_.parameters.len()) as usize]
-                        .iter()
-                        .map(|&token| Token { off: token.off + file_starts[file], ..token }),
-                );
+                let names = &walk.tokens()[macro_.parameters.start() as usize
+                    ..(macro_.parameters.start() + macro_.parameters.len()) as usize];
+                data.params.extend(names.iter().map(|&token| Token { off: token.off + file_starts[file], ..token }));
+                data.param_hashes.extend(names.iter().enumerate().map(|(at, token)| {
+                    // A walk token's offset is into its own file.
+                    let source = sources[walk.file_starts_of(macro_.parameters.start() + at as u32)];
+                    name_hash(&source[token.off as usize..(token.off + token.len) as usize])
+                }));
                 record.kind = EventKind::Define as u8;
                 record.function_like = u8::from(macro_.function_like);
                 record.variadic = macro_.variadic.map_or(hearth_abi::pp::directive::VARIADIC_NONE, |index| index as u8);

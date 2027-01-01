@@ -1294,6 +1294,14 @@ impl Context for HostContext {
         self.spelling_of(a) == self.spelling_of(b)
     }
 
+    fn parameter_hash(&mut self, parameters: TokenList, index: u32) -> u64 {
+        let token = match parameters {
+            TokenList::Input { start, .. } => self.input(start + index),
+            TokenList::Generated { start, .. } => self.generated(start + index),
+        };
+        self.name_of(token)
+    }
+
     fn paste(&mut self, left: PpToken, right: PpToken) -> Result<PpToken, PpError> {
         let mut bytes = self.spelling_of(left);
         bytes.extend_from_slice(&self.spelling_of(right));

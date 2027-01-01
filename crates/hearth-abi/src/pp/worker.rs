@@ -220,6 +220,9 @@ pub struct WorkerParams {
     /// `i >= token_count` is `params[i - token_count]`.
     pub params: *const Token,
     pub params_count: u32,
+    /// The hash of each parameter name's spelling, as [`WorkerParams::params`] lists
+    /// the names.
+    pub param_hashes: *const u64,
     pub file_starts: *const u32,
     pub file_count: u32,
     /// Per file: the name as the walk knows it, a span of the shared spellings.

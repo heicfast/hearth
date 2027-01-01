@@ -98,9 +98,6 @@ pub const DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT: c_int = 16;
 pub const DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR: c_int = 75;
 pub const DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR: c_int = 76;
 
-/// `CUjit_option` values.
-pub const JIT_MAX_REGISTERS: c_int = 0;
-
 pub const FUNC_ATTRIBUTE_MAX_THREADS_PER_BLOCK: c_int = 0;
 pub const FUNC_ATTRIBUTE_SHARED_SIZE_BYTES: c_int = 1;
 pub const FUNC_ATTRIBUTE_LOCAL_SIZE_BYTES: c_int = 3;
@@ -134,21 +131,10 @@ wrap! {
 }
 
 impl Api {
-    /// Loads a module from a PTX or cubin image, compiling the PTX with `options`.
-    ///
-    /// # Safety
-    ///
-    /// Each option's value pointer must point to a value of the type the option reads.
-    pub unsafe fn module_load_data(
-        &self,
-        module: *mut Handle,
-        image: *const c_void,
-        options: &[(c_int, *mut c_void)],
-    ) -> ResultCode {
-        let (mut names, mut values): (Vec<c_int>, Vec<*mut c_void>) = options.iter().copied().unzip();
-        unsafe {
-            (self.module_load_data)(module, image, names.len() as c_uint, names.as_mut_ptr(), values.as_mut_ptr())
-        }
+    /// Loads a module from a PTX or cubin image, with the driver's default options
+    /// for compiling the PTX.
+    pub fn module_load_data(&self, module: *mut Handle, image: *const c_void) -> ResultCode {
+        unsafe { (self.module_load_data)(module, image, 0, std::ptr::null_mut(), std::ptr::null_mut()) }
     }
 
     /// Creates a timing event on the null stream's timeline.

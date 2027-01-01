@@ -534,9 +534,11 @@ impl RetryWorkers {
         for (slot, report) in reports.iter().enumerate() {
             let output = if report.status == 0 {
                 let mut tokens = vec![NO_TOKEN; report.output as usize];
-                self.output.download_prefix_at(&mut tokens, slot)?;
+                let stride = self.capacity.output as usize;
+                self.output.download_prefix_at(&mut tokens, slot * stride)?;
                 let mut arena = vec![0u8; report.arena as usize];
-                self.arena.download_prefix_at(&mut arena, slot)?;
+                let stride = self.capacity.arena as usize + 16;
+                self.arena.download_prefix_at(&mut arena, slot * stride)?;
                 Some((tokens, arena))
             } else {
                 None
@@ -586,6 +588,7 @@ struct WorkerScratch {
     events: Grown<EventRecord>,
     names: Grown<NameEntry>,
     params: Grown<Token>,
+    param_hashes: Grown<u64>,
     supported: Grown<u64>,
     has_includes: Grown<HasIncludeAnswer>,
     tasks: Grown<Task>,
@@ -613,6 +616,7 @@ impl WorkerScratch {
             events: Grown::new(context)?,
             names: Grown::new(context)?,
             params: Grown::new(context)?,
+            param_hashes: Grown::new(context)?,
             supported: Grown::new(context)?,
             has_includes: Grown::new(context)?,
             tasks: Grown::new(context)?,
@@ -740,6 +744,7 @@ impl GpuPreprocessor {
             scratch.events.upload(&context, &data.events)?;
             scratch.names.upload(&context, &data.names)?;
             scratch.params.upload(&context, &data.params)?;
+            scratch.param_hashes.upload(&context, &data.param_hashes)?;
             scratch.supported.upload(&context, &data.supported)?;
             scratch.has_includes.upload(&context, &data.has_includes)?;
             scratch.ensure_workers(&context, self.wave)?;
@@ -750,6 +755,7 @@ impl GpuPreprocessor {
                     token_count: decoded.tokens.len() as u32,
                     params: scratch.params.as_ptr(),
                     params_count: data.params.len() as u32,
+                    param_hashes: scratch.param_hashes.as_ptr(),
                     file_starts: self.lexer.device_file_starts(),
                     file_count: sources.len() as u32,
                     file_names: scratch.file_names.as_ptr(),

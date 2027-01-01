@@ -1,7 +1,7 @@
 //! Benchmark harness for Hearth. Every run writes a JSON record with the environment it
 //! ran in and all raw samples; `docs/BENCHMARKS.md` numbers must cite such a record.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -109,9 +109,9 @@ enum Command {
         /// Tokens per worker task; small values exercise the workers' hand-over.
         #[arg(long, default_value_t = 64)]
         range: u32,
-        /// The most registers a thread of a kernel may hold, one expansion per value:
-        /// the driver's compiler keeps the rest in local memory, so more threads share
-        /// a multiprocessor. Zero leaves the choice to the compiler.
+        /// The most registers a thread of a kernel may hold, one expansion per value;
+        /// the device code is assembled again for each, as the driver's own compilation
+        /// ignores a limit. Zero is the assembler's choice.
         #[arg(long, value_delimiter = ',', default_value = "0")]
         max_registers: Vec<u32>,
         /// How many tasks run in one wave, one expansion per value; the default is
@@ -185,8 +185,7 @@ impl From<&Wave> for WaveReport {
 /// One expansion of the unit by the device's workers, under one setting.
 #[derive(Serialize)]
 struct Variant {
-    /// The most registers a thread may hold, as asked of the driver's compiler; zero
-    /// leaves the choice to it.
+    /// The most registers a thread may hold; zero leaves the choice to the assembler.
     max_registers: u32,
     /// How many tasks ran in one wave.
     workers: usize,
@@ -1000,8 +999,15 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
         if workers.is_empty() { vec![WORKERS] } else { workers.iter().map(|wave| (*wave).max(1)).collect() };
     let mut variants = Vec::new();
     for registers in max_registers {
-        let jit = hearth_gpu::JitOptions { max_registers: *registers };
-        let (context, module) = hearth_gpu::open_device_with(cli.device, jit)?;
+        let (context, module) = if *registers == 0 {
+            hearth_gpu::open_device(cli.device)?
+        } else {
+            let ptxas =
+                std::env::var_os("HEARTH_PTXAS").ok_or("HEARTH_PTXAS is not set: it names the CUDA assembler")?;
+            let image =
+                hearth_gpu::assemble(hearth_gpu::DEVICE_PTX, hearth_gpu::TARGET_SM, *registers, Path::new(&ptxas))?;
+            hearth_gpu::open_device_with_image(cli.device, &image)?
+        };
         let mut preprocessor = GpuPreprocessor::new(&context, &module)?;
         for wave in &waves {
             preprocessor.set_wave(*wave);

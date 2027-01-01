@@ -719,6 +719,12 @@ impl Context for WorkerContext<'_> {
         counted!(self, OP_NAME, self.name_untimed(token))
     }
 
+    fn parameter_hash(&mut self, parameters: TokenList, index: u32) -> u64 {
+        // A parameter list lies after the unit's tokens; the hashes lie in step.
+        let at = (parameters.start() + index - self.p.token_count) as usize;
+        unsafe { *self.p.param_hashes.add(at) }
+    }
+
     fn same_spelling(&mut self, a: PpToken, b: PpToken) -> bool {
         let mut left = Speller::new(self, a);
         let mut right = Speller::new(self, b);
