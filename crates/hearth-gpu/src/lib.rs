@@ -629,9 +629,9 @@ impl<T: Copy> std::ops::DerefMut for PinnedBuffer<T> {
     }
 }
 
-impl fmt::Debug for PinnedBuffer<u8> {
+impl<T> fmt::Debug for PinnedBuffer<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "PinnedBuffer<{} bytes>", self.count)
+        write!(f, "PinnedBuffer<{} elements of {} bytes>", self.count, std::mem::size_of::<T>())
     }
 }
 

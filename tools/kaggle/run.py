@@ -70,10 +70,16 @@ class Kaggle:
         return fail("cannot determine the Kaggle username of the account")
 
 
+# The results of earlier runs are the repository's evidence, not a session's input:
+# a session writes its own, and the copies of the others would only enlarge its upload.
+SNAPSHOT_EXCLUDED = ("results/",)
+
+
 def snapshot(destination: Path) -> str:
-    """Zips tracked and untracked (non-ignored) files; refuses to ship secrets."""
+    """Zips tracked and untracked (non-ignored) files other than earlier results; refuses to ship secrets."""
     listing = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "-z"], cwd=ROOT, capture_output=True, check=True).stdout
     files = sorted(set(p.decode() for p in listing.split(b"\0") if p))
+    files = [name for name in files if not name.startswith(SNAPSHOT_EXCLUDED)]
     if not files:
         fail("git produced an empty file list")
     with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as archive:
