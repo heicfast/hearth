@@ -18,6 +18,7 @@ mod error;
 use std::ffi::{CStr, c_int};
 use std::fmt;
 use std::marker::PhantomData;
+use std::mem::MaybeUninit;
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
@@ -257,22 +258,29 @@ impl Context {
         Ok(DeviceBuffer { context: Arc::clone(self), address, count, _element: PhantomData })
     }
 
-    /// Allocates `count` elements of page-locked host memory, each set to `initial`,
-    /// as a [`PinnedBuffer`].
-    pub fn alloc_pinned<T: Copy>(self: &Arc<Self>, count: usize, initial: T) -> Result<PinnedBuffer<T>> {
+    /// Locks `count` elements of `T` in host memory through the driver, and returns
+    /// where they lie. The driver's page-locked memory begins at a page boundary; a
+    /// type the platform aligns beyond that cannot lie in it, and is refused, the
+    /// memory freed.
+    fn lock<T>(self: &Arc<Self>, count: usize) -> Result<*mut T> {
         let bytes = byte_len::<T>(count)?;
         let address = self.enter("cuMemAllocHost_v2", |api| {
             let mut address: *mut std::ffi::c_void = std::ptr::null_mut();
             (api.mem_alloc_host(&mut address, bytes), address)
         })?;
         let address = address.cast::<T>();
-        // The driver's page-locked memory begins at a page boundary; a type the
-        // platform aligns beyond that cannot lie in it.
         let required = std::mem::align_of::<T>();
         if !(address as usize).is_multiple_of(required) {
             self.enter("cuMemFreeHost", |api| (api.mem_free_host(address.cast()), ()))?;
             return Err(Error::Alignment { required });
         }
+        Ok(address)
+    }
+
+    /// Allocates `count` elements of page-locked host memory, each set to `initial`:
+    /// the whole buffer is a valid slice of `T` from the start.
+    pub fn alloc_pinned<T: Copy>(self: &Arc<Self>, count: usize, initial: T) -> Result<PinnedBuffer<T>> {
+        let address = self.lock::<T>(count)?;
         // The memory is as the driver left it: every element is written before any
         // is read.
         for at in 0..count {
@@ -280,6 +288,15 @@ impl Context {
             unsafe { address.add(at).write(initial) };
         }
         Ok(PinnedBuffer { context: Arc::clone(self), address, count, _element: PhantomData })
+    }
+
+    /// Allocates `count` elements of page-locked host memory uninitialised: the
+    /// landing space of a copy from the device, which writes every element it then
+    /// exposes. Nothing is written at the allocation, which for a large buffer is
+    /// what [`Self::alloc_pinned`] spends on top of the lock.
+    pub fn alloc_pinned_uninit<T>(self: &Arc<Self>, count: usize) -> Result<PinnedBuffer<MaybeUninit<T>>> {
+        let address = self.lock::<T>(count)?;
+        Ok(PinnedBuffer { context: Arc::clone(self), address: address.cast(), count, _element: PhantomData })
     }
 
     pub fn synchronize(&self) -> Result<()> {
@@ -530,6 +547,17 @@ impl<T> DeviceBuffer<T> {
         })
     }
 
+    /// Copies the first `out.len()` elements of the buffer to `out`, which may be
+    /// uninitialised: the copy writes every element of it.
+    pub fn download_prefix_uninit(&self, out: &mut [MaybeUninit<T>]) -> Result<()> {
+        if out.len() > self.count {
+            return Err(Error::SizeMismatch { expected: self.count, actual: out.len() });
+        }
+        self.enter_copy("cuMemcpyDtoH_v2", |api| {
+            api.memcpy_dtoh(out.as_mut_ptr().cast(), self.address, std::mem::size_of_val(out))
+        })
+    }
+
     /// Copies the elements from `offset` to `offset + out.len()` of the buffer to `out`.
     pub fn download_prefix_at(&self, out: &mut [T], offset: usize) -> Result<()> {
         if offset.saturating_add(out.len()) > self.count {
@@ -578,8 +606,10 @@ fn byte_len<T>(count: usize) -> Result<usize> {
 /// the pages leave the host's control until the buffer is dropped, so a buffer is made
 /// for data that crosses the bus often, and kept, rather than for every host array.
 ///
-/// Every element is a value the caller named at the allocation, so the whole buffer is
-/// a valid slice of `T` from the start.
+/// [`Context::alloc_pinned`] sets every element to a value the caller names, so that
+/// the whole buffer is a valid slice of `T` from the start;
+/// [`Context::alloc_pinned_uninit`] leaves the elements to a copy from the device, and
+/// gives the buffer as one of [`MaybeUninit`].
 pub struct PinnedBuffer<T> {
     context: Arc<Context>,
     address: *mut T,
@@ -598,7 +628,7 @@ impl<T> Drop for PinnedBuffer<T> {
     }
 }
 
-impl<T: Copy> PinnedBuffer<T> {
+impl<T> PinnedBuffer<T> {
     pub fn len(&self) -> usize {
         self.count
     }
@@ -612,17 +642,18 @@ impl<T: Copy> PinnedBuffer<T> {
     }
 }
 
-impl<T: Copy> std::ops::Deref for PinnedBuffer<T> {
+impl<T> std::ops::Deref for PinnedBuffer<T> {
     type Target = [T];
 
     fn deref(&self) -> &[T] {
-        // Every element was written at the allocation and the memory is the buffer's
-        // until the driver frees it, after the last use of this slice.
+        // The buffer's constructors make every element valid: written at the
+        // allocation, or `MaybeUninit`. The memory is the buffer's until the driver
+        // frees it, after the last use of this slice.
         unsafe { std::slice::from_raw_parts(self.address, self.count) }
     }
 }
 
-impl<T: Copy> std::ops::DerefMut for PinnedBuffer<T> {
+impl<T> std::ops::DerefMut for PinnedBuffer<T> {
     fn deref_mut(&mut self) -> &mut [T] {
         // As for `Deref`: the slice is exclusive because the borrow of the buffer is.
         unsafe { std::slice::from_raw_parts_mut(self.address, self.count) }

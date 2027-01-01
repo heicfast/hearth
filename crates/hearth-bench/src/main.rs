@@ -11,8 +11,8 @@ use clap::{Parser, Subcommand};
 use hearth_abi::pp::worker::{OP_KINDS, WorkerStatus};
 use hearth_frontend::BenchRun;
 use hearth_frontend::{
-    BLOCK, DeviceExpansion, GpuLexer, GpuPreprocessor, Shape, Slab, WORKERS, Wave, compare_decode, compare_stages,
-    device_shapes, first_mismatch, model_slab, model_stages, reference, reference_of_slab, walk_shapes,
+    BLOCK, DeviceExpansion, DeviceShapes, GpuLexer, GpuPreprocessor, Shape, Slab, WORKERS, Wave, compare_decode,
+    compare_stages, first_mismatch, model_slab, model_stages, reference, reference_of_slab, walk_shapes,
 };
 use serde::Serialize;
 
@@ -76,6 +76,17 @@ enum Command {
         /// Load the device with the input for this long before the timed launches.
         #[arg(long, default_value_t = 1000)]
         warmup_ms: u64,
+    },
+    /// Time copies between the host and the device through ordinary and through
+    /// page-locked memory, the locking of that memory and a copy of it on the host,
+    /// at each size.
+    Transfer {
+        /// Bytes per copy, one set of measurements per size.
+        #[arg(long, value_delimiter = ',', default_value = "65536,262144,1048576,4194304,16777216")]
+        bytes: Vec<usize>,
+        /// Timed copies per size and kind, after one that warms the path.
+        #[arg(long, default_value_t = 20)]
+        iterations: u32,
     },
     /// Measure what two readings of the device's clock differ by.
     ProbeClock {
@@ -526,24 +537,38 @@ fn overflow_kinds(overflows: &[usize; 32]) -> BTreeMap<&'static str, usize> {
 
 /// The differences of the device's expansion from the host's `expected`, at most
 /// sixteen, and their number.
+/// The device's shapes against the host's, one buffer for the spelling of the shape
+/// at hand: the comparison must not leave the allocator hundreds of thousands of
+/// spellings to free, which the next call would pay for.
 fn differences(device: &DeviceExpansion, expected: &[Shape], slabs: &[Vec<u8>]) -> (Vec<String>, usize) {
-    let actual = device_shapes(device, slabs);
+    let mut shapes = DeviceShapes::new(device, slabs);
+    let mut actual = Shape { kind: 0, spelling: Vec::new(), line: 0, file: 0, space: false };
     let mut differences = Vec::new();
-    for (index, (a, e)) in actual.iter().zip(expected).enumerate() {
-        if a != e && differences.len() < 16 {
-            differences.push(format!(
-                "token {index}: device {a:?}, host {e:?}; around: {:?}",
-                expected[index.saturating_sub(4)..(index + 4).min(expected.len())]
-                    .iter()
-                    .map(|s| String::from_utf8_lossy(&s.spelling).into_owned())
-                    .collect::<Vec<_>>()
-            ));
+    let mut count = 0;
+    let mut index = 0;
+    while shapes.next_into(&mut actual) {
+        match expected.get(index) {
+            Some(host) if &actual == host => {}
+            Some(host) => {
+                count += 1;
+                if differences.len() < 16 {
+                    differences.push(format!(
+                        "token {index}: device {actual:?}, host {host:?}; around: {:?}",
+                        expected[index.saturating_sub(4)..(index + 4).min(expected.len())]
+                            .iter()
+                            .map(|s| String::from_utf8_lossy(&s.spelling).into_owned())
+                            .collect::<Vec<_>>()
+                    ));
+                }
+            }
+            None => {}
         }
+        index += 1;
     }
-    if actual.len() != expected.len() {
-        differences.push(format!("{} tokens against the host's {}", actual.len(), expected.len()));
+    if index != expected.len() {
+        differences.push(format!("{index} tokens against the host's {}", expected.len()));
     }
-    let count = actual.iter().zip(expected).filter(|(a, e)| a != e).count() + actual.len().abs_diff(expected.len());
+    count += index.abs_diff(expected.len());
     (differences, count)
 }
 
@@ -798,6 +823,9 @@ struct SingleCall {
     marks_ns: u128,
     kernels_ns: u128,
     download_ns: u128,
+    /// Of the upload and the download: the page-locked memory locked for the call's
+    /// copies; a later call over the same buffers locks none.
+    locked_ns: u128,
     total_ns: u128,
 }
 
@@ -830,6 +858,7 @@ fn single_call(timing: hearth_frontend::Timing) -> SingleCall {
         marks_ns: nanos(timing.marks),
         kernels_ns: nanos(timing.kernels),
         download_ns: nanos(timing.download),
+        locked_ns: nanos(timing.locked),
         total_ns: nanos(timing.total),
     }
 }
@@ -933,7 +962,6 @@ fn probe(cli: &Cli) -> Result<(), Box<dyn std::error::Error>> {
 fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
     let (context, module) = hearth_gpu::open_device(cli.device)?;
     let device = context.device();
-    let (major, minor) = device.compute_capability()?;
     let mut lexer = GpuLexer::new(&context, &module)?;
     let watchdog = Watchdog::start(cli.watchdog_secs);
     let print_stages = cli.trace;
@@ -1024,6 +1052,7 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
                     marks_ns: nanos(single.timing.marks),
                     kernels_ns: nanos(single.timing.kernels),
                     download_ns: nanos(single.timing.download),
+                    locked_ns: nanos(single.timing.locked),
                     total_ns: nanos(single.timing.total),
                 },
                 samples_ns: bench.samples.iter().map(|sample| nanos(*sample)).collect(),
@@ -1039,23 +1068,116 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
         }
     }
 
-    Ok(Report {
-        schema: 1,
-        label: cli.label,
-        environment: Environment {
-            device_ordinal: device.ordinal(),
-            device_name: device.name()?,
-            compute_capability: format!("sm_{major}{minor}"),
-            multiprocessors: device.multiprocessors()?,
-            driver_version: device.driver().version()?,
-            kernel_target: hearth_gpu::TARGET_SM.to_owned(),
-            ptx_isa: hearth_gpu::ptx_isa_version().map(str::to_owned),
-            host: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
-            rustc: option_env!("HEARTH_RUSTC_VERSION").unwrap_or("unknown").to_owned(),
-            commit: option_env!("HEARTH_COMMIT").unwrap_or("unknown").to_owned(),
-        },
-        results,
+    Ok(Report { schema: 1, label: cli.label, environment: environment(device)?, results })
+}
+
+/// The device and the build a report was measured on.
+fn environment(device: &hearth_gpu::Device) -> Result<Environment, Box<dyn std::error::Error>> {
+    let (major, minor) = device.compute_capability()?;
+    Ok(Environment {
+        device_ordinal: device.ordinal(),
+        device_name: device.name()?,
+        compute_capability: format!("sm_{major}{minor}"),
+        multiprocessors: device.multiprocessors()?,
+        driver_version: device.driver().version()?,
+        kernel_target: hearth_gpu::TARGET_SM.to_owned(),
+        ptx_isa: hearth_gpu::ptx_isa_version().map(str::to_owned),
+        host: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
+        rustc: option_env!("HEARTH_RUSTC_VERSION").unwrap_or("unknown").to_owned(),
+        commit: option_env!("HEARTH_COMMIT").unwrap_or("unknown").to_owned(),
     })
+}
+
+#[derive(Serialize)]
+struct TransferReport {
+    schema: u32,
+    label: String,
+    environment: Environment,
+    results: Vec<TransferAt>,
+}
+
+/// The copies of one size, each the median of the timed copies and the least of them.
+#[derive(Serialize)]
+struct TransferAt {
+    bytes: usize,
+    /// Locking the page-locked memory of this size, once.
+    lock_ns: u128,
+    /// A copy of the bytes on the host, as the stages make from page-locked memory
+    /// into their own arrays.
+    host_copy_ns: u128,
+    pageable_htod_ns: u128,
+    pageable_dtoh_ns: u128,
+    pinned_htod_ns: u128,
+    pinned_dtoh_ns: u128,
+    least: TransferLeast,
+}
+
+#[derive(Serialize)]
+struct TransferLeast {
+    pageable_htod_ns: u128,
+    pageable_dtoh_ns: u128,
+    pinned_htod_ns: u128,
+    pinned_dtoh_ns: u128,
+}
+
+fn transfer(cli: &Cli) -> Result<TransferReport, Box<dyn std::error::Error>> {
+    let Command::Transfer { bytes, iterations } = &cli.command else {
+        return Err("transfer called without the transfer command".into());
+    };
+    let (context, module) = hearth_gpu::open_device(cli.device)?;
+    let _ = module;
+    let mut results = Vec::new();
+    for &bytes in bytes {
+        let device = context.alloc::<u8>(bytes)?;
+        let pageable = vec![0u8; bytes];
+        let mut out = vec![0u8; bytes];
+        let locked = Instant::now();
+        let mut pinned = context.alloc_pinned(bytes, 0u8)?;
+        let lock = locked.elapsed();
+        let pinned_copy = {
+            let mut copy = vec![0u8; bytes];
+            let started = Instant::now();
+            copy.copy_from_slice(&pinned);
+            started.elapsed()
+        };
+        let time =
+            |work: &mut dyn FnMut() -> Result<(), hearth_gpu::Error>| -> Result<Vec<Duration>, hearth_gpu::Error> {
+                work()?;
+                let mut samples = Vec::with_capacity(*iterations as usize);
+                for _ in 0..*iterations {
+                    let started = Instant::now();
+                    work()?;
+                    samples.push(started.elapsed());
+                }
+                Ok(samples)
+            };
+        let pageable_htod = time(&mut || device.upload(&pageable))?;
+        let pageable_dtoh = time(&mut || device.download(&mut out))?;
+        let pinned_htod = time(&mut || device.upload(&pinned))?;
+        let pinned_dtoh = time(&mut || device.download(&mut pinned))?;
+        let median = |samples: &[Duration]| {
+            let mut ordered = samples.to_vec();
+            ordered.sort();
+            ordered[ordered.len() / 2]
+        };
+        let least = |samples: &[Duration]| samples.iter().min().copied().unwrap_or(Duration::ZERO);
+        results.push(TransferAt {
+            bytes,
+            lock_ns: lock.as_nanos(),
+            host_copy_ns: pinned_copy.as_nanos(),
+            pageable_htod_ns: median(&pageable_htod).as_nanos(),
+            pageable_dtoh_ns: median(&pageable_dtoh).as_nanos(),
+            pinned_htod_ns: median(&pinned_htod).as_nanos(),
+            pinned_dtoh_ns: median(&pinned_dtoh).as_nanos(),
+            least: TransferLeast {
+                pageable_htod_ns: least(&pageable_htod).as_nanos(),
+                pageable_dtoh_ns: least(&pageable_dtoh).as_nanos(),
+                pinned_htod_ns: least(&pinned_htod).as_nanos(),
+                pinned_dtoh_ns: least(&pinned_dtoh).as_nanos(),
+            },
+        });
+    }
+    Ok(TransferReport { schema: 1, label: cli.label.clone(), environment: environment(context.device())?, results })
 }
 
 /// Bounds the time one GPU stage may take. A deadlocked kernel never returns from a
@@ -1276,6 +1398,7 @@ fn slab(cli: &Cli) -> Result<SlabReport, Box<dyn std::error::Error>> {
         marks_ns: nanos(output.timing.marks),
         kernels_ns: nanos(output.timing.kernels),
         download_ns: nanos(output.timing.download),
+        locked_ns: nanos(output.timing.locked),
         total_ns: nanos(output.timing.total),
     });
     let (samples_ns, kernels) = if *iterations == 0 {
@@ -1389,6 +1512,7 @@ fn empty_call() -> SingleCall {
         marks_ns: 0,
         kernels_ns: 0,
         download_ns: 0,
+        locked_ns: 0,
         total_ns: 0,
     }
 }
@@ -2005,6 +2129,35 @@ fn main() -> std::process::ExitCode {
     if let Command::ProbeClock { .. } = cli.command {
         return match probe_clock(&cli) {
             Ok(()) => std::process::ExitCode::SUCCESS,
+            Err(error) => failure(error),
+        };
+    }
+    if let Command::Transfer { .. } = cli.command {
+        return match transfer(&cli) {
+            Ok(report) => {
+                for at in &report.results {
+                    println!(
+                        "{:>9} bytes: lock {:8.3} ms; host copy {:8.3} ms; pageable h->d {:8.3} d->h {:8.3}; page-locked h->d {:8.3} d->h {:8.3} ms",
+                        at.bytes,
+                        at.lock_ns as f64 / 1e6,
+                        at.host_copy_ns as f64 / 1e6,
+                        at.pageable_htod_ns as f64 / 1e6,
+                        at.pageable_dtoh_ns as f64 / 1e6,
+                        at.pinned_htod_ns as f64 / 1e6,
+                        at.pinned_dtoh_ns as f64 / 1e6,
+                    );
+                }
+                if let Some(path) = json_path {
+                    let written = serde_json::to_string_pretty(&report)
+                        .map_err(|error| error.to_string())
+                        .and_then(|json| std::fs::write(&path, json.as_bytes()).map_err(|error| error.to_string()));
+                    if let Err(error) = written {
+                        return failure(error);
+                    }
+                    eprintln!("report written to {}", path.display());
+                }
+                std::process::ExitCode::SUCCESS
+            }
             Err(error) => failure(error),
         };
     }

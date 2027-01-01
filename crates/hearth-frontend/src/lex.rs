@@ -136,8 +136,8 @@ impl Scratch {
             file_starts: context.alloc::<u32>(1)?,
             file_exit: context.alloc::<u32>(1)?,
             counters: context.alloc::<u32>(2)?,
-            host_tokens: Staging::new(context, Token::EMPTY)?,
-            host_source: Staging::new(context, 0)?,
+            host_tokens: Staging::new(context)?,
+            host_source: Staging::new(context)?,
         })
     }
 
@@ -291,6 +291,9 @@ pub struct Timing {
     pub marks: Duration,
     pub kernels: Duration,
     pub download: Duration,
+    /// Of the upload and the download: the page-locked memory locked for the call's
+    /// copies. A later call over the same buffers locks none.
+    pub locked: Duration,
     pub total: Duration,
 }
 
@@ -593,6 +596,7 @@ impl GpuLexer {
         let tokens = self.download_tokens(tokens)?;
         let mut timing = timing;
         timing.download += download_start.elapsed();
+        timing.locked += self.scratch.host_tokens.locked();
         timing.total += download_start.elapsed();
         Ok(LexOutput { tokens, slab: slab.clone(), warnings, timing })
     }
@@ -646,6 +650,7 @@ impl GpuLexer {
                 marks: Duration::ZERO,
                 kernels,
                 download,
+                locked: self.scratch.host_source.locked(),
                 total,
             },
         })
@@ -747,8 +752,7 @@ impl GpuLexer {
         self.scratch.file_starts.upload_prefix(&slab.starts)?;
         if len != 0 {
             let context = Arc::clone(&self.context);
-            let staged = self.scratch.host_source.ensure(&context, slab.bytes.len(), 0)?;
-            staged.copy_from_slice(&slab.bytes);
+            let staged = self.scratch.host_source.stage(&context, &slab.bytes)?;
             self.scratch.source.upload_prefix(staged)?;
         }
         self.files = slab.starts.len() as u32;
@@ -816,8 +820,7 @@ impl GpuLexer {
     fn download_tokens(&mut self, count: u32) -> Result<Vec<Token>> {
         let context = Arc::clone(&self.context);
         let available = self.scratch.tokens.len().min(count as usize);
-        let staged = self.scratch.host_tokens.ensure(&context, available, Token::EMPTY)?;
-        self.scratch.tokens.download_prefix(staged)?;
+        let staged = self.scratch.host_tokens.receive(&context, &self.scratch.tokens, available)?;
         let mut tokens = vec![Token::EMPTY; count as usize];
         tokens[..available].copy_from_slice(staged);
         Ok(tokens)

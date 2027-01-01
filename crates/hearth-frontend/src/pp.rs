@@ -273,13 +273,21 @@ fn token_hash(slab: &[u8], token: Token) -> u64 {
 /// The bytes of a token's spelling, without spliced line endings. Tokens of the
 /// spelling arena read from `arena`, the others from `slab`.
 fn spelling(slab: &[u8], arena: &[u8], token: PpToken) -> Vec<u8> {
+    let mut out = Vec::with_capacity(token.len as usize);
+    spelling_into(slab, arena, token, &mut out);
+    out
+}
+
+/// As [`spelling`], into `out` after clearing it: a reader of many spellings keeps
+/// one buffer.
+pub fn spelling_into(slab: &[u8], arena: &[u8], token: PpToken, out: &mut Vec<u8>) {
     let (bytes, off, len) = if token.file == SPELLING_ARENA {
         (arena, token.off as usize, token.len as usize)
     } else {
         (slab, token.off as usize, token.len as usize)
     };
     let end = off + len;
-    let mut out = Vec::with_capacity(len);
+    out.clear();
     let mut index = off;
     while index < end {
         if bytes[index] == b'\\' && index + 1 < end && bytes[index + 1] == b'\n' {
@@ -293,7 +301,6 @@ fn spelling(slab: &[u8], arena: &[u8], token: PpToken) -> Vec<u8> {
         out.push(bytes[index]);
         index += 1;
     }
-    out
 }
 
 /// Whether nothing but a line splice lies between the end of `a` and the start of

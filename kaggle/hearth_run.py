@@ -425,6 +425,12 @@ def main() -> int:
             # What two readings of the device's clock differ by: the workers time their
             # operations with them, and their cost belongs in the account.
             gpu_step("probe-clock", [bench, "--device", "0", "probe-clock"], timeout=600)
+            # What a copy through ordinary and through page-locked memory costs at
+            # each size, and what locking the memory costs: the stages choose between
+            # them by these numbers.
+            transfer_json = WORKING / "transfer.json"
+            gpu_step("transfer", [bench, "--device", "0", "--json", str(transfer_json), "transfer"], timeout=600)
+            summary["transfer"] = json.loads(transfer_json.read_text())
             # A unit whose expansion depends on the order its parts are read in: the
             # workers report where they stop, and the host's walk expands it.
             counter_json = WORKING / "expand-counter.json"

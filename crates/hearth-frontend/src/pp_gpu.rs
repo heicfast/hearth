@@ -296,6 +296,7 @@ impl GpuPreprocessor {
                 marks: Duration::ZERO,
                 kernels,
                 download: download_started.elapsed(),
+                locked: Duration::ZERO,
                 total: decode_started.elapsed(),
             },
         })
@@ -813,8 +814,8 @@ impl WorkerScratch {
             arena_offsets: Grown::new(context)?,
             packed_tokens: Grown::new(context)?,
             packed_arena: Grown::new(context)?,
-            host_tokens: Staging::new(context, NO_TOKEN)?,
-            host_arena: Staging::new(context, 0)?,
+            host_tokens: Staging::new(context)?,
+            host_arena: Staging::new(context)?,
             work: Grown::new(context)?,
             output: Grown::new(context)?,
             arguments: Grown::new(context)?,
@@ -1293,10 +1294,8 @@ impl GpuPreprocessor {
                 let part = Instant::now();
                 if token_total + arena_total > 0 {
                     let WorkerScratch { packed_tokens, packed_arena, host_tokens, host_arena, .. } = scratch;
-                    let staged_tokens = host_tokens.ensure(&context, token_total as usize, NO_TOKEN)?;
-                    let staged_spellings = host_arena.ensure(&context, arena_total as usize, 0)?;
-                    packed_tokens.buffer.download_prefix(staged_tokens)?;
-                    packed_arena.buffer.download_prefix(staged_spellings)?;
+                    let staged_tokens = host_tokens.receive(&context, &packed_tokens.buffer, token_total as usize)?;
+                    let staged_spellings = host_arena.receive(&context, &packed_arena.buffer, arena_total as usize)?;
                     outputs[tokens_from..].copy_from_slice(staged_tokens);
                     spellings[spellings_from..].copy_from_slice(staged_spellings);
                 }
@@ -1379,6 +1378,7 @@ impl GpuPreprocessor {
                 marks: marked,
                 kernels,
                 download: downloads,
+                locked: Duration::ZERO,
                 total: started.elapsed(),
             },
         })
@@ -1407,31 +1407,73 @@ fn walk_spelling(token: PpToken, slabs: &[Vec<u8>], arena: &[u8]) -> Vec<u8> {
 
 /// The spelling of a worker's token: the workers' offsets count from the start of the
 /// shared spellings and run on into the worker's own arena.
-fn worker_spelling(token: PpToken, slabs: &[Vec<u8>], shared: &[u8], arena: &[u8]) -> Vec<u8> {
+fn worker_spelling_into(token: PpToken, slabs: &[Vec<u8>], shared: &[u8], arena: &[u8], out: &mut Vec<u8>) {
     if token.file == SPELLING_ARENA {
         let start = token.off as usize;
         let (bytes, start) = if start < shared.len() { (shared, start) } else { (arena, start - shared.len()) };
-        return bytes[start..start + token.len as usize].to_vec();
+        out.clear();
+        out.extend_from_slice(&bytes[start..start + token.len as usize]);
+        return;
     }
-    crate::pp::spelling_bytes(&slabs[token.file as usize], token.off, token.len)
+    crate::pp::spelling_into(&slabs[token.file as usize], &[], token, out)
+}
+
+/// The device's shapes in order, each written into a caller's [`Shape`] whose
+/// spelling storage is reused: a comparison over a unit the size of a program
+/// allocates no more than once, where one holding every shape allocates a spelling
+/// per token and frees them all before the next call, which the host's allocator
+/// then charges to that call.
+pub struct DeviceShapes<'a> {
+    expansion: &'a DeviceExpansion,
+    slabs: &'a [Vec<u8>],
+    tasks: std::iter::Flatten<std::slice::Iter<'a, Vec<TaskOutput>>>,
+    task: Option<(&'a TaskOutput, &'a [PpToken], usize)>,
+}
+
+impl<'a> DeviceShapes<'a> {
+    pub fn new(expansion: &'a DeviceExpansion, slabs: &'a [Vec<u8>]) -> Self {
+        Self { expansion, slabs, tasks: expansion.segments.iter().flatten(), task: None }
+    }
+
+    /// Writes the next shape into `shape` and returns whether there was one.
+    pub fn next_into(&mut self, shape: &mut Shape) -> bool {
+        loop {
+            if let Some((task, tokens, at)) = &mut self.task {
+                if let Some(&token) = tokens.get(*at) {
+                    *at += 1;
+                    let arena = &self.expansion.spellings[task.arena.clone()];
+                    worker_spelling_into(token, self.slabs, &self.expansion.shared, arena, &mut shape.spelling);
+                    shape.kind = token.kind;
+                    shape.line = token.line;
+                    shape.file = token.file;
+                    shape.space = token.space;
+                    return true;
+                }
+                self.task = None;
+            }
+            match self.tasks.next() {
+                Some(task) => {
+                    let tokens = &self.expansion.outputs[task.tokens.clone()];
+                    self.task = Some((task, tokens, 0));
+                }
+                None => return false,
+            }
+        }
+    }
+}
+
+pub fn device_shapes(expansion: &DeviceExpansion, slabs: &[Vec<u8>]) -> Vec<Shape> {
+    let mut shapes = DeviceShapes::new(expansion, slabs);
+    let mut shape = Shape { kind: 0, spelling: Vec::new(), line: 0, file: 0, space: false };
+    let mut all = Vec::new();
+    while shapes.next_into(&mut shape) {
+        all.push(Shape { spelling: shape.spelling.clone(), ..shape });
+    }
+    all
 }
 
 fn shape(token: PpToken, spelling: Vec<u8>) -> Shape {
     Shape { kind: token.kind, spelling, line: token.line, file: token.file, space: token.space }
-}
-
-/// The shapes of the device expansion, segment by segment and task by task.
-pub fn device_shapes(expansion: &DeviceExpansion, slabs: &[Vec<u8>]) -> Vec<Shape> {
-    let shared = &expansion.shared[..];
-    expansion
-        .segments
-        .iter()
-        .flatten()
-        .flat_map(|task| {
-            let (tokens, arena) = (&expansion.outputs[task.tokens.clone()], &expansion.spellings[task.arena.clone()]);
-            tokens.iter().map(move |&token| shape(token, worker_spelling(token, slabs, shared, arena)))
-        })
-        .collect()
 }
 
 /// The shapes of the walk's output.

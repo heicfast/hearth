@@ -223,6 +223,7 @@ fn expand(unit: &Unit, range: u32) -> DeviceExpansion {
             marks: Duration::ZERO,
             kernels: Duration::ZERO,
             download: Duration::ZERO,
+            locked: Duration::ZERO,
             total: Duration::ZERO,
         },
     }
