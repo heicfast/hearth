@@ -15,7 +15,7 @@
 mod api;
 mod error;
 
-use std::ffi::{CStr, c_int};
+use std::ffi::{CStr, c_int, c_void};
 use std::fmt;
 use std::marker::PhantomData;
 use std::path::Path;
@@ -39,6 +39,15 @@ pub const TARGET_SM: &str = env!("HEARTH_DEVICE_SM");
 
 /// Driver library soname on Linux x86-64.
 const DRIVER_SONAME: &str = "libcuda.so.1";
+
+/// How the driver compiles the embedded PTX for the device.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct JitOptions {
+    /// The most registers a thread of a kernel may hold; the compiler keeps the rest
+    /// in local memory. More threads of a kernel then share a multiprocessor. Zero
+    /// leaves the choice to the compiler.
+    pub max_registers: u32,
+}
 
 /// `CU_LIMIT_STACK_SIZE`: the per-thread stack size, in bytes.
 const LIMIT_STACK_SIZE: u32 = 0x00;
@@ -221,10 +230,22 @@ impl Context {
     /// so a terminator is appended when the image lacks one; PTX with a NUL byte before
     /// its end is rejected rather than truncated.
     pub fn load_module(self: &Arc<Self>, image: &[u8]) -> Result<Module> {
+        self.load_module_with(image, JitOptions::default())
+    }
+
+    /// Loads an image as [`Context::load_module`] does, compiling PTX with `options`.
+    pub fn load_module_with(self: &Arc<Self>, image: &[u8], options: JitOptions) -> Result<Module> {
         let image = driver_image(image)?;
+        let mut registers = options.max_registers as c_int;
+        let choices: Vec<(c_int, *mut c_void)> = if registers > 0 {
+            vec![(api::JIT_MAX_REGISTERS, (&mut registers as *mut c_int).cast())]
+        } else {
+            Vec::new()
+        };
         let raw = self.enter("cuModuleLoadDataEx", |api| {
             let mut raw: api::Handle = std::ptr::null_mut();
-            (api.module_load_data(&mut raw, image.as_ptr().cast()), raw)
+            // Each value pointer lives as long as this call, which reads it.
+            (unsafe { api.module_load_data(&mut raw, image.as_ptr().cast(), &choices) }, raw)
         })?;
         Ok(Module { context: Arc::clone(self), raw })
     }
@@ -521,13 +542,18 @@ impl<T> DeviceBuffer<T> {
 
 /// Opens `ordinal`, retains its primary context and loads the embedded device module.
 pub fn open_device(ordinal: u32) -> Result<(Arc<Context>, Arc<Module>)> {
+    open_device_with(ordinal, JitOptions::default())
+}
+
+/// Opens device `ordinal` as [`open_device`] does, compiling [`DEVICE_PTX`] with `options`.
+pub fn open_device_with(ordinal: u32, options: JitOptions) -> Result<(Arc<Context>, Arc<Module>)> {
     let driver = Arc::new(Driver::new()?);
     if ordinal >= driver.device_count()? {
         return Err(Error::NoDevice);
     }
     let device = Arc::new(driver.device(ordinal)?);
     let context = Arc::new(device.context()?);
-    let module = Arc::new(context.load_module(DEVICE_PTX)?);
+    let module = Arc::new(context.load_module_with(DEVICE_PTX, options)?);
     Ok((context, module))
 }
 

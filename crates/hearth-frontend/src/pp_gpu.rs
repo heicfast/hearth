@@ -17,8 +17,8 @@ use hearth_gpu::{Context, DeviceBuffer, Function, Module};
 
 use crate::lex::{Error, GpuLexer, Slab, Timing};
 use crate::pp_workers::{
-    ExpandError, MAX_ROUNDS, NO_TOKEN, Run, TaskOutput, WORKER_STACK, WORKERS, WorkerCapacity, accepted, pack_offsets,
-    unsettled, worker_data,
+    ExpandError, MAX_ROUNDS, NO_TOKEN, RETRY_WORKERS, Run, TaskOutput, WORKER_STACK, WORKERS, WorkerCapacity, accepted,
+    pack_offsets, unsettled, worker_data,
 };
 
 /// Entry names of the directive pass, in launch order.
@@ -108,8 +108,12 @@ pub struct GpuPreprocessor {
     pub lexer: GpuLexer,
     /// The expansion workers' arrays, allocated with the first expansion.
     workers: Option<WorkerScratch>,
-    /// The large storage of the tasks that overflow their wave's.
-    large: Option<LargeWorker>,
+    /// The medium storage of a wave's overflowing tasks, run together; and the largest
+    /// storage of the few that overflow again, run one at a time.
+    medium: Option<RetryWorkers>,
+    large: Option<RetryWorkers>,
+    /// How many tasks run in one wave.
+    wave: usize,
 }
 
 /// The directive pass over one slab.
@@ -142,8 +146,15 @@ impl GpuPreprocessor {
             scratch: Scratch::new(context)?,
             lexer: GpuLexer::new(context, module)?,
             workers: None,
+            medium: None,
             large: None,
+            wave: WORKERS,
         })
+    }
+
+    /// Sets how many tasks run in one wave.
+    pub fn set_wave(&mut self, tasks: usize) {
+        self.wave = tasks.max(1);
     }
 
     /// Lexes the files as one slab and decodes their directives.
@@ -455,9 +466,12 @@ const OVERFLOW: u32 = WorkerStatus::WorkOverflow as u32
     | WorkerStatus::ArenaOverflow as u32
     | WorkerStatus::BoundsOverflow as u32;
 
-/// One worker's storage, many times the size of a wave's, for the tasks that
-/// overflow theirs: a few in a unit the size of the SQLite amalgamation.
-struct LargeWorker {
+/// A retried task's report, and its output when it finished.
+type Retry = (WorkerResult, Option<(Vec<PpToken>, Vec<u8>)>);
+
+/// The storage of the tasks that overflowed their wave's: as many workers' worth of
+/// `capacity` as the caller runs together.
+struct RetryWorkers {
     capacity: WorkerCapacity,
     work: DeviceBuffer<PpToken>,
     output: DeviceBuffer<PpToken>,
@@ -465,39 +479,38 @@ struct LargeWorker {
     hides: DeviceBuffer<u64>,
     bounds: DeviceBuffer<u32>,
     arena: DeviceBuffer<u8>,
-    task: DeviceBuffer<Task>,
-    result: DeviceBuffer<WorkerResult>,
+    tasks: DeviceBuffer<Task>,
+    results: DeviceBuffer<WorkerResult>,
 }
 
-impl LargeWorker {
-    fn new(context: &Arc<Context>) -> hearth_gpu::Result<Self> {
-        let capacity = WorkerCapacity::large();
+impl RetryWorkers {
+    fn new(context: &Arc<Context>, capacity: WorkerCapacity, count: usize) -> hearth_gpu::Result<Self> {
         Ok(Self {
             capacity,
-            work: context.alloc::<PpToken>(capacity.work as usize)?,
-            output: context.alloc::<PpToken>(capacity.output as usize)?,
-            arguments: context.alloc::<PpToken>(capacity.arguments as usize)?,
-            hides: context.alloc::<u64>(2 * capacity.hides as usize)?,
-            bounds: context.alloc::<u32>(capacity.bounds as usize)?,
-            arena: context.alloc::<u8>(capacity.arena as usize + 16)?,
-            task: context.alloc::<Task>(1)?,
-            result: context.alloc::<WorkerResult>(1)?,
+            work: context.alloc::<PpToken>(count * capacity.work as usize)?,
+            output: context.alloc::<PpToken>(count * capacity.output as usize)?,
+            arguments: context.alloc::<PpToken>(count * capacity.arguments as usize)?,
+            hides: context.alloc::<u64>(count * 2 * capacity.hides as usize)?,
+            bounds: context.alloc::<u32>(count * capacity.bounds as usize)?,
+            arena: context.alloc::<u8>(count * (capacity.arena as usize + 16))?,
+            tasks: context.alloc::<Task>(count)?,
+            results: context.alloc::<WorkerResult>(count)?,
         })
     }
 
-    /// Runs `task` alone over the large storage and downloads its report and output.
+    /// Runs the tasks together, each over its own storage, and downloads their reports
+    /// and the outputs of those that finished.
     fn run(
         &self,
         context: &Arc<Context>,
         kernel: &Function,
         base: &hearth_abi::pp::worker::WorkerParams,
-        task: Task,
-    ) -> std::result::Result<(WorkerResult, Vec<PpToken>, Vec<u8>), ExpandError> {
-        self.task.upload(&[task])?;
+        tasks: &[Task],
+    ) -> std::result::Result<Vec<Retry>, ExpandError> {
         let params = hearth_abi::pp::worker::WorkerParams {
-            task_count: 1,
-            tasks: self.task.as_ptr(),
-            results: self.result.as_ptr(),
+            task_count: tasks.len() as u32,
+            tasks: self.tasks.as_ptr(),
+            results: self.results.as_ptr(),
             work: self.work.as_ptr(),
             output: self.output.as_ptr(),
             arguments: self.arguments.as_ptr(),
@@ -512,19 +525,25 @@ impl LargeWorker {
             arena_capacity: self.capacity.arena,
             ..*base
         };
-        unsafe { kernel.launch(1, BLOCK, 0, &params)? };
+        self.tasks.upload_prefix(tasks)?;
+        unsafe { kernel.launch(tasks.len().div_ceil(BLOCK as usize).max(1) as u32, BLOCK, 0, &params)? };
         context.synchronize()?;
-        let mut result = [WorkerResult::PENDING];
-        self.result.download(&mut result)?;
-        let report = result[0];
-        if report.status != 0 {
-            return Ok((report, Vec::new(), Vec::new()));
+        let mut reports = vec![WorkerResult::PENDING; tasks.len()];
+        self.results.download_prefix(&mut reports)?;
+        let mut outputs = Vec::with_capacity(tasks.len());
+        for (slot, report) in reports.iter().enumerate() {
+            let output = if report.status == 0 {
+                let mut tokens = vec![NO_TOKEN; report.output as usize];
+                self.output.download_prefix_at(&mut tokens, slot)?;
+                let mut arena = vec![0u8; report.arena as usize];
+                self.arena.download_prefix_at(&mut arena, slot)?;
+                Some((tokens, arena))
+            } else {
+                None
+            };
+            outputs.push(output);
         }
-        let mut tokens = vec![NO_TOKEN; report.output as usize];
-        self.output.download_prefix(&mut tokens)?;
-        let mut arena = vec![0u8; report.arena as usize];
-        self.arena.download_prefix(&mut arena)?;
-        Ok((report, tokens, arena))
+        Ok(reports.into_iter().zip(outputs).collect())
     }
 }
 
@@ -540,7 +559,9 @@ impl<T> Grown<T> {
 
     fn ensure(&mut self, context: &Arc<Context>, len: usize) -> hearth_gpu::Result<()> {
         if len > self.buffer.len() {
-            self.buffer = context.alloc::<T>(len)?;
+            // Twice the size: a buffer that grew once usually grows again, and each
+            // time costs the device a new allocation.
+            self.buffer = context.alloc::<T>(len.max(2 * self.buffer.len()))?;
         }
         Ok(())
     }
@@ -630,8 +651,9 @@ pub struct Wave {
     pub tasks: usize,
     /// The tasks whose output the wave kept.
     pub kept: usize,
-    /// The tasks run again alone over the large storage.
+    /// The tasks run again over the medium storage, and over the largest.
     pub retried: usize,
+    pub retried_alone: usize,
     /// Tokens and arena bytes kept and packed.
     pub tokens: u32,
     pub arena_bytes: u32,
@@ -677,6 +699,9 @@ pub struct DeviceExpansion {
     pub kernel: hearth_gpu::Resources,
     /// Blocks of [`BLOCK`] expanding threads one multiprocessor keeps resident.
     pub kernel_blocks_per_multiprocessor: u32,
+    /// How many task runs ended with each [`WorkerStatus`] overflow flag set, indexed
+    /// by the flag's bit.
+    pub overflows: [usize; 32],
     /// Each wave of tasks, in the order they ran.
     pub waves: Vec<Wave>,
     /// The shared spellings the workers read.
@@ -717,7 +742,7 @@ impl GpuPreprocessor {
             scratch.params.upload(&context, &data.params)?;
             scratch.supported.upload(&context, &data.supported)?;
             scratch.has_includes.upload(&context, &data.has_includes)?;
-            scratch.ensure_workers(&context, WORKERS)?;
+            scratch.ensure_workers(&context, self.wave)?;
             (
                 hearth_abi::pp::worker::WorkerParams {
                     src: self.lexer.device_source(),
@@ -767,8 +792,9 @@ impl GpuPreprocessor {
         let mut runs: Vec<Option<Run>> = vec![None; data.tasks.len()];
         let mut pending: Vec<(usize, Task)> =
             data.tasks.iter().enumerate().map(|(index, &task)| (index, task)).collect();
-        let (mut init_ticks, mut expand_ticks, mut retries) = (0u128, 0u128, 0usize);
+        let (mut init_ticks, mut expand_ticks, mut retries, mut alone) = (0u128, 0u128, 0usize, 0usize);
         let (mut op_ticks, mut ops) = ([0u128; OP_KINDS], [0u128; OP_KINDS]);
+        let mut overflows = [0usize; 32];
         let mut waves = Vec::new();
         let mut rounds = 0;
         while !pending.is_empty() {
@@ -776,7 +802,7 @@ impl GpuPreprocessor {
             if rounds > MAX_ROUNDS {
                 return Err(ExpandError::NotSettled { rounds });
             }
-            for chunk in pending.chunks(WORKERS) {
+            for chunk in pending.chunks(self.wave) {
                 let tasks: Vec<Task> = chunk.iter().map(|(_, task)| *task).collect();
                 scratch.tasks.upload(&context, &tasks)?;
                 let mut params = params;
@@ -785,6 +811,7 @@ impl GpuPreprocessor {
                     tasks: tasks.len(),
                     kept: 0,
                     retried: 0,
+                    retried_alone: 0,
                     tokens: 0,
                     arena_bytes: 0,
                     kernel_ns: 0,
@@ -803,16 +830,32 @@ impl GpuPreprocessor {
                 self.context.synchronize()?;
                 kernels += launched.elapsed();
                 wave.kernel_ns = nanos(part.elapsed());
-                let wave_retries_before = retries;
+                let (wave_retries_before, alone_before) = (retries, alone);
                 let downloading = Instant::now();
                 let part = Instant::now();
                 let mut results = vec![WorkerResult::PENDING; tasks.len()];
                 scratch.results.buffer.download_prefix(&mut results)?;
                 wave.reports_ns = nanos(part.elapsed());
                 let part = Instant::now();
-                // A task whose storage ran short runs again alone, with a worker's
-                // worth of much larger storage; its output then comes from there.
+                // A task whose storage ran short runs again: a wave's such tasks
+                // together over storage eight times the size, and the few that overflow
+                // again one at a time over the largest. Their outputs come from there.
                 let mut retried: Vec<Option<(Vec<PpToken>, Vec<u8>)>> = vec![None; tasks.len()];
+                // Every run counts towards the ticks, a run cut short by a full
+                // storage included.
+                let mut account = |result: WorkerResult| {
+                    init_ticks += u128::from(result.init_ticks);
+                    expand_ticks += u128::from(result.expand_ticks);
+                    wave.expand_ticks += u128::from(result.expand_ticks);
+                    wave.max_expand_ticks = wave.max_expand_ticks.max(result.expand_ticks);
+                    for kind in 0..OP_KINDS {
+                        op_ticks[kind] += u128::from(result.op_ticks[kind]);
+                        ops[kind] += u128::from(result.ops[kind]);
+                    }
+                    for (bit, count) in overflows.iter_mut().enumerate() {
+                        *count += usize::from(result.status >> bit & 1 != 0);
+                    }
+                };
                 for (slot, (index, task)) in chunk.iter().enumerate() {
                     let result = results[slot];
                     if result.status == WorkerStatus::Sequential as u32 {
@@ -822,48 +865,68 @@ impl GpuPreprocessor {
                             limit: task.limit,
                         });
                     }
-                    if result.status & OVERFLOW != 0 {
-                        let large = match &mut self.large {
-                            Some(large) => large,
-                            slot @ None => slot.insert(LargeWorker::new(&context)?),
-                        };
-                        let (retry, tokens, arena) = large.run(&context, kernel, &params, *task)?;
-                        if retry.status != 0 {
+                    if result.status & OVERFLOW == 0 {
+                        if result.status != 0 {
                             return Err(ExpandError::WorkerStopped {
                                 task: *index,
                                 segment: task.segment,
                                 start: task.start,
                                 limit: task.limit,
-                                status: retry.status,
+                                status: result.status,
                             });
                         }
-                        results[slot] = retry;
-                        retried[slot] = Some((tokens, arena));
-                        retries += 1;
                         continue;
                     }
-                    if result.status != 0 {
-                        return Err(ExpandError::WorkerStopped {
-                            task: *index,
-                            segment: task.segment,
-                            start: task.start,
-                            limit: task.limit,
-                            status: result.status,
-                        });
+                    account(result);
+                }
+                let overflowing: Vec<(usize, Task)> = chunk
+                    .iter()
+                    .enumerate()
+                    .filter(|(slot, _)| results[*slot].status & OVERFLOW != 0)
+                    .map(|(slot, (_, task))| (slot, *task))
+                    .collect();
+                for batch in overflowing.chunks(RETRY_WORKERS) {
+                    let tasks: Vec<Task> = batch.iter().map(|(_, task)| *task).collect();
+                    let medium = match &mut self.medium {
+                        Some(medium) => medium,
+                        slot @ None => {
+                            slot.insert(RetryWorkers::new(&context, WorkerCapacity::medium(), RETRY_WORKERS)?)
+                        }
+                    };
+                    for ((slot, task), (report, output)) in
+                        batch.iter().zip(medium.run(&context, kernel, &params, &tasks)?)
+                    {
+                        account(report);
+                        let (report, output) = if report.status & OVERFLOW != 0 {
+                            let large = match &mut self.large {
+                                Some(large) => large,
+                                slot @ None => slot.insert(RetryWorkers::new(&context, WorkerCapacity::large(), 1)?),
+                            };
+                            alone += 1;
+                            large.run(&context, kernel, &params, &[*task])?.pop().ok_or(ExpandError::MissingReport)?
+                        } else {
+                            (report, output)
+                        };
+                        if report.status != 0 {
+                            return Err(ExpandError::WorkerStopped {
+                                task: chunk[*slot].0,
+                                segment: task.segment,
+                                start: task.start,
+                                limit: task.limit,
+                                status: report.status,
+                            });
+                        }
+                        results[*slot] = report;
+                        retried[*slot] = output;
+                        retries += 1;
                     }
                 }
                 wave.retries_ns = nanos(part.elapsed());
                 wave.retried = retries - wave_retries_before;
+                wave.retried_alone = alone - alone_before;
                 let part = Instant::now();
                 for result in &results {
-                    init_ticks += u128::from(result.init_ticks);
-                    expand_ticks += u128::from(result.expand_ticks);
-                    wave.expand_ticks += u128::from(result.expand_ticks);
-                    wave.max_expand_ticks = wave.max_expand_ticks.max(result.expand_ticks);
-                    for kind in 0..OP_KINDS {
-                        op_ticks[kind] += u128::from(result.op_ticks[kind]);
-                        ops[kind] += u128::from(result.ops[kind]);
-                    }
+                    account(*result);
                 }
                 for (slot, (_, task)) in chunk.iter().enumerate() {
                     runs[chunk[slot].0] = Some(Run::new(task.start, results[slot].consumed, Vec::new(), Vec::new()));
@@ -950,6 +1013,7 @@ impl GpuPreprocessor {
             retries,
             kernel,
             kernel_blocks_per_multiprocessor,
+            overflows,
             waves,
             shared: data.shared,
             rounds,

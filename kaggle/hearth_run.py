@@ -353,10 +353,16 @@ def main() -> int:
             gpu_step("probe", [bench, "--device", "0", "probe", *probes], timeout=600)
             if sqlite.is_file():
                 # The whole of stage 2 on the amalgamation: the host walk, then the
-                # expansion workers over the walk's segments, at two task ranges.
+                # expansion workers over the walk's segments, at three task ranges. At
+                # the middle one, every wave size and register limit asked for: the
+                # wave sets how many streaming multiprocessors work at once, and the
+                # limit how many of a multiprocessor's threads a kernel takes.
+                settings = {
+                    "256": ["--workers", "4096,10240", "--max-registers", "0,128,96,64,48,32"],
+                }
                 for name, task_range in (("expand-sqlite-256", "256"), ("expand-sqlite-1024", "1024"), ("expand-sqlite-64", "64")):
                     expand_json = WORKING / f"{name}.json"
-                    gpu_step(name, [bench, "--device", "0", "--trace", "--json", str(expand_json), "pp-expand", "--input", str(sqlite), "--range", task_range], timeout=1800)
+                    gpu_step(name, [bench, "--device", "0", "--trace", "--json", str(expand_json), "pp-expand", "--input", str(sqlite), "--range", task_range, *settings.get(task_range, [])], timeout=1800)
                     summary[name] = json.loads(expand_json.read_text())
         comparison = None
         if find_baseline() is not None:

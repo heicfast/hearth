@@ -986,7 +986,10 @@ unsafe fn expand_tasks(p: &WorkerParams) {
         if w >= p.task_count {
             return;
         }
-        *p.results.add(w as usize) = WorkerResult::PENDING;
+        // Zero, then the status: the compiler stores these a word at a time, where a
+        // copy of the whole constant went a byte at a time.
+        core::ptr::write_bytes(p.results.add(w as usize), 0, 1);
+        (*p.results.add(w as usize)).status = WorkerStatus::Pending as u32;
         let task = *p.tasks.add(w as usize);
         let segment = *p.segments.add(task.segment as usize);
         let mut context = WorkerContext::new(p, w as usize, &segment);

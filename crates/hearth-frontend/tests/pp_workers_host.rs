@@ -173,6 +173,7 @@ fn expand(unit: &Unit, range: u32) -> DeviceExpansion {
         // The host build has no kernel to ask.
         kernel: hearth_gpu::Resources { registers: 0, local_bytes: 0, shared_bytes: 0, max_threads_per_block: 0 },
         kernel_blocks_per_multiprocessor: 0,
+        overflows: [0; 32],
         waves: Vec::new(),
         segments: accepted(&data, &runs),
         shared: data.shared,

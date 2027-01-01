@@ -196,17 +196,28 @@ impl Default for WorkerCapacity {
 }
 
 impl WorkerCapacity {
-    /// The storage of the worker that runs a task overflowing its wave's alone:
-    /// 64 times the work, arguments and hide sets, 32 times the output and the arena.
+    /// Eight times the default, for the tasks that overflowed their wave's storage and
+    /// run again together: nearly all of them.
+    pub const fn medium() -> Self {
+        Self { work: 1 << 14, output: 1 << 14, arguments: 1 << 13, hides: 1 << 14, bounds: 1 << 13, arena: 128 * 1024 }
+    }
+
+    /// The storage of the worker that runs a task overflowing the medium storage alone:
+    /// 64 times the default's work, arguments and hide sets, and 32 times its output
+    /// and arena.
     pub const fn large() -> Self {
         Self { work: 1 << 19, output: 1 << 19, arguments: 1 << 19, hides: 1 << 19, bounds: 1 << 17, arena: 2 << 20 }
     }
 }
 
 /// The workers whose storage the device holds at once: the tasks run in waves of that
-/// many, in the order the host lists them. Sixteen blocks of 256 threads fill a T4's
-/// forty streaming multiprocessors two fifths; a wave of one block left it idle.
-pub const WORKERS: usize = 4096;
+/// many, in the order the host lists them. Forty blocks of 256 threads give each of a
+/// T4's forty streaming multiprocessors one.
+pub const WORKERS: usize = 40 * 256;
+
+/// How many of a wave's overflowing tasks run together again over the medium storage,
+/// before any of them runs alone over the largest.
+pub const RETRY_WORKERS: usize = 256;
 
 /// The stack each thread of the expansion kernel gets for its calls. The engine is
 /// iterative: its depth is the chain from the kernel's entry through a substitution to
@@ -261,6 +272,8 @@ pub enum ExpandError {
     NotSettled { rounds: usize },
     #[error("a task's range has no tokens")]
     EmptyRange,
+    #[error("the device reported nothing for a task run again over the largest storage")]
+    MissingReport,
     /// The name table marks free slots by a zero hash, so a name hashing to zero
     /// would vanish from it; the lookup is changed rather than the unit.
     #[error("a macro name hashed to zero, which the name table reserves for free slots")]
@@ -280,24 +293,34 @@ pub const MAX_ROUNDS: usize = 1000;
 /// accepted task before it stopped reading; a task the reading passed over entirely
 /// produces nothing; and the tasks after the first unsettled one of a segment wait
 /// for its run.
+///
+/// The tasks of a segment lie together in `data.tasks`, as [`worker_data`] lists them.
 pub fn unsettled(data: &WorkerData, runs: &mut [Option<Run>]) -> Vec<(usize, Task)> {
+    debug_assert_eq!(data.tasks.len(), runs.len(), "one run per task");
     let mut pending = Vec::new();
-    for (segment, record) in data.segments.iter().enumerate() {
-        let mut expected = record.tokens[0];
-        for (index, task) in data.tasks.iter().enumerate().filter(|(_, task)| task.segment as usize == segment) {
+    let (mut tasks, mut runs) = (&data.tasks[..], &mut runs[..]);
+    while !tasks.is_empty() {
+        let segment = tasks[0].segment as usize;
+        let count = tasks.partition_point(|task| task.segment as usize == segment);
+        let (here, below) = runs.split_at_mut(count);
+        let mut expected = data.segments[segment].tokens[0];
+        let first = data.tasks.len() - tasks.len();
+        for (at, (task, run)) in tasks[..count].iter().zip(here).enumerate() {
             if expected >= task.limit {
-                runs[index] = None;
+                *run = None;
                 continue;
             }
-            match &runs[index] {
+            match &*run {
                 Some(run) if run.start == expected => expected = run.consumed,
                 _ => {
-                    runs[index] = None;
-                    pending.push((index, Task { start: expected, ..*task }));
+                    *run = None;
+                    pending.push((first + at, Task { start: expected, ..*task }));
                     break;
                 }
             }
         }
+        tasks = &tasks[count..];
+        runs = below;
     }
     pending
 }

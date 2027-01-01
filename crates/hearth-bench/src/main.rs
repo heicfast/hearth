@@ -5,12 +5,14 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use std::collections::BTreeMap;
+
 use clap::{Parser, Subcommand};
-use hearth_abi::pp::worker::OP_KINDS;
+use hearth_abi::pp::worker::{OP_KINDS, WorkerStatus};
 use hearth_frontend::BenchRun;
 use hearth_frontend::{
-    GpuLexer, GpuPreprocessor, Slab, Wave, compare_decode, compare_stages, device_shapes, first_mismatch, model_slab,
-    model_stages, reference, reference_of_slab, walk_shapes,
+    DeviceExpansion, GpuLexer, GpuPreprocessor, Shape, Slab, WORKERS, Wave, compare_decode, compare_stages,
+    device_shapes, first_mismatch, model_slab, model_stages, reference, reference_of_slab, walk_shapes,
 };
 use serde::Serialize;
 
@@ -107,43 +109,18 @@ enum Command {
         /// Tokens per worker task; small values exercise the workers' hand-over.
         #[arg(long, default_value_t = 64)]
         range: u32,
+        /// The most registers a thread of a kernel may hold, one expansion per value:
+        /// the driver's compiler keeps the rest in local memory, so more threads share
+        /// a multiprocessor. Zero leaves the choice to the compiler.
+        #[arg(long, value_delimiter = ',', default_value = "0")]
+        max_registers: Vec<u32>,
+        /// How many tasks run in one wave, one expansion per value; the default is
+        /// the library's.
+        #[arg(long, value_delimiter = ',')]
+        workers: Vec<usize>,
     },
     /// Describe the GPU and the kernel module without running anything.
     Info,
-}
-
-#[derive(Serialize)]
-struct ExpandReport {
-    schema: u32,
-    path: String,
-    range: u32,
-    segments: usize,
-    /// Tasks the workers ran, counting every run again.
-    tasks: usize,
-    rounds: usize,
-    tokens: usize,
-    /// Differences from the host's expansion, at most sixteen, and their number.
-    differences: Vec<String>,
-    difference_count: usize,
-    /// Wall time of the whole device expansion, including the host walk's upload.
-    device_ns: SingleCall,
-    /// Wall time of the host walk that produced the workers' input.
-    walk_ns: u128,
-    /// The workers' clock ticks over every task run: setting up the engines, and
-    /// expanding; and the tasks run again over the large storage.
-    init_ticks: u128,
-    expand_ticks: u128,
-    /// Of those expanding ticks, the ticks spent in each kind of context operation
-    /// and how many of each ran: reading input tokens, hashing names, looking macros
-    /// up, hide sets, and writing tokens. The rest is the engine's own work.
-    op_ticks: [u128; OP_KINDS],
-    ops: [u128; OP_KINDS],
-    retries: usize,
-    /// The expanding kernel's needs, and how much of a multiprocessor it fills.
-    kernel: KernelReport,
-    /// Each wave of tasks and what it cost the host.
-    waves: Vec<WaveReport>,
-    ok: bool,
 }
 
 /// The expanding kernel's registers, local memory and largest block, and the blocks
@@ -161,9 +138,11 @@ struct KernelReport {
 #[derive(Serialize)]
 struct WaveReport {
     tasks: usize,
-    /// The tasks whose output the wave kept, and those run again over the large storage.
+    /// The tasks whose output the wave kept; those run again over the medium storage;
+    /// and those run again alone over the largest.
     kept: usize,
     retried: usize,
+    retried_alone: usize,
     tokens: u32,
     arena_bytes: u32,
     kernel_ns: u64,
@@ -187,6 +166,7 @@ impl From<&Wave> for WaveReport {
             tasks: wave.tasks,
             kept: wave.kept,
             retried: wave.retried,
+            retried_alone: wave.retried_alone,
             tokens: wave.tokens,
             arena_bytes: wave.arena_bytes,
             kernel_ns: wave.kernel_ns,
@@ -199,6 +179,129 @@ impl From<&Wave> for WaveReport {
             expand_ticks: wave.expand_ticks,
             max_expand_ticks: wave.max_expand_ticks,
         }
+    }
+}
+
+/// One expansion of the unit by the device's workers, under one setting.
+#[derive(Serialize)]
+struct Variant {
+    /// The most registers a thread may hold, as asked of the driver's compiler; zero
+    /// leaves the choice to it.
+    max_registers: u32,
+    /// How many tasks ran in one wave.
+    workers: usize,
+    /// Tasks the workers ran, counting every run again; and the rounds of settling.
+    tasks: usize,
+    rounds: usize,
+    /// Differences from the host's expansion, at most sixteen, and their number.
+    differences: Vec<String>,
+    difference_count: usize,
+    /// Wall time of the device expansion, including the walk's upload.
+    device_ns: SingleCall,
+    /// The workers' clock ticks over every task run: setting up the engines, and
+    /// expanding.
+    init_ticks: u128,
+    expand_ticks: u128,
+    /// Of those expanding ticks, the ticks spent in each kind of context operation
+    /// and how many of each ran: reading input tokens, hashing names, looking macros
+    /// up, hide sets, and writing tokens. The rest is the engine's own work.
+    op_ticks: [u128; OP_KINDS],
+    ops: [u128; OP_KINDS],
+    /// Tasks run again over larger storage.
+    retries: usize,
+    /// The expanding kernel's needs, and how much of a multiprocessor it fills.
+    kernel: KernelReport,
+    /// How many task runs ended with each overflow flag set: the storage that ran
+    /// short, by name.
+    overflows: BTreeMap<&'static str, usize>,
+    waves: Vec<WaveReport>,
+    ok: bool,
+}
+
+#[derive(Serialize)]
+struct ExpandReport {
+    schema: u32,
+    path: String,
+    range: u32,
+    segments: usize,
+    /// Tokens in the host's expansion.
+    tokens: usize,
+    /// Wall time of the host walk that produced the workers' input.
+    walk_ns: u128,
+    /// One expansion per setting asked for.
+    variants: Vec<Variant>,
+    /// Differences over every variant, at most sixteen, and their number.
+    differences: Vec<String>,
+    difference_count: usize,
+    /// Whether every setting's expansion matched the host's.
+    ok: bool,
+}
+
+/// The overflow flags by name, with the storages that never ran short left out.
+fn overflow_kinds(overflows: &[usize; 32]) -> BTreeMap<&'static str, usize> {
+    let name = |flag: WorkerStatus| match flag {
+        WorkerStatus::WorkOverflow => "work",
+        WorkerStatus::OutputOverflow => "output",
+        WorkerStatus::ArgumentsOverflow => "arguments",
+        WorkerStatus::HidesOverflow => "hides",
+        WorkerStatus::ArenaOverflow => "arena",
+        WorkerStatus::BoundsOverflow => "bounds",
+        _ => "other",
+    };
+    (0..overflows.len() as u32)
+        .filter_map(|bit| WorkerStatus::flags(1 << bit).next().map(|flag| (name(flag), overflows[bit as usize])))
+        .filter(|(_, count)| *count > 0)
+        .collect()
+}
+
+/// The differences of the device's expansion from the host's `expected`, at most
+/// sixteen, and their number.
+fn differences(device: &DeviceExpansion, expected: &[Shape], slabs: &[Vec<u8>]) -> (Vec<String>, usize) {
+    let actual = device_shapes(device, slabs);
+    let mut differences = Vec::new();
+    for (index, (a, e)) in actual.iter().zip(expected).enumerate() {
+        if a != e && differences.len() < 16 {
+            differences.push(format!(
+                "token {index}: device {a:?}, host {e:?}; around: {:?}",
+                expected[index.saturating_sub(4)..(index + 4).min(expected.len())]
+                    .iter()
+                    .map(|s| String::from_utf8_lossy(&s.spelling).into_owned())
+                    .collect::<Vec<_>>()
+            ));
+        }
+    }
+    if actual.len() != expected.len() {
+        differences.push(format!("{} tokens against the host's {}", actual.len(), expected.len()));
+    }
+    let count = actual.iter().zip(expected).filter(|(a, e)| a != e).count() + actual.len().abs_diff(expected.len());
+    (differences, count)
+}
+
+/// The record of an expansion that did not complete.
+fn failed_variant(differences: Vec<String>, max_registers: u32, workers: usize) -> Variant {
+    Variant {
+        max_registers,
+        workers,
+        tasks: 0,
+        rounds: 0,
+        difference_count: differences.len(),
+        differences,
+        device_ns: SingleCall { upload_ns: 0, kernels_ns: 0, download_ns: 0, total_ns: 0 },
+        init_ticks: 0,
+        expand_ticks: 0,
+        op_ticks: [0; OP_KINDS],
+        ops: [0; OP_KINDS],
+        retries: 0,
+        kernel: KernelReport {
+            registers: 0,
+            local_bytes: 0,
+            shared_bytes: 0,
+            max_threads_per_block: 0,
+            blocks_per_multiprocessor: 0,
+        },
+        overflows: BTreeMap::new(),
+        waves: Vec::new(),
+        ok: false,
     }
 }
 
@@ -836,9 +939,52 @@ fn pp_decode(cli: &Cli) -> Result<DecodeReport, Box<dyn std::error::Error>> {
     })
 }
 
-/// Expands a unit on the GPU after a host walk and compares the two expansions.
+/// Expands the unit once with `preprocessor` and records the outcome.
+fn variant(
+    preprocessor: &mut GpuPreprocessor,
+    walk: &hearth_frontend::pp::HostContext,
+    expected: &[Shape],
+    slabs: &[Vec<u8>],
+    range: u32,
+    max_registers: u32,
+    workers: usize,
+) -> Result<Variant, Box<dyn std::error::Error>> {
+    let device = match preprocessor.expand(walk, range) {
+        Ok(device) => device,
+        Err(error) => return Ok(failed_variant(vec![format!("{error}")], max_registers, workers)),
+    };
+    let kernel = KernelReport {
+        registers: device.kernel.registers,
+        local_bytes: device.kernel.local_bytes,
+        shared_bytes: device.kernel.shared_bytes,
+        max_threads_per_block: device.kernel.max_threads_per_block,
+        blocks_per_multiprocessor: device.kernel_blocks_per_multiprocessor,
+    };
+    let (differences, difference_count) = differences(&device, expected, slabs);
+    Ok(Variant {
+        max_registers,
+        workers,
+        tasks: device.segments.iter().map(Vec::len).sum(),
+        rounds: device.rounds,
+        difference_count,
+        differences,
+        device_ns: single_call(device.timing),
+        init_ticks: device.init_ticks,
+        expand_ticks: device.expand_ticks,
+        op_ticks: device.op_ticks,
+        ops: device.ops,
+        retries: device.retries,
+        kernel,
+        overflows: overflow_kinds(&device.overflows),
+        waves: device.waves.iter().map(WaveReport::from).collect(),
+        ok: difference_count == 0,
+    })
+}
+
+/// Expands a unit on the GPU after a host walk, once per setting, and compares each
+/// expansion with the host's.
 fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
-    let Command::PpExpand { inputs, range } = &cli.command else {
+    let Command::PpExpand { inputs, range, max_registers, workers } = &cli.command else {
         return Err("not a pp-expand command".into());
     };
     let main = inputs.canonicalize()?;
@@ -848,91 +994,41 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
     let (expansion, walk) = hearth_frontend::pp_target::preprocess_as_gcc(&main, "gnu99")
         .map_err(|error| format!("host walk failed: {error}"))?;
     let walk_ns = nanos(walking.elapsed());
-    let (context, module) = hearth_gpu::open_device(cli.device)?;
-    let mut preprocessor = GpuPreprocessor::new(&context, &module)?;
-    let mut differences = Vec::new();
-    let device = match preprocessor.expand(&walk, *range) {
-        Ok(device) => device,
-        Err(error) => {
-            return Ok(ExpandReport {
-                schema: 2,
-                path: main.display().to_string(),
-                range: *range,
-                segments: walk.segments().len(),
-                tasks: 0,
-                rounds: 0,
-                tokens: 0,
-                differences: vec![format!("{error}")],
-                difference_count: 1,
-                device_ns: SingleCall { upload_ns: 0, kernels_ns: 0, download_ns: 0, total_ns: 0 },
-                walk_ns,
-                init_ticks: 0,
-                expand_ticks: 0,
-                op_ticks: [0; OP_KINDS],
-                ops: [0; OP_KINDS],
-                retries: 0,
-                kernel: KernelReport {
-                    registers: 0,
-                    local_bytes: 0,
-                    shared_bytes: 0,
-                    max_threads_per_block: 0,
-                    blocks_per_multiprocessor: 0,
-                },
-                waves: Vec::new(),
-                ok: false,
-            });
-        }
-    };
     let slabs: Vec<Vec<u8>> = walk.file_sources().iter().map(|s| s.to_vec()).collect();
     let expected = walk_shapes(&expansion.output, walk.arena(), &slabs);
-    let actual = device_shapes(&device, &slabs);
-    for (index, (a, e)) in actual.iter().zip(&expected).enumerate() {
-        if a != e && differences.len() < 16 {
-            differences.push(format!(
-                "token {index}: device {a:?}, host {e:?}; around: {:?}",
-                expected[index.saturating_sub(4)..(index + 4).min(expected.len())]
-                    .iter()
-                    .map(|s| String::from_utf8_lossy(&s.spelling).into_owned())
-                    .collect::<Vec<_>>()
-            ));
+    let waves: Vec<usize> =
+        if workers.is_empty() { vec![WORKERS] } else { workers.iter().map(|wave| (*wave).max(1)).collect() };
+    let mut variants = Vec::new();
+    for registers in max_registers {
+        let jit = hearth_gpu::JitOptions { max_registers: *registers };
+        let (context, module) = hearth_gpu::open_device_with(cli.device, jit)?;
+        let mut preprocessor = GpuPreprocessor::new(&context, &module)?;
+        for wave in &waves {
+            preprocessor.set_wave(*wave);
+            variants.push(variant(&mut preprocessor, &walk, &expected, &slabs, *range, *registers, *wave)?);
         }
     }
-    if actual.len() != expected.len() {
-        differences.push(format!("{} tokens against the host's {}", actual.len(), expected.len()));
-    }
-    let tasks = device.segments.iter().map(Vec::len).sum();
+    let differences: Vec<String> = variants
+        .iter()
+        .flat_map(|variant| {
+            variant.differences.iter().map(move |difference| {
+                format!("registers {}, wave {}: {difference}", variant.max_registers, variant.workers)
+            })
+        })
+        .take(16)
+        .collect();
+    let difference_count: usize = variants.iter().map(|variant| variant.difference_count).sum();
     Ok(ExpandReport {
-        schema: 2,
+        schema: 3,
         path: main.display().to_string(),
         range: *range,
-        segments: device.segments.len(),
-        tasks,
-        rounds: device.rounds,
-        tokens: actual.len(),
-        difference_count: actual.iter().zip(&expected).filter(|(a, e)| a != e).count()
-            + actual.len().abs_diff(expected.len()),
-        differences,
-        device_ns: SingleCall {
-            upload_ns: nanos(device.timing.upload),
-            kernels_ns: nanos(device.timing.kernels),
-            download_ns: nanos(device.timing.download),
-            total_ns: nanos(device.timing.total),
-        },
+        segments: walk.segments().len(),
+        tokens: expected.len(),
         walk_ns,
-        init_ticks: device.init_ticks,
-        expand_ticks: device.expand_ticks,
-        op_ticks: device.op_ticks,
-        ops: device.ops,
-        retries: device.retries,
-        kernel: KernelReport {
-            registers: device.kernel.registers,
-            local_bytes: device.kernel.local_bytes,
-            shared_bytes: device.kernel.shared_bytes,
-            max_threads_per_block: device.kernel.max_threads_per_block,
-            blocks_per_multiprocessor: device.kernel_blocks_per_multiprocessor,
-        },
-        waves: device.waves.iter().map(WaveReport::from).collect(),
-        ok: actual == expected,
+        ok: variants.iter().all(|variant| variant.ok),
+        difference_count,
+        differences,
+        variants,
     })
 }
 
