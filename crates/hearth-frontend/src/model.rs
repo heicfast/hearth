@@ -6,6 +6,7 @@
 //! machine and the reference lexer, so that a GPU run can be checked stage by stage
 //! instead of only at its final token stream.
 
+use crate::lex::Slab;
 use hearth_abi::{LEX_BLOCK, LEX_CHUNK, LEX_NO_SAFE_POINT, LexParams, lex_state};
 
 /// Arrays the kernels write for one input, in kernel order.
@@ -40,19 +41,26 @@ pub struct StageModel {
     pub block_tokens: Vec<u32>,
     /// `hearth_lex_scan_counts`: exclusive token prefix per block.
     pub block_token_prefix: Vec<u32>,
+    /// `hearth_lex_scan_counts`: the lexical state after each file's last byte.
+    pub file_exit: Vec<u32>,
 }
 
 /// State in which the chunk starting at each byte offset would be entered, computed by
-/// one pass from [`lex_state::NORMAL`].
-fn entry_states(src: &[u8]) -> Vec<u32> {
+/// one pass from [`lex_state::NORMAL`] that starts again at every file of `starts`.
+fn entry_states(src: &[u8], starts: &[u32]) -> Vec<u32> {
     let mut states = Vec::with_capacity(src.len() / LEX_CHUNK as usize + 1);
     let mut state = lex_state::NORMAL;
     states.push(state);
+    let mut next_file = starts.iter().skip(1).peekable();
     for (offset, byte) in src.iter().enumerate() {
-        state = lex_state::step(state, *byte);
-        if offset as u32 % LEX_CHUNK == LEX_CHUNK - 1 {
+        if next_file.peek() == Some(&&(offset as u32)) {
+            state = lex_state::NORMAL;
+            next_file.next();
+        }
+        if offset > 0 && (offset as u32).is_multiple_of(LEX_CHUNK) {
             states.push(state);
         }
+        state = lex_state::step(state, *byte);
     }
     states
 }
@@ -73,12 +81,18 @@ fn compose_prefixes(functions: &[u64]) -> Vec<u64> {
     prefixes
 }
 
-/// Computes the arrays for `src`.
+/// Computes the arrays for one file.
 pub fn model_stages(src: &[u8]) -> StageModel {
+    model_slab(&Slab { bytes: src.to_vec(), starts: vec![0] })
+}
+
+/// Computes the arrays for the files laid out in `slab`.
+pub fn model_slab(slab: &Slab) -> StageModel {
+    let (src, starts) = (&slab.bytes[..], &slab.starts[..]);
     let len = src.len() as u32;
     let chunks = len.div_ceil(LEX_CHUNK).max(1) as usize;
-    let entries = entry_states(src);
-    let tokens = crate::reference::lex(src);
+    let entries = entry_states(src, starts);
+    let tokens = reference_of_slab(slab);
 
     let mut chunk_func = vec![lex_state::IDENTITY; chunks];
     let mut chunk_newlines = vec![0; chunks];
@@ -90,11 +104,12 @@ pub fn model_stages(src: &[u8]) -> StageModel {
     // and the effect up to each safe point.
     let mut effects = vec![lex_state::LineStart::Keep; chunks];
     let mut at_safe = vec![lex_state::LineStart::Keep; chunks];
+    let starts_file = |c: u32| starts.contains(&(c * LEX_CHUNK));
     for c in 0..chunks as u32 {
         let start = c * LEX_CHUNK;
         let end = (start + LEX_CHUNK).min(len);
         let mut state = entries[c as usize];
-        let mut effect = lex_state::LineStart::Keep;
+        let mut effect = if starts_file(c) { lex_state::LineStart::Yes } else { lex_state::LineStart::Keep };
         for i in start..end {
             let byte = src[i as usize];
             effect = effect.then(lex_state::line_start_effect(state, byte));
@@ -105,6 +120,9 @@ pub fn model_stages(src: &[u8]) -> StageModel {
             chunk_newlines[c as usize] += u32::from(byte == b'\n');
             chunk_func[c as usize] = lex_state::then(chunk_func[c as usize], lex_state::BYTE_FUNCTION[byte as usize]);
             state = lex_state::step(state, byte);
+        }
+        if starts_file(c) {
+            chunk_func[c as usize] = lex_state::then(lex_state::FILE_START, chunk_func[c as usize]);
         }
         effects[c as usize] = effect;
     }
@@ -138,6 +156,9 @@ pub fn model_stages(src: &[u8]) -> StageModel {
     let mut region_start = 0u32;
     let mut cursor = 0;
     for c in 0..chunks {
+        if starts.contains(&(c as u32 * LEX_CHUNK)) {
+            region_start = c as u32 * LEX_CHUNK;
+        }
         let safe = chunk_safe[c];
         if safe == LEX_NO_SAFE_POINT {
             continue;
@@ -186,7 +207,16 @@ pub fn model_stages(src: &[u8]) -> StageModel {
         block_token_prefix.push(running);
         running += total;
     }
+    let file_exit: Vec<u32> = starts
+        .iter()
+        .enumerate()
+        .map(|(f, &start)| {
+            let end = starts.get(f + 1).map_or(src.len(), |&next| next as usize);
+            src[start as usize..end].iter().fold(lex_state::NORMAL, |state, &byte| lex_state::step(state, byte))
+        })
+        .collect();
     StageModel {
+        file_exit,
         chunk_func,
         chunk_newlines,
         block_func,
@@ -201,6 +231,22 @@ pub fn model_stages(src: &[u8]) -> StageModel {
         block_tokens,
         block_token_prefix,
     }
+}
+
+/// The reference tokens of every file of the slab, each with its offset moved into
+/// the slab.
+pub fn reference_of_slab(slab: &Slab) -> Vec<hearth_abi::Token> {
+    let mut tokens = Vec::new();
+    for (f, &start) in slab.starts.iter().enumerate() {
+        let end = slab.starts.get(f + 1).map_or(slab.bytes.len(), |&next| next as usize);
+        let content = &slab.bytes[start as usize..end];
+        let content = &content[..content.iter().rposition(|&byte| byte != b'\n').map_or(0, |last| last + 1)];
+        tokens.extend(crate::reference::lex(content).into_iter().map(|mut token| {
+            token.off += start;
+            token
+        }));
+    }
+    tokens
 }
 
 /// One differing array entry.
@@ -232,7 +278,7 @@ const PER_ARRAY_LIMIT: usize = 8;
 /// means every kernel produced the modelled values.
 pub fn compare_stages(run: &crate::lex::StageDiagnostics, model: &StageModel) -> Vec<StageMismatch> {
     let counts = |values: &[u32]| values.iter().copied().map(u64::from).collect::<Vec<_>>();
-    let arrays: [(&'static str, bool, Vec<u64>, Vec<u64>); 13] = [
+    let arrays: [(&'static str, bool, Vec<u64>, Vec<u64>); 14] = [
         ("chunk_func", true, model.chunk_func.clone(), run.chunk_func.clone()),
         ("chunk_newlines", false, counts(&model.chunk_newlines), counts(&run.chunk_newlines)),
         ("block_func", true, model.block_func.clone(), run.block_func.clone()),
@@ -243,6 +289,7 @@ pub fn compare_stages(run: &crate::lex::StageDiagnostics, model: &StageModel) ->
         ("block_safe_prefix", false, counts(&model.block_safe_prefix), counts(&run.block_safe_prefix)),
         ("chunk_first", false, counts(&model.chunk_first), counts(&run.chunk_first)),
         ("block_first", false, counts(&model.block_first), counts(&run.block_first)),
+        ("file_exit", false, counts(&model.file_exit), counts(&run.file_exit)),
         ("chunk_tokens", false, counts(&model.chunk_tokens), counts(&run.chunk_tokens)),
         ("block_tokens", false, counts(&model.block_tokens), counts(&run.block_tokens)),
         ("block_token_prefix", false, counts(&model.block_token_prefix), counts(&run.block_token_prefix)),
@@ -377,6 +424,7 @@ mod tests {
             block_first: model.block_first.clone(),
             block_tokens: model.block_tokens.clone(),
             block_token_prefix: model.block_token_prefix.clone(),
+            file_exit: model.file_exit.clone(),
             counters: [0; 2],
         }
     }

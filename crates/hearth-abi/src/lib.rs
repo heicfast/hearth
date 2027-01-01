@@ -404,6 +404,17 @@ pub struct LexParams {
     pub src: *const u8,
     pub len: u32,
     pub chunk_count: u32,
+    /// The slab holds `file_count` files, whose first bytes lie at these offsets in
+    /// ascending order, each on a chunk boundary; the first file starts at zero. A
+    /// file starts in the normal state, with line numbers from one and its first token
+    /// first on its line, whatever the file before ended in. A single file has
+    /// `file_count` one and its offset zero.
+    pub file_starts: *const u32,
+    pub file_count: u32,
+    /// Scratch, `file_count` entries: `hearth_lex_scan_counts` writes the lexical
+    /// state after each file's last byte; the normal state means the file closed
+    /// everything it opened.
+    pub file_exit: *mut u32,
     /// Output. Capacity `token_capacity` tokens; written in source order.
     pub tokens: *mut Token,
     pub token_capacity: u32,

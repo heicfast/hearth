@@ -217,6 +217,15 @@ def compare(env: dict, inputs: list[Path]) -> dict:
     return record
 
 
+def slab_ok(report: dict) -> bool:
+    """Whether a slab report found every file's tokens equal to the reference's, every
+    intermediate array equal to the model's, and the expected warnings. A report
+    without these keys is malformed and raises."""
+    files = report["files"]
+    mismatches = [f["mismatches"] for f in files]
+    return bool(files) and all(m == 0 for m in mismatches) and not report["stage_differences"] and report["warnings"] == report["expected_warnings"]
+
+
 def main() -> int:
     started = time.time()
     summary: dict = {"config": RUN_CONFIG, "steps": {}}
@@ -276,6 +285,17 @@ def main() -> int:
             iterations = str(RUN_CONFIG.get("iterations", 20))
             verify = ["--verify"]
             gpu_step("bench", [bench, *common, "lex", *inputs, "--tile", tile, "--iterations", iterations, *verify], timeout=900)
+            if mode == "test" and verify:
+                # The same files as one slab: file boundaries, line numbering from
+                # one in every file, and the report of a file that does not close
+                # its comment.
+                slab_json = WORKING / "slab.json"
+                gpu_step(
+                    "slab",
+                    [bench, "--device", "0", "--trace", "--json", str(slab_json), "slab", *inputs, "--verify"],
+                    timeout=600,
+                )
+                summary["slab"] = json.loads(slab_json.read_text())
 
         if mode == "bench":
             probes = ["--input", "tests/data/realistic.c:64", "--iterations", "20"]
@@ -303,6 +323,8 @@ def main() -> int:
             ]
         summary["verification_mismatches"] = verification
         summary["ok"] = mode != "test" or bool(verification) and all(m == 0 for m in verification)
+        if summary["ok"] and "slab" in summary:
+            summary["ok"] = slab_ok(summary["slab"])
     except Exception:
         summary["ok"] = False
         summary["error"] = traceback.format_exc()

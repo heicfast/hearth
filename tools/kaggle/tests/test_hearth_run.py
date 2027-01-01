@@ -169,6 +169,38 @@ class FetchSqlite(unittest.TestCase):
         self.assertFalse(self.session.SQLITE.exists())
 
 
+class SlabOk(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="hearth-slab-")
+        self.session = load_session(Path(self.tmp.name))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def report(self, **changes):
+        report = {
+            "files": [{"path": "a.c", "mismatches": 0}, {"path": "b.c", "mismatches": 0}],
+            "stage_differences": [],
+            "warnings": ["UnterminatedComment { file: 1 }"],
+            "expected_warnings": ["UnterminatedComment { file: 1 }"],
+        }
+        report.update(changes)
+        return report
+
+    def test_agrees_when_every_part_agrees(self):
+        self.assertTrue(self.session.slab_ok(self.report()))
+
+    def test_a_differing_file_array_or_warning_set_fails(self):
+        self.assertFalse(self.session.slab_ok(self.report(files=[{"path": "a.c", "mismatches": 0}, {"path": "b.c", "mismatches": 2}])))
+        self.assertFalse(self.session.slab_ok(self.report(stage_differences=["block_safe_max[5]: expected 24576, got 1"])))
+        self.assertFalse(self.session.slab_ok(self.report(warnings=[])))
+        self.assertFalse(self.session.slab_ok(self.report(files=[])))
+
+    def test_a_report_without_verdicts_is_malformed(self):
+        with self.assertRaises(KeyError):
+            self.session.slab_ok({"files": [{"path": "a.c"}]})
+
+
 class ClockMonitor(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="hearth-clocks-")

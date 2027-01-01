@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand};
 use hearth_frontend::BenchRun;
-use hearth_frontend::{GpuLexer, compare_stages, first_mismatch, model_stages, reference};
+use hearth_frontend::{
+    GpuLexer, Slab, compare_stages, first_mismatch, model_slab, model_stages, reference, reference_of_slab,
+};
 use serde::Serialize;
 
 #[derive(Parser)]
@@ -71,8 +73,50 @@ enum Command {
         #[arg(long, default_value_t = 1000)]
         warmup_ms: u64,
     },
+    /// Lex several files as one slab on the GPU and compare every file with the
+    /// reference lexer.
+    Slab {
+        /// Source files, laid out in the given order.
+        #[arg(long = "input", required = true, num_args = 1..)]
+        inputs: Vec<PathBuf>,
+        /// Compare the GPU tokens with the reference lexer.
+        #[arg(long)]
+        verify: bool,
+        /// Timed iterations of the whole slab; none when zero.
+        #[arg(long, default_value_t = 0)]
+        iterations: u32,
+        /// Load the device with the slab for this long before the timed iterations.
+        #[arg(long, default_value_t = 1000)]
+        warmup_ms: u64,
+    },
     /// Describe the GPU and the kernel module without running anything.
     Info,
+}
+
+#[derive(Serialize)]
+struct SlabReport {
+    schema: u32,
+    files: Vec<SlabFile>,
+    /// Intermediate arrays that differ from the host model, in kernel order.
+    stage_differences: Vec<String>,
+    /// The warnings the lexer reported and those the reference finds.
+    warnings: Vec<String>,
+    expected_warnings: Vec<String>,
+    /// Wall time of upload, kernels and download for one call, in nanoseconds.
+    single_call_ns: Option<SingleCall>,
+    /// Kernel time per iteration, in nanoseconds.
+    samples_ns: Vec<u128>,
+    /// Driver-measured time of each kernel; one entry per kernel.
+    kernels: Vec<KernelTimes>,
+    ok: bool,
+}
+
+#[derive(Serialize)]
+struct SlabFile {
+    path: String,
+    bytes: usize,
+    tokens: usize,
+    mismatches: Option<usize>,
 }
 
 #[derive(Serialize)]
@@ -136,6 +180,7 @@ struct StageArrays {
     block_safe_max: Vec<u32>,
     block_safe_prefix: Vec<u32>,
     block_first: Vec<u32>,
+    file_exit: Vec<u32>,
     chunk_tokens: Vec<u32>,
     block_tokens: Vec<u32>,
     block_token_prefix: Vec<u32>,
@@ -162,6 +207,7 @@ impl From<hearth_frontend::StageDiagnostics> for StageArrays {
             block_safe_max: head(run.block_safe_max),
             block_safe_prefix: head(run.block_safe_prefix),
             block_first: head(run.block_first),
+            file_exit: head(run.file_exit),
             chunk_tokens: head(run.chunk_tokens),
             block_tokens: head(run.block_tokens),
             block_token_prefix: head(run.block_token_prefix),
@@ -522,9 +568,104 @@ fn print_summary(report: &Report) {
     }
 }
 
+/// Lays the files out as one slab, lexes them in one run of the kernels and compares
+/// every file with the reference lexer.
+fn slab(cli: &Cli) -> Result<SlabReport, Box<dyn std::error::Error>> {
+    let Command::Slab { inputs, verify, iterations, warmup_ms } = &cli.command else {
+        return Err("not a slab command".into());
+    };
+    let sources = inputs.iter().map(std::fs::read).collect::<Result<Vec<_>, _>>()?;
+    let sources = sources.iter().map(Vec::as_slice).collect::<Vec<_>>();
+    let layout = Slab::new(&sources)?;
+    let (context, module) = hearth_gpu::open_device(cli.device)?;
+    let mut lexer = GpuLexer::new(&context, &module)?;
+    let output = lexer.lex_slab(&layout)?;
+    let stage_differences =
+        compare_stages(&lexer.diagnostics()?, &model_slab(&layout)).iter().map(ToString::to_string).collect::<Vec<_>>();
+    let mut files = Vec::new();
+    let mut mismatches_total = 0;
+    if *verify {
+        let expected = reference_of_slab(&layout);
+        for (f, path) in inputs.iter().enumerate() {
+            let mine = |token: &hearth_abi::Token| layout.file_of(token.off) == f;
+            let actual: Vec<_> = output.tokens.iter().copied().filter(mine).collect();
+            let wanted: Vec<_> = expected.iter().copied().filter(mine).collect();
+            let mismatches = count_mismatches(&wanted, &actual);
+            mismatches_total += mismatches;
+            files.push(SlabFile {
+                path: path.display().to_string(),
+                bytes: sources[f].len(),
+                tokens: actual.len(),
+                mismatches: Some(mismatches),
+            });
+        }
+    } else {
+        for (f, path) in inputs.iter().enumerate() {
+            let tokens = output.tokens.iter().filter(|token| layout.file_of(token.off) == f).count();
+            files.push(SlabFile {
+                path: path.display().to_string(),
+                bytes: sources[f].len(),
+                tokens,
+                mismatches: None,
+            });
+        }
+    }
+    let warnings = output.warnings.iter().map(|warning| format!("{warning:?}")).collect();
+    let model = model_slab(&layout);
+    let expected_warnings = model
+        .file_exit
+        .iter()
+        .enumerate()
+        .filter(|(_, state)| hearth_abi::lex_state::BLOCK_COMMENT_FAMILY.contains(state))
+        .map(|(file, _)| format!("UnterminatedComment {{ file: {file} }}"))
+        .collect();
+    let single_call_ns = Some(SingleCall {
+        upload_ns: nanos(output.timing.upload),
+        kernels_ns: nanos(output.timing.kernels),
+        download_ns: nanos(output.timing.download),
+        total_ns: nanos(output.timing.total),
+    });
+    let (samples_ns, kernels) = if *iterations == 0 {
+        (Vec::new(), Vec::new())
+    } else {
+        let bench = lexer.bench_slab(&layout, *iterations, Duration::from_millis(*warmup_ms))?;
+        (bench.samples.iter().map(|sample| sample.as_nanos()).collect(), kernel_times(&bench))
+    };
+    let ok = mismatches_total == 0 && stage_differences.is_empty() && warnings == expected_warnings;
+    Ok(SlabReport {
+        schema: 1,
+        files,
+        stage_differences,
+        warnings,
+        expected_warnings,
+        single_call_ns,
+        samples_ns,
+        kernels,
+        ok,
+    })
+}
+
 fn main() -> std::process::ExitCode {
     let cli = Cli::parse();
     let json_path = cli.json.clone();
+    if let Command::Slab { .. } = cli.command {
+        let report = match slab(&cli) {
+            Ok(report) => report,
+            Err(error) => return failure(error),
+        };
+        let ok = report.ok;
+        let json = match serde_json::to_string_pretty(&report) {
+            Ok(json) => json,
+            Err(error) => return failure(error),
+        };
+        println!("{json}");
+        if let Some(path) = json_path
+            && let Err(error) = std::fs::write(&path, json.as_bytes())
+        {
+            return failure(error);
+        }
+        return if ok { std::process::ExitCode::SUCCESS } else { std::process::ExitCode::FAILURE };
+    }
     if let Command::Info = cli.command {
         let (context, _) = match hearth_gpu::open_device(cli.device) {
             Ok(opened) => opened,

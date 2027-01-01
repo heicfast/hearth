@@ -16,6 +16,41 @@ use hearth_abi::{
     LEX_BLOCK, LEX_CHUNK, LEX_NO_SAFE_POINT, LEX_STATUS_BAD_LENGTH, LEX_STATUS_TOKEN_OVERFLOW, LexParams, Token, TokenKind,
 };
 
+/// The index of the file whose bytes include `offset`.
+///
+/// # Safety
+///
+/// `file_starts` must address `file_count` entries in ascending order, the first of
+/// them zero, and `offset` must be inside the source.
+unsafe fn file_at(p: LexParams, offset: u32) -> u32 {
+    unsafe {
+        let mut low = 0u32;
+        let mut high = p.file_count;
+        while low < high {
+            let middle = (low + high) / 2;
+            if *p.file_starts.add(middle as usize) <= offset {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        // The first file starts at zero, so some start is at most `offset`.
+        low - 1
+    }
+}
+
+/// Whether chunk `c` holds the first byte of a file.
+///
+/// # Safety
+///
+/// As `file_at`.
+unsafe fn starts_file(p: LexParams, c: u32) -> bool {
+    unsafe {
+        let file = file_at(p, c * LEX_CHUNK);
+        *p.file_starts.add(file as usize) == c * LEX_CHUNK
+    }
+}
+
 /// # Safety
 ///
 /// See [`LexParams`]. The source must not overlap any scratch or output array.
@@ -24,7 +59,11 @@ pub extern "ptx-kernel" fn hearth_lex_scan_chunks(p: LexParams) {
     unsafe {
         let c = block_idx() * LEX_BLOCK + thread_idx();
         let active = c < p.chunk_count;
-        let (function, newlines) = if active { state::chunk_reduce(p.src, p.len, c) } else { (state::IDENTITY, 0) };
+        let (mut function, newlines) = if active { state::chunk_reduce(p.src, p.len, c) } else { (state::IDENTITY, 0) };
+        // A file starts in the normal state, whatever the file before ended in.
+        if active && starts_file(p, c) {
+            function = state::then(lex_state::FILE_START, function);
+        }
         let functions = scan::block_scan(function);
         let lines = scan::block_scan(newlines);
         if active {
@@ -93,7 +132,8 @@ pub extern "ptx-kernel" fn hearth_lex_safe_points(p: LexParams) {
         let lines = scan::block_scan(newlines);
         let block = block_idx() as usize;
         let mut safe = LEX_NO_SAFE_POINT;
-        let mut effect = LineStart::Keep;
+        // The first token of a file is the first of its line, whatever came before.
+        let mut effect = if active && starts_file(p, c) { LineStart::Yes } else { LineStart::Keep };
         let mut at_safe = LineStart::Keep;
         if active {
             let entry = state::apply(state::then(*p.block_func_prefix.add(block), functions.exclusive), state::NORMAL);
@@ -173,7 +213,9 @@ pub extern "ptx-kernel" fn hearth_lex_safe_blocks(p: LexParams) {
 }
 
 /// Region owned by chunk `c`: `[start, end)`, or `None` when the chunk has no safe
-/// point and therefore owns nothing.
+/// point and therefore owns nothing. A chunk that starts a file owns from the first
+/// byte of the file, so that nothing of the file before, such as a comment it did not
+/// close, reaches into it.
 ///
 /// # Safety
 ///
@@ -186,8 +228,8 @@ unsafe fn region_bounds(p: LexParams, c: u32) -> Option<(u32, u32)> {
         }
         // The last safe point before chunk `c` lies either in an earlier block, whose
         // prefix `hearth_lex_safe_blocks` holds, or in chunk `c - 1`'s own prefix.
-        let start = if c == 0 {
-            0
+        let start = if c == 0 || starts_file(p, c) {
+            c * LEX_CHUNK
         } else {
             let previous = c - 1;
             let earlier_blocks = *p.block_safe_prefix.add((previous / LEX_BLOCK) as usize);
@@ -198,8 +240,8 @@ unsafe fn region_bounds(p: LexParams, c: u32) -> Option<(u32, u32)> {
     }
 }
 
-/// Line (one-based) of the first byte of the region, and whether the first token of
-/// the region starts a line.
+/// Line (one-based, from the start of the region's file) of the first byte of the
+/// region, and whether the first token of the region starts a line.
 ///
 /// A region starts right after the safe point of some earlier chunk. The chunk holding
 /// the byte before the region is that chunk: its own safe point is at least that byte,
@@ -220,7 +262,10 @@ unsafe fn region_start(p: LexParams, start: u32) -> (u32, bool) {
             newlines += u32::from(src.byte(i) == b'\n');
             i += 1;
         }
-        let starts_line = if start == 0 {
+        // Lines count from the file the region lies in.
+        let file_start = *p.file_starts.add(file_at(p, start) as usize);
+        newlines -= *p.chunk_line_prefix.add((file_start / LEX_CHUNK) as usize);
+        let starts_line = if start == file_start {
             true
         } else {
             let chunk = (start - 1) / LEX_CHUNK;
@@ -260,8 +305,8 @@ pub extern "ptx-kernel" fn hearth_lex_count_tokens(p: LexParams) {
     }
 }
 
-/// Turns per-block token totals into exclusive prefixes and records the total token
-/// count and the overflow status.
+/// Turns per-block token totals into exclusive prefixes, records the total token count
+/// and the overflow status, and the lexical state every file ends in.
 ///
 /// # Safety
 ///
@@ -281,6 +326,23 @@ pub extern "ptx-kernel" fn hearth_lex_scan_counts(p: LexParams) {
                 *p.block_token_prefix.add(b as usize) = (running + u64::from(counts.exclusive)) as u32;
             }
             running += u64::from(counts.total);
+            base += LEX_BLOCK;
+        }
+        // The state after a file's last chunk: the blocks before its own, then the
+        // chunks of its own block up to its end.
+        let mut base = 0;
+        while base < p.file_count {
+            let f = base + thread_idx();
+            if f < p.file_count {
+                let end = if f + 1 < p.file_count { *p.file_starts.add(f as usize + 1) } else { p.len };
+                let last = (end - 1) / LEX_CHUNK;
+                let block = last / LEX_BLOCK;
+                let mut function = *p.block_func_prefix.add(block as usize);
+                for c in block * LEX_BLOCK..=last {
+                    function = state::then(function, *p.chunk_func.add(c as usize));
+                }
+                *p.file_exit.add(f as usize) = state::apply(function, state::NORMAL);
+            }
             base += LEX_BLOCK;
         }
         if thread_idx() == 0 {

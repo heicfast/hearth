@@ -153,6 +153,9 @@ pub static BYTE_FUNCTION: [u64; 256] = {
     table
 };
 
+/// The states of a block comment that is still open.
+pub const BLOCK_COMMENT_FAMILY: [u32; 4] = [BLOCK_COMMENT, BLOCK_COMMENT_BACKSLASH, BLOCK_STAR, BLOCK_STAR_BACKSLASH];
+
 /// Whether a newline met in `state` continues a line splice: the state remembers a
 /// backslash, or an escape inside a literal, that the newline belongs to.
 pub const fn newline_is_spliced(state: u32) -> bool {
@@ -263,6 +266,18 @@ pub static STEP_EFFECT: [[u8; 256]; STATE_COUNT as usize] = {
     table
 };
 
+/// The function that enters the normal state from every state: composed in front of
+/// a chunk's function, it starts a file there, whatever the file before ended in.
+pub const FILE_START: u64 = {
+    let mut f = 0;
+    let mut s = 0;
+    while s < STATE_COUNT {
+        f |= (NORMAL as u64) << (STATE_BITS * s);
+        s += 1;
+    }
+    f
+};
+
 /// The function that applies `first`, then `second`.
 #[inline(always)]
 pub const fn then(first: u64, second: u64) -> u64 {
@@ -284,7 +299,7 @@ pub const fn apply(function: u64, state: u32) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{BYTE_FUNCTION, IDENTITY, LineStart, STATE_COUNT, apply, line_start_effect, step, then};
+    use super::{BYTE_FUNCTION, FILE_START, IDENTITY, LineStart, STATE_COUNT, apply, line_start_effect, step, then};
 
     fn composed(bytes: &[u8]) -> u64 {
         bytes.iter().fold(IDENTITY, |f, byte| then(f, BYTE_FUNCTION[*byte as usize]))
@@ -374,6 +389,17 @@ mod tests {
                 assert_eq!(LineStart::from_code(u32::from(entry & 3)), line_start_effect(state, byte as u8));
             }
         }
+    }
+
+    #[test]
+    fn a_file_start_enters_the_normal_state() {
+        for state in 0..STATE_COUNT {
+            assert_eq!(apply(FILE_START, state), super::NORMAL);
+        }
+        // Composed after an unterminated comment, the next file starts afresh.
+        let comment = composed(b"/* never closed");
+        assert_eq!(apply(comment, super::NORMAL), super::BLOCK_COMMENT);
+        assert_eq!(apply(then(comment, then(FILE_START, composed(b"int x;"))), super::STRING), super::NORMAL);
     }
 
     #[test]

@@ -168,3 +168,105 @@ fn regions_walked_with_their_modelled_entry_state_reproduce_the_reference_tokens
     }
     assert!(checked > 0, "no corpus files found");
 }
+
+#[test]
+fn slab_regions_reproduce_the_reference_tokens_of_every_file() {
+    use hearth_abi::LEX_NO_SAFE_POINT;
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data");
+    let mut sources: Vec<Vec<u8>> = Vec::new();
+    for entry in std::fs::read_dir(data).expect("tests/data exists") {
+        let path = entry.expect("directory entry").path();
+        if path.extension().is_some_and(|e| e == "c") {
+            sources.push(std::fs::read(&path).expect("readable corpus file"));
+        }
+    }
+    // A file that does not close its comment, one whose length is a multiple of the
+    // chunk size and ends in a line comment, and an empty one.
+    sources.push(b"int before; /* never closed".to_vec());
+    sources.push(b"int sixteen;// x".to_vec());
+    sources.push(Vec::new());
+    sources.push(b"int after;\n".to_vec());
+    let borrowed: Vec<&[u8]> = sources.iter().as_slice().iter().map(Vec::as_slice).collect();
+    let slab = hearth_frontend::Slab::new(&borrowed).expect("slab");
+    let corpus = sources.len() - 4;
+    let (unclosed, sixteen, empty, after) = (corpus, corpus + 1, corpus + 2, corpus + 3);
+    // The file of sixteen bytes gets a whole chunk of padding; the empty file one
+    // chunk as well.
+    assert_eq!(slab.starts[sixteen] - slab.starts[unclosed], 32);
+    assert_eq!(slab.starts[empty] - slab.starts[sixteen], 32);
+    assert_eq!(slab.starts[after] - slab.starts[empty], 16);
+    let model = hearth_frontend::model_slab(&slab);
+    assert_eq!(model.file_exit.len(), sources.len());
+    // Two corpus files end inside a comment on purpose, and the added one does too.
+    let unclosed_files: Vec<usize> = sources
+        .iter()
+        .enumerate()
+        .filter(|(_, source)| {
+            let exit = source.iter().fold(hearth_abi::lex_state::NORMAL, |s, &b| hearth_abi::lex_state::step(s, b));
+            hearth_abi::lex_state::BLOCK_COMMENT_FAMILY.contains(&exit)
+        })
+        .map(|(f, _)| f)
+        .collect();
+    assert_eq!(unclosed_files.len(), 3);
+    assert!(unclosed_files.contains(&unclosed));
+    let not_closed: Vec<usize> = model
+        .file_exit
+        .iter()
+        .enumerate()
+        .filter(|(_, state)| **state != hearth_abi::lex_state::NORMAL)
+        .map(|(f, _)| f)
+        .collect();
+    assert_eq!(not_closed, unclosed_files);
+
+    let len = slab.bytes.len() as u32;
+    let mut actual = Vec::new();
+    let mut start = 0u32;
+    for (c, &safe) in model.chunk_safe.iter().enumerate() {
+        let file_start = c as u32 * hearth_abi::LEX_CHUNK;
+        if slab.starts.contains(&file_start) {
+            start = file_start;
+        }
+        if safe == LEX_NO_SAFE_POINT {
+            continue;
+        }
+        let end = (safe + 1).min(len);
+        assert!(start <= end, "region {start}..{end} of chunk {c}");
+        let file = slab.file_of(start);
+        let file_start = slab.starts[file];
+        let line =
+            1 + slab.bytes[file_start as usize..start as usize].iter().filter(|&&byte| byte == b'\n').count() as u32;
+        let starts_line = if start == file_start {
+            true
+        } else {
+            let chunk = ((start - 1) / hearth_abi::LEX_CHUNK) as usize;
+            hearth_abi::lex_state::LineStart::at_safe_point(
+                model.block_first[chunk / hearth_abi::LEX_BLOCK as usize],
+                model.chunk_first[chunk],
+            )
+        };
+        unsafe {
+            walk_region(&slab.bytes[..], len, start, end, line, starts_line, &mut |token: Token| actual.push(token))
+        };
+        start = end;
+    }
+    // The unclosed comment of its file is not a token; the file after it is lexed
+    // from its first byte.
+    let expected = hearth_frontend::reference_of_slab(&slab);
+    match hearth_frontend::first_mismatch(&expected, &actual) {
+        None => {}
+        Some((index, want, got)) => panic!(
+            "token {index}: expected {:?}, got {:?}; slab bytes at the expected offset: {:?}",
+            want,
+            got,
+            want.map(|token| String::from_utf8_lossy(
+                &slab.bytes[token.off as usize..(token.off + token.len) as usize]
+            )
+            .into_owned())
+        ),
+    }
+    let tail_tokens: Vec<_> = actual.iter().filter(|token| token.off >= slab.starts[after]).collect();
+    assert_eq!(tail_tokens.len(), 3, "the file after the unclosed comment is lexed from its start");
+    assert!(actual.iter().all(|token| token.off < slab.starts[unclosed]
+        || token.off >= slab.starts[sixteen]
+        || token.off < slab.starts[unclosed] + 11));
+}

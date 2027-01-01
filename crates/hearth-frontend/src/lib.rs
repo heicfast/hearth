@@ -7,6 +7,7 @@ pub mod pp;
 pub mod reference;
 
 pub use lex::{
-    BenchRun, Error, GpuLexer, KERNEL_NAMES, LexOutput, PROBE_NAMES, StageDiagnostics, Timing, first_mismatch,
+    BenchRun, Error, GpuLexer, KERNEL_NAMES, LexOutput, LexWarning, PROBE_NAMES, Slab, StageDiagnostics, Timing,
+    first_mismatch,
 };
-pub use model::{StageMismatch, StageModel, compare_stages, model_stages};
+pub use model::{StageMismatch, StageModel, compare_stages, model_slab, model_stages, reference_of_slab};

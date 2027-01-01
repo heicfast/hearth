@@ -93,6 +93,8 @@ struct Scratch {
     block_tokens: DeviceBuffer<u32>,
     block_token_prefix: DeviceBuffer<u32>,
     tokens: DeviceBuffer<Token>,
+    file_starts: DeviceBuffer<u32>,
+    file_exit: DeviceBuffer<u32>,
     /// `token_count` in the first element, `status` in the second.
     counters: DeviceBuffer<u32>,
 }
@@ -119,11 +121,24 @@ impl Scratch {
             block_tokens: context.alloc::<u32>(1)?,
             block_token_prefix: context.alloc::<u32>(1)?,
             tokens: context.alloc::<Token>(1)?,
+            file_starts: context.alloc::<u32>(1)?,
+            file_exit: context.alloc::<u32>(1)?,
             counters: context.alloc::<u32>(2)?,
         })
     }
 
-    fn ensure(&mut self, context: &Arc<Context>, bytes: usize, chunks: u32, blocks: u32) -> hearth_gpu::Result<()> {
+    fn ensure(
+        &mut self,
+        context: &Arc<Context>,
+        bytes: usize,
+        chunks: u32,
+        blocks: u32,
+        files: usize,
+    ) -> hearth_gpu::Result<()> {
+        if files > self.file_starts.len() {
+            self.file_starts = context.alloc::<u32>(files)?;
+            self.file_exit = context.alloc::<u32>(files)?;
+        }
         if chunks > self.chunks {
             self.chunks = chunks;
             let (c, b) = (chunks as usize, blocks as usize);
@@ -161,11 +176,14 @@ impl Scratch {
         Ok(())
     }
 
-    fn params(&self, len: u32, token_capacity: u32, chunks: u32) -> LexParams {
+    fn params(&self, len: u32, token_capacity: u32, chunks: u32, files: u32) -> LexParams {
         LexParams {
             src: self.source.as_ptr(),
             len,
             chunk_count: chunks,
+            file_starts: self.file_starts.as_ptr(),
+            file_count: files,
+            file_exit: self.file_exit.as_ptr(),
             tokens: self.tokens.as_ptr(),
             token_capacity,
             token_count: self.counters.as_ptr(),
@@ -196,6 +214,8 @@ pub enum Error {
     Gpu(#[from] hearth_gpu::Error),
     #[error("input of {len} bytes exceeds the lexer limit of {limit} bytes")]
     InputTooLarge { len: usize, limit: usize },
+    #[error("the {index}th file does not end in the normal lexical state (state {state})")]
+    FileNotClosed { index: usize, state: u32 },
     #[error("lexer kernels reported status {status:#x}")]
     KernelStatus { status: u32 },
     #[error("{count} tokens do not fit the token buffer of {capacity}")]
@@ -228,10 +248,54 @@ pub struct Timing {
     pub total: Duration,
 }
 
+/// A defect the lexer reports without stopping.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LexWarning {
+    /// A comment of the file is not closed; it ends with the file.
+    UnterminatedComment { file: usize },
+}
+
 #[derive(Debug)]
 pub struct LexOutput {
     pub tokens: Vec<Token>,
+    /// Offsets in `tokens` are into the slab the files were laid out in.
+    pub slab: Slab,
+    pub warnings: Vec<LexWarning>,
     pub timing: Timing,
+}
+
+/// Files laid out as the lexer reads them: one after another, each starting on a
+/// chunk boundary and followed by at least one newline. No chunk spans two files, so
+/// a line comment or a backslash at the end of a file ends there, and every file
+/// starts in the normal state with line numbers from one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Slab {
+    pub bytes: Vec<u8>,
+    /// Offset of each file's first byte, in order; the first is zero.
+    pub starts: Vec<u32>,
+}
+
+impl Slab {
+    /// Lays out `files` in the given order. A file is never empty of padding, so
+    /// that the newline after it is always there.
+    pub fn new(files: &[&[u8]]) -> Result<Self> {
+        let mut bytes = Vec::new();
+        let mut starts = Vec::with_capacity(files.len());
+        for file in files {
+            starts.push(bytes.len() as u32);
+            bytes.extend_from_slice(file);
+            bytes.extend(std::iter::repeat_n(b'\n', LEX_CHUNK as usize - file.len() % LEX_CHUNK as usize));
+        }
+        if bytes.len() > GpuLexer::max_input() {
+            return Err(Error::InputTooLarge { len: bytes.len(), limit: GpuLexer::max_input() });
+        }
+        Ok(Self { bytes, starts })
+    }
+
+    /// The file that holds `offset`.
+    pub fn file_of(&self, offset: u32) -> usize {
+        self.starts.partition_point(|&start| start <= offset) - 1
+    }
 }
 
 #[derive(Debug)]
@@ -260,6 +324,8 @@ pub struct GpuLexer {
     stage: Option<StageHook>,
     /// Chunk count of the input prepared last.
     chunks: u32,
+    /// File count of the input prepared last.
+    files: u32,
     /// Upper bound on the token buffer when a test needs to provoke an overflow.
     capacity_limit: Option<u32>,
     /// Events recorded after each launch while kernel timing is enabled.
@@ -286,6 +352,8 @@ pub struct StageDiagnostics {
     pub block_first: Vec<u32>,
     pub block_tokens: Vec<u32>,
     pub block_token_prefix: Vec<u32>,
+    /// `hearth_lex_scan_counts`: the lexical state after each file's last byte.
+    pub file_exit: Vec<u32>,
     /// `token_count` and `status` after the last synchronised kernel.
     pub counters: [u32; 2],
 }
@@ -299,6 +367,7 @@ impl GpuLexer {
             token_capacity: 0,
             stage: None,
             chunks: 0,
+            files: 1,
             marks: None,
             capacity_limit: None,
         })
@@ -319,7 +388,7 @@ impl GpuLexer {
     /// pass so that the regions are known. Returns the samples per probe in
     /// [`PROBE_NAMES`] order.
     pub fn probe(&mut self, src: &[u8], iterations: u32, warmup: Duration) -> Result<Vec<Vec<Duration>>> {
-        let len = self.prepare(src)?;
+        let len = self.prepare(&Slab::new(&[src])?)?;
         self.run_count(len)?;
         self.warm_up(len, warmup)?;
         let slots = self.chunks as usize * 16;
@@ -360,7 +429,9 @@ impl GpuLexer {
         let mut block_first = vec![0; blocks];
         let mut block_tokens = vec![0; blocks];
         let mut block_token_prefix = vec![0; blocks];
+        let mut file_exit = vec![0; self.files as usize];
         let mut counters = [0; 2];
+        self.scratch.file_exit.download_prefix(&mut file_exit)?;
         self.scratch.chunk_func.download_prefix(&mut chunk_func)?;
         self.scratch.block_func.download_prefix(&mut block_func)?;
         self.scratch.block_func_prefix.download_prefix(&mut block_func_prefix)?;
@@ -389,6 +460,7 @@ impl GpuLexer {
             block_first,
             block_tokens,
             block_token_prefix,
+            file_exit,
             counters,
         })
     }
@@ -412,9 +484,14 @@ impl GpuLexer {
     /// Tokenizes `src` once, synchronising between the counting and emitting kernels
     /// so that the token buffer is sized exactly.
     pub fn lex(&mut self, src: &[u8]) -> Result<LexOutput> {
+        self.lex_slab(&Slab::new(&[src])?)
+    }
+
+    /// Tokenizes the files, laid out as one slab, in one run of the kernels.
+    pub fn lex_slab(&mut self, slab: &Slab) -> Result<LexOutput> {
         let start = Instant::now();
         self.stage("prepare");
-        let len = self.prepare(src)?;
+        let len = self.prepare(slab)?;
         let upload = start.elapsed();
 
         let kernel_start = Instant::now();
@@ -436,9 +513,22 @@ impl GpuLexer {
         self.stage("download tokens");
         let (tokens, status) = self.collect(counters[0])?;
         check_status(status, counters[0], self.token_capacity)?;
+        let warnings = self.file_warnings()?;
         let download = download_start.elapsed();
         let total = start.elapsed();
-        Ok(LexOutput { tokens, timing: Timing { upload, kernels, download, total } })
+        Ok(LexOutput { tokens, slab: slab.clone(), warnings, timing: Timing { upload, kernels, download, total } })
+    }
+
+    /// The files whose last lexical state is not the normal one.
+    fn file_warnings(&self) -> Result<Vec<LexWarning>> {
+        let mut states = vec![0u32; self.files as usize];
+        self.scratch.file_exit.download_prefix(&mut states)?;
+        Ok(states
+            .iter()
+            .enumerate()
+            .filter(|(_, state)| hearth_abi::lex_state::BLOCK_COMMENT_FAMILY.contains(state))
+            .map(|(file, _)| LexWarning::UnterminatedComment { file })
+            .collect())
     }
 
     /// Loads the device with the stage for at least `warmup`, so that the timed
@@ -463,7 +553,12 @@ impl GpuLexer {
     /// stream. The first run sizes the token buffer, a warm-up of `warmup` brings the
     /// device into its sustained state, and the timed iterations reuse the buffers.
     pub fn bench(&mut self, src: &[u8], iterations: u32, warmup: Duration) -> Result<BenchRun> {
-        let len = self.prepare(src)?;
+        self.bench_slab(&Slab::new(&[src])?, iterations, warmup)
+    }
+
+    /// As [`Self::bench`], over the files laid out as one slab.
+    pub fn bench_slab(&mut self, slab: &Slab, iterations: u32, warmup: Duration) -> Result<BenchRun> {
+        let len = self.prepare(slab)?;
         self.run_count(len)?;
         let mut counters = [0u32; 2];
         self.scratch.counters.download(&mut counters)?;
@@ -507,18 +602,20 @@ impl GpuLexer {
         Ok(BenchRun { tokens, samples, wall_ms, warmup_iterations, kernel_samples, token_count: counters[0] })
     }
 
-    fn prepare(&mut self, src: &[u8]) -> Result<u32> {
-        if src.len() > Self::max_input() {
-            return Err(Error::InputTooLarge { len: src.len(), limit: Self::max_input() });
+    fn prepare(&mut self, slab: &Slab) -> Result<u32> {
+        if slab.bytes.len() > Self::max_input() {
+            return Err(Error::InputTooLarge { len: slab.bytes.len(), limit: Self::max_input() });
         }
-        let len = src.len() as u32;
+        let len = slab.bytes.len() as u32;
         let chunks = len.div_ceil(LEX_CHUNK);
         let blocks = LexParams::block_count(chunks);
-        self.scratch.ensure(&self.context, src.len(), chunks.max(1), blocks.max(1))?;
+        self.scratch.ensure(&self.context, slab.bytes.len(), chunks.max(1), blocks.max(1), slab.starts.len())?;
         self.scratch.counters.upload(&[0u32; 2])?;
+        self.scratch.file_starts.upload_prefix(&slab.starts)?;
         if len != 0 {
-            self.scratch.source.upload_prefix(src)?;
+            self.scratch.source.upload_prefix(&slab.bytes)?;
         }
+        self.files = slab.starts.len() as u32;
         Ok(len)
     }
 
@@ -526,12 +623,12 @@ impl GpuLexer {
     /// limited during counting; the capacity applies when tokens are written.
     fn count_params(&self, len: u32) -> LexParams {
         let chunks = len.div_ceil(LEX_CHUNK);
-        self.scratch.params(len, u32::MAX, chunks)
+        self.scratch.params(len, u32::MAX, chunks, self.files)
     }
 
     fn emit_params(&self, len: u32) -> LexParams {
         let chunks = len.div_ceil(LEX_CHUNK);
-        self.scratch.params(len, self.token_capacity, chunks)
+        self.scratch.params(len, self.token_capacity, chunks, self.files)
     }
 
     /// Kernels up to and including the token count.

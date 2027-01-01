@@ -40,6 +40,15 @@ tokenize, and it must produce tokens in source order with correct line numbers.
    blocks of 256 threads. A third kernel scans the block totals so that inputs of any
    size are covered.
 
+   Every scan ends with a barrier once every thread has read the warp totals. The
+   first version ended with the reads, and a kernel that ran two scans on the same
+   slots (newline counts and safe positions, later also the line-start effects)
+   let a warp that began the second scan write a slot that another warp was still
+   reading for the first. The host model caught it on a T4 as one block's total of
+   24576 read as 1 (`results/20270101T005554Z-a1-test`); the tokens happened to be
+   right because the chunk-level prefix covered it. The hazard had been in every
+   validated run before.
+
 4. **Safe points and regions.** With the entry state known, each chunk records its
    last whitespace byte that lies in the normal state (its safe point). Thread `c`
    tokenizes the bytes after the latest safe point at or before chunk `c-1` up to and
@@ -58,6 +67,11 @@ tokenize, and it must produce tokens in source order with correct line numbers.
    and stores the state at every safe point. The chunk holding the byte before a
    region has that byte as its own safe point, so the emitting kernel reads one entry.
    The line number of the region is counted from the chunk's newline prefix.
+
+   A file boundary is a harder region start: the chunk that begins a file owns from
+   the first byte of the file, whatever the file before ended in, and its function
+   is composed after one that maps every state to the normal state. Files are laid
+   out with at least one newline of padding to a chunk boundary.
 
 5. **Count, then emit.** A kernel counts the tokens of every region without writing
    them; a block scan turns the counts into output offsets; the host sizes the token

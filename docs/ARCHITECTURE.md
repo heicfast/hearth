@@ -98,8 +98,21 @@ store it with one vector instruction. The counting pass sizes the token buffer e
 before the emitting pass runs; a buffer that is too small produces an overflow status,
 never a truncated stream.
 
+Several files are lexed in one run as a slab: each starts on a chunk boundary and is
+followed by at least one newline, so that no chunk spans two files and a line comment or
+a backslash at the end of a file ends there. The chunk that starts a file composes the
+reset-to-normal function in front of its own, begins the line-start effect afresh and
+owns a region from the first byte of the file; line numbers count from one in every file.
+A file that ends inside a comment is reported as a warning and affects nothing after it.
+
+Every block scan ends with a barrier after the last read of the warp totals, so that a
+kernel may run scans back to back on the same shared memory: without it a warp starting
+the next scan overwrote a slot that another warp was still reading for the previous one.
+
 Every intermediate array has a host model (`hearth-frontend/src/model.rs`) that the
-benchmark compares with the device's after a run. See `docs/adr/0004-lexer-structure.md`.
+benchmark compares with the device's after a run, for single files (`hearth-bench lex
+--verify`) and for a slab (`hearth-bench slab --verify`). See
+`docs/adr/0004-lexer-structure.md`.
 
 ## Toolchain constraints
 
