@@ -278,7 +278,9 @@ pub struct Timing {
     /// Of the upload, before the layout: the walk's files collected for it. Zero for
     /// the lexer itself, which is given its files.
     pub collected: Duration,
-    /// Laying the files out in the slab buffer before the lexing.
+    /// Laying the files out in a [`Slab`] on the host before the lexing, when the
+    /// lexer is given one; zero when they are laid out in page-locked memory, which
+    /// [`Timing::slab_copy`] then includes.
     pub slab: Duration,
     /// Of the lexing, before its kernels: the lexer's own upload, the files' starts
     /// and the slab's bytes copied to the device. `upload` for the lexer itself.
@@ -345,23 +347,33 @@ impl Slab {
         Ok(slab)
     }
 
-    /// Lays the files out again in the buffer the slab already holds: where it is
-    /// large enough, nothing is allocated, and the pages are already the slab's.
-    /// Faulting fresh pages in is what laying out a large slab costs.
-    pub fn relayout(&mut self, files: &[&[u8]]) -> Result<()> {
+    /// Where each file starts in the layout of `files`, and the layout's length:
+    /// each file padded with newlines to a chunk boundary.
+    pub fn layout(files: &[&[u8]]) -> Result<(Vec<u32>, usize)> {
         let padded = |file: &[u8]| file.len() + LEX_CHUNK as usize - file.len() % LEX_CHUNK as usize;
         let total: usize = files.iter().map(|file| padded(file)).sum();
         if total > GpuLexer::max_input() {
             return Err(Error::InputTooLarge { len: total, limit: GpuLexer::max_input() });
         }
-        self.bytes.clear();
-        self.bytes.reserve(total);
-        self.starts.clear();
-        self.starts.reserve(files.len());
+        let mut starts = Vec::with_capacity(files.len());
+        let mut at = 0usize;
         for file in files {
-            self.starts.push(self.bytes.len() as u32);
-            self.bytes.extend_from_slice(file);
-            self.bytes.extend(std::iter::repeat_n(b'\n', padded(file) - file.len()));
+            starts.push(at as u32);
+            at += padded(file);
+        }
+        Ok((starts, total))
+    }
+
+    /// Lays the files out again in the buffer the slab already holds: where it is
+    /// large enough, nothing is allocated, and the pages are already the slab's.
+    /// Faulting fresh pages in is what laying out a large slab costs.
+    pub fn relayout(&mut self, files: &[&[u8]]) -> Result<()> {
+        let (starts, total) = Self::layout(files)?;
+        self.bytes.clear();
+        self.bytes.resize(total, b'\n');
+        self.starts = starts;
+        for (file, &start) in files.iter().zip(&self.starts) {
+            self.bytes[start as usize..start as usize + file.len()].copy_from_slice(file);
         }
         Ok(())
     }
@@ -612,8 +624,37 @@ impl GpuLexer {
         let start = Instant::now();
         self.stage("prepare");
         let len = self.prepare(slab)?;
-        let upload = start.elapsed();
+        self.count_and_emit(len, start, start.elapsed())
+    }
 
+    /// As [`Self::lex_slab_counted`], with the files laid out in `staging` instead of
+    /// in a [`Slab`]: each is written at its start in the page-locked buffer, the
+    /// newlines of its padding around it, and the whole is uploaded from there. The
+    /// host copies each byte once; a slab copies it twice, once into itself and once
+    /// into the buffer.
+    pub fn lex_laid_out_counted(
+        &mut self,
+        files: &[&[u8]],
+        staging: &Staging<u8>,
+        starts: &[u32],
+        total: usize,
+    ) -> Result<LexCount> {
+        let start = Instant::now();
+        self.stage("prepare");
+        let len = self.prepare_sized(total, starts)?;
+        if len != 0 {
+            let mut parts = Vec::with_capacity(files.len());
+            for (file, &at) in files.iter().zip(starts) {
+                parts.push((*file, at as usize));
+            }
+            staging.upload_parts(&self.context, b'\n', total, &parts, &self.scratch.source)?;
+        }
+        self.count_and_emit(len, start, start.elapsed())
+    }
+
+    /// The kernels of a lexing over an input of `len` bytes the scratch is prepared
+    /// for, with the timing the lexing reports.
+    fn count_and_emit(&mut self, len: u32, start: Instant, upload: Duration) -> Result<LexCount> {
         let kernel_start = Instant::now();
         self.run_count(len)?;
         self.stage("download counters");
@@ -745,19 +786,26 @@ impl GpuLexer {
     }
 
     fn prepare(&mut self, slab: &Slab) -> Result<u32> {
-        if slab.bytes.len() > Self::max_input() {
-            return Err(Error::InputTooLarge { len: slab.bytes.len(), limit: Self::max_input() });
-        }
-        let len = slab.bytes.len() as u32;
-        let chunks = len.div_ceil(LEX_CHUNK);
-        let blocks = LexParams::block_count(chunks);
-        self.scratch.ensure(&self.context, slab.bytes.len(), chunks.max(1), blocks.max(1), slab.starts.len())?;
-        self.scratch.counters.upload(&[0u32; 2])?;
-        self.scratch.file_starts.upload_prefix(&slab.starts)?;
+        let len = self.prepare_sized(slab.bytes.len(), &slab.starts)?;
         if len != 0 {
             self.scratch.host_source.upload_from(&self.context, &slab.bytes, &self.scratch.source)?;
         }
-        self.files = slab.starts.len() as u32;
+        Ok(len)
+    }
+
+    /// Sizes the scratch for an input of `len` bytes in `starts.len()` files and
+    /// resets its counters: what a lexing needs before its source is uploaded.
+    fn prepare_sized(&mut self, len: usize, starts: &[u32]) -> Result<u32> {
+        if len > Self::max_input() {
+            return Err(Error::InputTooLarge { len, limit: Self::max_input() });
+        }
+        let len = len as u32;
+        let chunks = len.div_ceil(LEX_CHUNK);
+        let blocks = LexParams::block_count(chunks);
+        self.scratch.ensure(&self.context, len as usize, chunks.max(1), blocks.max(1), starts.len())?;
+        self.scratch.counters.upload(&[0u32; 2])?;
+        self.scratch.file_starts.upload_prefix(starts)?;
+        self.files = starts.len() as u32;
         Ok(len)
     }
 

@@ -20,6 +20,7 @@ use crate::pp_workers::{
     ExpandError, Layout, MAX_ROUNDS, NO_TOKEN, RETRY_WORKERS, Run, TaskOutput, WORKER_STACK, WORKERS, WorkerCapacity,
     WorkerData, accepted, pack_offsets, tasks, unsettled, worker_data,
 };
+use crate::staging::Staging;
 
 /// Entry names of the directive pass, in launch order.
 pub const DECODE_KERNEL_NAMES: [&str; 3] =
@@ -109,9 +110,10 @@ pub struct GpuPreprocessor {
     kernels: Kernels,
     scratch: Scratch,
     pub lexer: GpuLexer,
-    /// The unit's files laid out as one slab, kept from one expansion to the next:
-    /// the buffer is refilled where it is large enough, and its pages stay mapped.
-    slab: Slab,
+    /// The unit's files laid out as one slab in page-locked memory, kept from one
+    /// expansion to the next: the buffer is refilled where it is large enough, and
+    /// its pages stay locked.
+    slab: Staging<u8>,
     /// The buffers of the expansion before this one, for the outputs of the next:
     /// taken by [`Self::expand`] and given back by [`Self::recycle`]. Their pages
     /// stay mapped, where faulting fresh pages in is the cost of filling new ones.
@@ -171,7 +173,7 @@ impl GpuPreprocessor {
             kernels: Kernels::load(module)?,
             scratch: Scratch::new(context)?,
             lexer: GpuLexer::new(context, module)?,
-            slab: Slab::new(&[])?,
+            slab: Staging::new(context)?,
             outputs: Vec::new(),
             spellings: Vec::new(),
             workers: None,
@@ -215,13 +217,9 @@ impl GpuPreprocessor {
     /// expansion workers read them; the host receives their number, the slab and the
     /// lexing's timing. The workers take the directives and the macros from the walk.
     pub fn lex(&mut self, sources: &[&[u8]]) -> Result<(Vec<u32>, u32, Timing)> {
-        let started = Instant::now();
-        self.slab.relayout(sources)?;
-        let laid_out = started.elapsed();
-        let lexed = self.lexer.lex_slab_counted(&self.slab)?;
-        let mut timing = lexed.timing;
-        timing.slab = laid_out;
-        Ok((self.slab.starts.clone(), lexed.tokens, timing))
+        let (starts, total) = Slab::layout(sources)?;
+        let lexed = self.lexer.lex_laid_out_counted(sources, &self.slab, &starts, total)?;
+        Ok((starts, lexed.tokens, lexed.timing))
     }
 
     /// Lexes the files as one slab and decodes their directives, downloading the

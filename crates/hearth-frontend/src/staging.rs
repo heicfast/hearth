@@ -98,6 +98,34 @@ impl<T: Copy> Staging<T> {
     }
 }
 
+impl Staging<u8> {
+    /// Lays `parts` out in page-locked memory, each at its offset in a buffer of
+    /// `total` bytes whose other bytes are `fill`, and uploads the whole into the
+    /// start of `to`: a slab of files is written once on the host and crosses to the
+    /// device at the page-locked speed.
+    pub fn upload_parts(
+        &self,
+        context: &Arc<Context>,
+        fill: u8,
+        total: usize,
+        parts: &[(&[u8], usize)],
+        to: &DeviceBuffer<u8>,
+    ) -> hearth_gpu::Result<()> {
+        let mut buffer = self.take(context, total)?;
+        let room = &mut buffer[..total];
+        let whole = unsafe { room.assume_init_mut() };
+        // SAFETY: the bytes are written below, all of them, before any is read: the
+        // fill first, then every part over its range.
+        whole.fill(fill);
+        for &(part, at) in parts {
+            whole[at..at + part.len()].copy_from_slice(part);
+        }
+        to.upload_prefix(whole)?;
+        self.release(buffer);
+        Ok(())
+    }
+}
+
 impl<T> Staging<T> {
     fn release(&self, buffer: PinnedBuffer<MaybeUninit<T>>) {
         let mut guard = slot(&self.slot);
