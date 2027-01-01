@@ -167,6 +167,7 @@ fn expand(unit: &Unit, range: u32) -> DeviceExpansion {
     let (data, tasks) = planned(unit, range);
     let capacity = WorkerCapacity::default();
     let mut runs: Vec<Option<Run>> = vec![None; tasks.len()];
+    let (mut outputs, mut spellings) = (Vec::<PpToken>::new(), Vec::<u8>::new());
     let mut pending: Vec<(usize, Task)> = tasks.iter().enumerate().map(|(index, &task)| (index, task)).collect();
     let mut rounds = 0;
     while !pending.is_empty() {
@@ -176,7 +177,14 @@ fn expand(unit: &Unit, range: u32) -> DeviceExpansion {
             let (result, tokens, arena) = run(unit, &data, capacity, task);
             let flags: Vec<WorkerStatus> = WorkerStatus::flags(result.status).collect();
             assert!(flags.is_empty(), "task {index} {task:?} stopped with {flags:?}");
-            runs[index] = Some(Run::new(task.start, result.consumed, tokens, arena));
+            let mut kept = Run::new(task.start, result.consumed);
+            kept.set_output(
+                outputs.len()..outputs.len() + tokens.len(),
+                spellings.len()..spellings.len() + arena.len(),
+            );
+            outputs.extend(tokens);
+            spellings.extend(arena);
+            runs[index] = Some(kept);
         }
         pending = unsettled(&data, &tasks, &mut runs);
     }
@@ -193,6 +201,8 @@ fn expand(unit: &Unit, range: u32) -> DeviceExpansion {
         heaviest_retried: None,
         waves: Vec::new(),
         segments: accepted(&data, &tasks, &runs),
+        outputs,
+        spellings,
         shared: data.shared,
         rounds,
         timing: Timing {

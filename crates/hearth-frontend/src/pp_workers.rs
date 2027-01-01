@@ -3,11 +3,13 @@
 //! stands, and the errors. The GPU driver (`pp_gpu.rs`) and the host build of the worker
 //! share them, so that the latter is checked under Miri against the walk's expansion.
 
+use core::ops::Range;
 use hearth_abi::pp::expand::{NO_HIDE, PpToken, name_hash};
 use hearth_abi::pp::worker::{
     EventKind, EventRecord, HasIncludeAnswer, NameEntry, SegmentRecord, Span, Task, WorkerResult, macro_at as macro_in,
     name_slot,
 };
+
 use hearth_abi::{Token, TokenKind};
 
 /// The expansion workers' view of the unit, built from the host walk's records.
@@ -289,14 +291,17 @@ pub struct Run {
     /// stopped reading.
     start: u32,
     consumed: u32,
-    tokens: Vec<PpToken>,
-    arena: Vec<u8>,
+    /// Where the run's output lies in the expansion's tokens and spellings, once
+    /// fetched; empty before.
+    tokens: Range<usize>,
+    arena: Range<usize>,
 }
 
 impl Run {
-    /// The run of a task that started at `start` and read through `consumed`.
-    pub fn new(start: u32, consumed: u32, tokens: Vec<PpToken>, arena: Vec<u8>) -> Self {
-        Self { start, consumed, tokens, arena }
+    /// The run of a task that started at `start` and read through `consumed`, its
+    /// output not fetched yet.
+    pub fn new(start: u32, consumed: u32) -> Self {
+        Self { start, consumed, tokens: 0..0, arena: 0..0 }
     }
 
     /// Where the run started and where its reading stopped.
@@ -304,20 +309,21 @@ impl Run {
         (self.start, self.consumed)
     }
 
-    /// Gives the run its output, fetched after its report.
-    pub fn set_output(&mut self, tokens: Vec<PpToken>, arena: Vec<u8>) {
+    /// Gives the run its output, fetched after its report: where it lies in the
+    /// expansion's tokens and spellings.
+    pub fn set_output(&mut self, tokens: Range<usize>, arena: Range<usize>) {
         self.tokens = tokens;
         self.arena = arena;
     }
 }
 
-/// One accepted task's output with the spellings its tokens refer to.
-#[derive(Debug, Clone)]
+/// One accepted task's output: where its tokens lie in the expansion's tokens, and
+/// its spellings in the expansion's spellings. A token of the spelling arena with an
+/// offset at or past the shared spellings' length reads from the task's spellings.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskOutput {
-    pub tokens: Vec<PpToken>,
-    /// The worker's arena: a token of the spelling arena with an offset at or past
-    /// the shared spellings' length reads from here.
-    pub arena: Vec<u8>,
+    pub tokens: Range<usize>,
+    pub arena: Range<usize>,
 }
 
 /// How the workers' parts of their storage lie: each worker's contiguous, or
@@ -457,8 +463,7 @@ pub fn pack_offsets(results: &[WorkerResult], kept: &[bool]) -> (Vec<u32>, Vec<u
     (tokens, arenas, token_total, arena_total)
 }
 
-/// The tasks whose runs stand, segment by segment, in order; see [`judge`]. A run
-/// that stands holds its output.
+/// The tasks whose runs stand, segment by segment, in order; see [`judge`].
 pub fn accepted(data: &WorkerData, tasks: &[Task], runs: &[Option<Run>]) -> Vec<Vec<TaskOutput>> {
     let mut segments = vec![Vec::new(); data.segments.len()];
     for ((verdict, task), run) in judge(data, tasks, runs).into_iter().zip(tasks).zip(runs) {

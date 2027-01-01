@@ -837,8 +837,8 @@ pub struct Wave {
 pub struct Unsettled {
     pub count: usize,
     pub carried: usize,
-    /// Planned start, limit, start of the run again, the last run's start and stop,
-    /// and the task before's run's start and stop, of up to eight.
+    /// Of up to eight: the task's index, its segment, its planned start and limit,
+    /// the start of the run again, and the last run's start and stop.
     pub first: [[u32; 7]; 8],
 }
 
@@ -860,8 +860,12 @@ fn nanos(duration: Duration) -> u64 {
 /// The device workers' expansion of a unit.
 #[derive(Debug)]
 pub struct DeviceExpansion {
-    /// Per segment, its accepted tasks in order.
+    /// Per segment, its accepted tasks in order, as ranges into `outputs` and
+    /// `spellings`.
     pub segments: Vec<Vec<TaskOutput>>,
+    /// Every kept run's tokens, and every kept run's spellings.
+    pub outputs: Vec<PpToken>,
+    pub spellings: Vec<u8>,
     /// Over every task run: the workers' clock ticks spent setting up their engines
     /// and expanding, and the tasks run again over the large storage.
     pub init_ticks: u128,
@@ -985,6 +989,8 @@ impl GpuPreprocessor {
         let mut runs: Vec<Option<Run>> = vec![None; tasks.len()];
         let mut pending: Vec<(usize, Task)> = tasks.iter().enumerate().map(|(index, &task)| (index, task)).collect();
         let (mut init_ticks, mut expand_ticks, mut retries, mut alone) = (0u128, 0u128, 0usize, 0usize);
+        // The outputs of every kept run, in the order the waves kept them.
+        let (mut outputs, mut spellings) = (Vec::<PpToken>::new(), Vec::<u8>::new());
         let mut heaviest_retried = None;
         let (mut op_ticks, mut ops) = ([0u128; OP_KINDS], [0u128; OP_KINDS]);
         let mut overflows = [0usize; 32];
@@ -1151,7 +1157,7 @@ impl GpuPreprocessor {
                     account(*result);
                 }
                 for (slot, (_, task)) in chunk.iter().enumerate() {
-                    runs[chunk[slot].0] = Some(Run::new(task.start, results[slot].consumed, Vec::new(), Vec::new()));
+                    runs[chunk[slot].0] = Some(Run::new(task.start, results[slot].consumed));
                 }
                 // Which of the wave's runs stand is decided before their outputs
                 // leave the device: only those are packed and downloaded.
@@ -1205,18 +1211,28 @@ impl GpuPreprocessor {
                 }
                 wave.packed_ns = nanos(part.elapsed());
                 let part = Instant::now();
+                // Each kept run's output goes into the expansion's buffers, copied
+                // once, and the run records where.
+                let mut keep = |tokens: &[PpToken], arena: &[u8], run: &mut Run| {
+                    let at = (outputs.len(), spellings.len());
+                    outputs.extend_from_slice(tokens);
+                    spellings.extend_from_slice(arena);
+                    run.set_output(at.0..at.0 + tokens.len(), at.1..at.1 + arena.len());
+                };
                 for (slot, (index, _)) in chunk.iter().enumerate() {
                     let Some(run) = &mut runs[*index] else { continue };
                     let result = results[slot];
-                    let (tokens, arena) = (token_offsets[slot] as usize, arena_offsets[slot] as usize);
-                    let (tokens, arena) = match retried[slot].take() {
-                        Some(output) => output,
-                        None => (
-                            packed_tokens[tokens..tokens + result.output as usize].to_vec(),
-                            packed_arena[arena..arena + result.arena as usize].to_vec(),
-                        ),
-                    };
-                    run.set_output(tokens, arena);
+                    match retried[slot].take() {
+                        Some((tokens, arena)) => keep(&tokens, &arena, run),
+                        None => {
+                            let (tokens, arena) = (token_offsets[slot] as usize, arena_offsets[slot] as usize);
+                            keep(
+                                &packed_tokens[tokens..tokens + result.output as usize],
+                                &packed_arena[arena..arena + result.arena as usize],
+                                run,
+                            );
+                        }
+                    }
                 }
                 wave.host_ns += nanos(part.elapsed());
                 waves.push(wave);
@@ -1231,8 +1247,7 @@ impl GpuPreprocessor {
                     first: core::array::from_fn(|at| {
                         pending.get(at).map_or([0; 7], |&(index, task)| {
                             let (from, to) = spans[index];
-                            let (before, until) = index.checked_sub(1).map_or((0, 0), |last| spans[last]);
-                            [tasks[index].start, task.limit, task.start, from, to, before, until]
+                            [index as u32, tasks[index].segment, tasks[index].start, task.limit, task.start, from, to]
                         })
                     }),
                 });
@@ -1243,6 +1258,8 @@ impl GpuPreprocessor {
         let kernel_blocks_per_multiprocessor = self.kernels.expand.max_blocks_per_multiprocessor(BLOCK, 0)?;
         Ok(DeviceExpansion {
             segments,
+            outputs,
+            spellings,
             init_ticks,
             expand_ticks,
             op_ticks,
@@ -1311,7 +1328,8 @@ pub fn device_shapes(expansion: &DeviceExpansion, slabs: &[Vec<u8>]) -> Vec<Shap
         .iter()
         .flatten()
         .flat_map(|task| {
-            task.tokens.iter().map(move |&token| shape(token, worker_spelling(token, slabs, shared, &task.arena)))
+            let (tokens, arena) = (&expansion.outputs[task.tokens.clone()], &expansion.spellings[task.arena.clone()]);
+            tokens.iter().map(move |&token| shape(token, worker_spelling(token, slabs, shared, arena)))
         })
         .collect()
 }
