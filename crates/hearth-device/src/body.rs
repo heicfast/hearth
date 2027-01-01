@@ -38,9 +38,10 @@ struct Tables {
 
 impl Tables {
     fn push<T>(&mut self, table: Records, record: T) -> Result<u32, ()> {
+        let capacity = self.layout.capacity(table);
         let table = table as usize;
         let len = self.lens[table];
-        if len == self.layout.capacity {
+        if len == capacity {
             return Err(());
         }
         unsafe { self.base::<T>(table).add(len as usize).write(record) };
@@ -245,7 +246,7 @@ impl hearth_abi::declare::Context for Reading<'_> {
     }
 
     fn len(&self, table: Table) -> u32 {
-        self.tables.lens[Layout::table(table)]
+        self.tables.lens[Layout::table(table) as usize]
     }
 
     fn set_suffix(&mut self, index: u32, record: Suffix) -> Result<(), DeclareError> {

@@ -223,6 +223,89 @@ pub trait Tables: declare::Context + expr::Context + expr::Resolver {
     fn bind_symbol(&mut self, symbol: Symbol);
 }
 
+/// A slot of [`Names`]: a name and what it maps to; a name of zero is a free slot.
+#[derive(Debug, Clone, Copy)]
+#[repr(C)]
+pub struct Slot<V> {
+    pub name: u64,
+    pub value: V,
+}
+
+/// An open-addressed table from a name to a value, the device's form of the host's
+/// maps: a power-of-two capacity, a name at the first free slot from its hash. A name
+/// of zero is a free slot: only the empty spelling hashes to zero, and no name is
+/// empty.
+pub struct Names<V> {
+    pub slots: *mut Slot<V>,
+    pub capacity: u32,
+}
+
+impl<V: Copy> Names<V> {
+    /// The capacity that holds `count` names with room to probe: the next power of two
+    /// from twice the count, sixty-four at least.
+    pub fn capacity_for(count: usize) -> u32 {
+        (2 * count + 64).next_power_of_two() as u32
+    }
+
+    /// Where `name` is or would go: the slot's index, and whether the name is there.
+    ///
+    /// # Safety
+    ///
+    /// `slots` must hold `capacity` slots.
+    pub unsafe fn slot(&self, name: u64) -> (u32, bool) {
+        let mask = u64::from(self.capacity - 1);
+        let mut slot = name & mask;
+        for _ in 0..self.capacity {
+            // SAFETY: `slot` is below the capacity.
+            let found = unsafe { (*self.slots.add(slot as usize)).name };
+            if found == name {
+                return (slot as u32, true);
+            }
+            if found == 0 {
+                return (slot as u32, false);
+            }
+            slot = (slot + 1) & mask;
+        }
+        (0, false)
+    }
+
+    /// The value `name` maps to, when it is in the table.
+    ///
+    /// # Safety
+    ///
+    /// As [`Self::slot`]'s.
+    pub unsafe fn get(&self, name: u64) -> Option<V> {
+        let (slot, found) = unsafe { self.slot(name) };
+        // SAFETY: `slot` is below the capacity when found.
+        found.then(|| unsafe { (*self.slots.add(slot as usize)).value })
+    }
+
+    /// Maps `name` to `value`, over what it mapped to; `false` when the table is full.
+    ///
+    /// # Safety
+    ///
+    /// As [`Self::slot`]'s.
+    pub unsafe fn insert(&self, name: u64, value: V) -> bool {
+        let (slot, found) = unsafe { self.slot(name) };
+        if !found && unsafe { (*self.slots.add(slot as usize)).name } != 0 {
+            return false;
+        }
+        unsafe { self.slots.add(slot as usize).write(Slot { name, value }) };
+        true
+    }
+}
+
+impl<V: Copy> Names<V> {
+    /// Fills `slots` with `names`, each placed as the device places it; `false` when a
+    /// name has no slot.
+    pub fn fill(slots: &mut [Slot<V>], names: impl IntoIterator<Item = (u64, V)>) -> bool {
+        slots.iter_mut().for_each(|slot| slot.name = 0);
+        let table = Names { slots: slots.as_mut_ptr(), capacity: slots.len() as u32 };
+        // SAFETY: `slots` holds `capacity` slots.
+        names.into_iter().all(|(name, value)| unsafe { table.insert(name, value) })
+    }
+}
+
 /// The type a cast, a `sizeof` or a `typeof` names by its records, when it resolves.
 pub fn named_type<T: Tables>(tables: &mut T, specs: u32, declarator: u32) -> Option<TypeId> {
     let base = resolve_specifiers(tables, specs).ok()?;
@@ -1307,4 +1390,38 @@ fn condition_value<T: Tables>(tables: &mut T, span: declare::Span) -> Resolved<V
             .map_err(|found| Fault { kind: BindErrorKind::Expression(found.kind), at: found.at })?
     };
     expr::evaluate(tables, root).map_err(|eval| Fault { kind: BindErrorKind::NotConstant(eval), at: span.start })
+}
+
+#[cfg(test)]
+mod names_tests {
+    extern crate std;
+    use std::vec;
+
+    use super::{Names, Slot};
+
+    #[test]
+    fn every_name_is_found_whatever_it_collides_with() {
+        let capacity = Names::<u32>::capacity_for(40);
+        let mut slots = vec![Slot { name: 0, value: 0 }; capacity as usize];
+        // Names that share a slot: the capacity is a power of two, so names equal
+        // below it collide.
+        let names = (0..40u64).map(|index| (index * u64::from(capacity) + 7, index as u32 + 1));
+        assert!(Names::fill(&mut slots, names), "every name has a slot");
+        let table = Names { slots: slots.as_mut_ptr(), capacity };
+        for index in 0..40u64 {
+            let name = index * u64::from(capacity) + 7;
+            assert_eq!(unsafe { table.get(name) }, Some(index as u32 + 1));
+        }
+        assert_eq!(unsafe { table.get(8) }, None);
+    }
+
+    #[test]
+    fn a_full_table_refuses_a_name() {
+        let mut slots = vec![Slot { name: 0, value: 0 }; 4];
+        assert!(Names::<u32>::fill(&mut slots, [(1, 1), (5, 5), (9, 9), (13, 13)]));
+        let table = Names { slots: slots.as_mut_ptr(), capacity: 4 };
+        assert!(!unsafe { table.insert(17, 17) });
+        assert!(unsafe { table.insert(5, 6) }, "a name already in the table is mapped anew");
+        assert_eq!(unsafe { table.get(5) }, Some(6));
+    }
 }

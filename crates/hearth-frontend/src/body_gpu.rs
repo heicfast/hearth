@@ -103,7 +103,7 @@ pub const TABLES: [Table; hearth_abi::declare::TABLES] = [
 fn lengths_of(records: &Declarations) -> [u32; RECORDS] {
     let mut lens = [0u32; RECORDS];
     for table in TABLES {
-        lens[Layout::table(table)] = match table {
+        lens[Layout::table(table) as usize] = match table {
             Table::Specifiers => records.specifiers.len(),
             Table::Layers => records.layers.len(),
             Table::Pointers => records.pointers.len(),
@@ -128,7 +128,8 @@ fn closed(mut ranges: Ranges, unit: &Unit<'_>) -> Ranges {
     ranges.blocks.1 = unit.body_declarations.len() as u32;
     let lens = lengths_of(&unit.records);
     for table in TABLES {
-        ranges.records[Layout::table(table)].1 = lens[Layout::table(table)];
+        let at = Layout::table(table) as usize;
+        ranges.records[at].1 = lens[at];
     }
     ranges
 }

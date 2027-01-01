@@ -163,6 +163,53 @@ pub enum SemaErrorKind {
 
 type Typed_<T> = Result<T, SemaError>;
 
+/// The unit's bound tables as the device reads them: the host's, uploaded. The records
+/// of the declarations the body's grammar reads are the body's own, in its region, and
+/// come after these in the index space: an index below a count names the unit's record,
+/// above it the body's.
+#[repr(C)]
+pub struct UnitTables {
+    pub declarations: *const Declaration,
+    pub declaration_count: u32,
+    pub specifiers: *const declare::Specifiers,
+    pub specifier_count: u32,
+    pub layers: *const declare::Layer,
+    pub layer_count: u32,
+    pub pointers: *const u32,
+    pub pointer_count: u32,
+    pub suffixes: *const declare::Suffix,
+    pub suffix_count: u32,
+    pub declarators: *const declare::Declarator,
+    pub declarator_count: u32,
+    pub member_decls: *const declare::MemberDecl,
+    pub member_decl_count: u32,
+    pub enumerator_decls: *const declare::EnumeratorDecl,
+    pub enumerator_decl_count: u32,
+    pub param_decls: *const declare::ParamDecl,
+    pub param_decl_count: u32,
+    pub initializers: *const declare::Initializer,
+    pub initializer_count: u32,
+    pub init_declarators: *const declare::InitDeclarator,
+    pub init_declarator_count: u32,
+    pub attributes: *const declare::Attribute,
+    pub attribute_count: u32,
+    /// The types, members, parameters and enumerators the binding pass bound.
+    pub types: *const Type,
+    pub type_count: u32,
+    pub members: *const types::Member,
+    pub member_count: u32,
+    pub params: *const types::Param,
+    pub param_count: u32,
+    pub enumerators: *const types::Enumerator,
+    pub enumerator_count: u32,
+    pub symbols: *const bind::Symbol,
+    /// The names the unit binds, each an open-addressed table.
+    pub typedef_types: bind::Names<TypeId>,
+    pub tags: bind::Names<TypeId>,
+    pub constants: bind::Names<Value>,
+    pub symbol_at: bind::Names<u32>,
+}
+
 /// The tables the pass reads and writes: the binding pass's tables, the body's, a
 /// typed-node table with its arguments and the statements' typed operands, and the log
 /// of the body's bindings.

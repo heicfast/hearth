@@ -16,6 +16,7 @@
 use crate::TokenKind;
 use crate::declare::{self, Declaration, DeclareErrorKind};
 use crate::expr::{self, ExprErrorKind, ExprParser};
+use crate::sema::Scoped;
 
 /// The statement no statement follows in a block.
 pub const NO_STMT: u32 = u32::MAX;
@@ -176,11 +177,15 @@ pub struct ScopeEntry {
     pub bound: Bound,
 }
 
-/// The tables a body's records are read into, in the order a body's region of memory
-/// holds them: the statements with their links, the expressions with their tokens, the
-/// arguments of the calls, the scope log with the marks of its open blocks, the records
-/// of the block declarations, then the declaration grammar's tables in
-/// [`declare::Table`]'s order.
+/// The tables a body's records are read and typed into, in the order a body's region
+/// of memory holds them: the statements with their links, the expressions with their
+/// tokens, the arguments of the calls, the scope log with the marks of its open blocks,
+/// the records of the block declarations, the declaration grammar's tables in
+/// [`declare::Table`]'s order; then what typing a body adds — the typed nodes with the
+/// parse nodes they were read from, the typed arguments, the statements' typed operands,
+/// the bindings of the scope log, the types, members, parameters and enumerators the
+/// body declares, the typed items of its initializers, its sections and its static
+/// objects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(usize)]
 pub enum Records {
@@ -203,10 +208,22 @@ pub enum Records {
     Initializers,
     InitDeclarators,
     Attributes,
+    Typed,
+    TypedFrom,
+    TypedArgs,
+    Operands,
+    Bindings,
+    Types,
+    TypeMembers,
+    TypeParams,
+    TypeEnumerators,
+    InitializerTypes,
+    Sections,
+    Statics,
 }
 
 /// The number of [`Records`].
-pub const RECORDS: usize = Records::Attributes as usize + 1;
+pub const RECORDS: usize = Records::Statics as usize + 1;
 
 impl Records {
     /// The tables, in the order a region holds them.
@@ -230,19 +247,33 @@ impl Records {
         Records::Initializers,
         Records::InitDeclarators,
         Records::Attributes,
+        Records::Typed,
+        Records::TypedFrom,
+        Records::TypedArgs,
+        Records::Operands,
+        Records::Bindings,
+        Records::Types,
+        Records::TypeMembers,
+        Records::TypeParams,
+        Records::TypeEnumerators,
+        Records::InitializerTypes,
+        Records::Sections,
+        Records::Statics,
     ];
 
     /// The size of a record of the table.
     pub fn size(self) -> u32 {
+        use crate::sema::{Operands, Typed};
+        use crate::types::{Enumerator, Member, Param, Type};
         use declare::{
             Attribute, Declarator, EnumeratorDecl, InitDeclarator, Initializer, Layer, MemberDecl, ParamDecl, Suffix,
         };
         (match self {
             Records::Statements => core::mem::size_of::<Stmt>(),
-            Records::Next | Records::Marks | Records::Pointers => 4,
+            Records::Next | Records::Marks | Records::Pointers | Records::TypedFrom | Records::Sections => 4,
             Records::Expressions => core::mem::size_of::<expr::Expr>(),
             Records::Spans => core::mem::size_of::<declare::Span>(),
-            Records::Arguments => core::mem::size_of::<expr::Arg>(),
+            Records::Arguments | Records::TypedArgs | Records::InitializerTypes => core::mem::size_of::<expr::Arg>(),
             Records::Scopes => core::mem::size_of::<ScopeEntry>(),
             Records::Blocks => core::mem::size_of::<declare::Declaration>(),
             Records::Specifiers => core::mem::size_of::<declare::Specifiers>(),
@@ -255,20 +286,53 @@ impl Records {
             Records::Initializers => core::mem::size_of::<Initializer>(),
             Records::InitDeclarators => core::mem::size_of::<InitDeclarator>(),
             Records::Attributes => core::mem::size_of::<Attribute>(),
+            Records::Typed => core::mem::size_of::<Typed>(),
+            Records::Operands => core::mem::size_of::<Operands>(),
+            Records::Bindings => core::mem::size_of::<(u64, Scoped)>(),
+            Records::Types => core::mem::size_of::<Type>(),
+            Records::TypeMembers => core::mem::size_of::<Member>(),
+            Records::TypeParams => core::mem::size_of::<Param>(),
+            Records::TypeEnumerators => core::mem::size_of::<Enumerator>(),
+            Records::Statics => core::mem::size_of::<Static>(),
         }) as u32
     }
+
+    /// How many records the table holds for a body of `tokens` tokens: one per token,
+    /// except the typed nodes and the parse nodes they were read from, four per token —
+    /// a parse node is typed by one node and at most three conversions (a read, a
+    /// promotion and an arithmetic conversion), and no node is typed twice.
+    pub fn per_token(self) -> u32 {
+        match self {
+            Records::Typed | Records::TypedFrom => 4,
+            _ => 1,
+        }
+    }
+}
+
+/// A `static` object a body declares, as the device's pass records it for the host to
+/// write: the host writes its image, which a body's tokens do not bound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(C)]
+pub struct Static {
+    pub name: u64,
+    /// The init-declarator that declares it.
+    pub declarator: u32,
+    /// Its type in the body's tables, as [`crate::sema::Local::ty`] gives it.
+    pub ty: crate::types::TypeId,
+    /// Its initializer's record, [`declare::NO_NODE`] for none.
+    pub initializer: u32,
 }
 
 /// Where each table of a body's region begins, and the region's size. A region is laid
 /// out by a body's token count alone, before anything is read: every record is read
-/// from at least one token, so a table holds at most as many records as the body has
-/// tokens, and a context that needs more reports [`BodyErrorKind::OutOfStorage`].
+/// from at least one token, so a table holds at most [`Records::per_token`] records per
+/// token, and a context that needs more reports [`BodyErrorKind::OutOfStorage`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Layout {
     /// Per table, the byte offset of its first record from the region's start.
     pub offsets: [u32; RECORDS],
-    /// The number of tokens the region is laid out for: the records each table holds.
-    pub capacity: u32,
+    /// The number of tokens the region is laid out for.
+    pub tokens: u32,
     pub bytes: u32,
 }
 
@@ -281,14 +345,33 @@ impl Layout {
             let size = records.size();
             at = (at + 7) & !7;
             offsets[table] = at as u32;
-            at += u64::from(size) * u64::from(tokens);
+            at += u64::from(size) * u64::from(tokens) * u64::from(records.per_token());
         }
-        Layout { offsets, capacity: tokens, bytes: at as u32 }
+        Layout { offsets, tokens, bytes: at as u32 }
+    }
+
+    /// The records the table `records` holds.
+    pub fn capacity(&self, records: Records) -> u32 {
+        self.tokens * records.per_token()
     }
 
     /// The table of [`Records`] the declaration grammar's `table` is.
-    pub fn table(table: declare::Table) -> usize {
-        Records::Specifiers as usize + table as usize
+    pub fn table(table: declare::Table) -> Records {
+        // The declaration grammar's tables follow `Records::Specifiers` in the
+        // enumeration, in its order.
+        match table {
+            declare::Table::Specifiers => Records::Specifiers,
+            declare::Table::Layers => Records::Layers,
+            declare::Table::Pointers => Records::Pointers,
+            declare::Table::Suffixes => Records::Suffixes,
+            declare::Table::Declarators => Records::Declarators,
+            declare::Table::Members => Records::Members,
+            declare::Table::Enumerators => Records::Enumerators,
+            declare::Table::Params => Records::Params,
+            declare::Table::Initializers => Records::Initializers,
+            declare::Table::InitDeclarators => Records::InitDeclarators,
+            declare::Table::Attributes => Records::Attributes,
+        }
     }
 }
 
@@ -410,7 +493,7 @@ impl BodyErrorKind {
 }
 
 impl ExprErrorKind {
-    /// The kind's number within a body error's code; a declaration's kind is [`u32::MAX`], carried separately.
+    /// The kind's number within a body error's code.
     pub fn code(self) -> u32 {
         match self {
             ExprErrorKind::NoOperand => 0,
@@ -859,3 +942,4 @@ impl<'c, C: Context> Parser<'c, C> {
         self.loops -= 1;
     }
 }
+
