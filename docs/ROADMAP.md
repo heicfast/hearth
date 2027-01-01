@@ -71,7 +71,9 @@ walk is the reference for the GPU passes.
 - [x] The stage measured on a T4 on the SQLite amalgamation and compared with the
       reference's preprocessing in the same session: 0 differences at task ranges 64,
       256 and 1024 in every run named in `docs/review/2027-01-01-pass-c-cost.md`.
-      Steady 243 ms against the reference's 80.75 ms (`20270101T082336Z-a2-bench`).
+      Steady 243 ms against the reference's 80.75 ms (`20270101T082336Z-a2-bench`); on
+      2027-01-02, 32.5 to 36.2 ms against 48.9 ms at a sustained clock and 63.3 against
+      138.8 ms from an idle GPU (`20270101T200122Z-a2-bench`).
       Tasks are cut where expansions begin (the kernel `hearth_pp_cuts`), the
       per-wave judgement settles in two rounds, the substitution's state is held in
       registers, and both compilers are timed in a named clock state
