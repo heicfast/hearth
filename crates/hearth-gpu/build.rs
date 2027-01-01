@@ -41,7 +41,16 @@ fn main() {
     let device_target = out_dir.join("device-target");
     let sm = target_arch();
     let output = Command::new("cargo")
-        .args(["rustc", "--target", "nvptx64-nvidia-cuda", "-Zbuild-std=core", "--release", "--target-dir"])
+        .args([
+            "rustc",
+            "--target",
+            "nvptx64-nvidia-cuda",
+            "-Zbuild-std=core",
+            "--release",
+            "--features",
+            "device",
+            "--target-dir",
+        ])
         .arg(&device_target)
         .env("RUSTFLAGS", format!("-C target-cpu={sm}"))
         // The outer cargo exports an encoded flag list, empty or not, that outranks

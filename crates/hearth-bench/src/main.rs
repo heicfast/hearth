@@ -143,6 +143,9 @@ struct WaveReport {
     kept: usize,
     retried: usize,
     retried_alone: usize,
+    /// The tokens the retried tasks produced together, and the most of one of them.
+    retried_tokens: u32,
+    largest_retried_tokens: u32,
     tokens: u32,
     arena_bytes: u32,
     kernel_ns: u64,
@@ -167,6 +170,8 @@ impl From<&Wave> for WaveReport {
             kept: wave.kept,
             retried: wave.retried,
             retried_alone: wave.retried_alone,
+            retried_tokens: wave.retried_tokens,
+            largest_retried_tokens: wave.largest_retried_tokens,
             tokens: wave.tokens,
             arena_bytes: wave.arena_bytes,
             kernel_ns: wave.kernel_ns,
@@ -215,8 +220,21 @@ struct Variant {
     /// How many task runs ended with each overflow flag set: the storage that ran
     /// short, by name.
     overflows: BTreeMap<&'static str, usize>,
+    /// The task run again over larger storage that took the most ticks: its segment
+    /// and range, its ticks and its tokens.
+    heaviest_retried: Option<HeavyReport>,
     waves: Vec<WaveReport>,
     ok: bool,
+}
+
+/// A retried task and what it cost.
+#[derive(Serialize)]
+struct HeavyReport {
+    segment: u32,
+    start: u32,
+    limit: u32,
+    expand_ticks: u64,
+    tokens: u32,
 }
 
 #[derive(Serialize)]
@@ -304,6 +322,7 @@ fn failed_variant(differences: Vec<String>, max_registers: u32, workers: usize) 
             blocks_per_multiprocessor: 0,
         },
         overflows: BTreeMap::new(),
+        heaviest_retried: None,
         waves: Vec::new(),
         ok: false,
     }
@@ -988,6 +1007,13 @@ fn variant(
         retries: device.retries,
         kernel,
         overflows: overflow_kinds(&device.overflows),
+        heaviest_retried: device.heaviest_retried.map(|(task, expand_ticks, tokens)| HeavyReport {
+            segment: task.segment,
+            start: task.start,
+            limit: task.limit,
+            expand_ticks,
+            tokens,
+        }),
         waves: device.waves.iter().map(WaveReport::from).collect(),
         ok: difference_count == 0,
     })

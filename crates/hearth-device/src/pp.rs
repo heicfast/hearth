@@ -734,6 +734,10 @@ impl Context for WorkerContext<'_> {
         self.arguments_len = len;
     }
 
+    fn truncate_work(&mut self, len: u32) {
+        self.work_len = len;
+    }
+
     fn name_of(&mut self, token: PpToken) -> u64 {
         counted!(self, OP_NAME, self.name_untimed(token))
     }
@@ -756,6 +760,7 @@ impl Context for WorkerContext<'_> {
         }
     }
 
+    #[inline(never)]
     fn paste(&mut self, left: PpToken, right: PpToken) -> Result<PpToken, PpError> {
         let len = Speller::new(self, left).count() + Speller::new(self, right).count();
         if self.arena_len as usize + len > self.p.arena_capacity as usize {
@@ -804,6 +809,7 @@ impl Context for WorkerContext<'_> {
         }
     }
 
+    #[inline(never)]
     fn stringize(&mut self, tokens: TokenList, at: PpToken) -> Result<PpToken, PpError> {
         let off = self.arena_len;
         let capacity = self.p.arena_capacity;
@@ -871,6 +877,7 @@ impl Context for WorkerContext<'_> {
         counted!(self, OP_HIDE, self.hide_union_untimed(a, b))
     }
 
+    #[inline(never)]
     fn builtin(&mut self, builtin: Builtin, operand: Option<TokenList>, at: PpToken) -> Result<PpToken, PpError> {
         match builtin {
             Builtin::Line => self.decimal(u64::from(at.line), at),

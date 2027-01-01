@@ -1286,6 +1286,10 @@ impl Context for HostContext {
         self.arguments.truncate(len as usize);
     }
 
+    fn truncate_work(&mut self, len: u32) {
+        self.generated.truncate(len as usize);
+    }
+
     fn name_of(&mut self, token: PpToken) -> u64 {
         name_hash(&self.spelling_of(token))
     }

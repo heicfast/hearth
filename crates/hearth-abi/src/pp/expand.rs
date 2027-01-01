@@ -368,6 +368,9 @@ pub trait Context {
     fn argument(&self, index: u32) -> PpToken;
     /// Forgets the results from `len` on.
     fn truncate_arguments(&mut self, len: u32);
+    /// Forgets the work storage from `len` on: what a nested run left there, which
+    /// ended.
+    fn truncate_work(&mut self, len: u32);
     /// Stores the bounds of one invocation's arguments, where argument `i` is the
     /// work storage from bound `i` to bound `i + 1`, and returns where they start.
     /// A substitution's nested ones end before it does, so the bounds end as a stack.
@@ -675,6 +678,9 @@ impl<C: Context> Expander<C> {
     /// is the storage from `bounds[i]` to `bounds[i + 1]`. The variable arguments of
     /// a variadic macro form one argument, the separating commas included. `f()`
     /// reads one empty argument.
+    /// Paths that are warm on a host, where every access is a cache hit, and cold on a
+    /// GPU, where their locals would hold registers from the hot path all the while.
+    #[cfg_attr(feature = "device", inline(never))]
     fn collect_arguments(&mut self, run: usize, macro_: Macro, opening: PpToken) -> Result<Arguments, PpError> {
         let named = macro_.named_parameters();
         // From the variadic parameter on, commas separate no arguments: they are
@@ -725,6 +731,9 @@ impl<C: Context> Expander<C> {
 
     /// Reads the tokens between the parentheses that follow a builtin's name, copied
     /// unexpanded to the storage.
+    /// Paths that are warm on a host, where every access is a cache hit, and cold on a
+    /// GPU, where their locals would hold registers from the hot path all the while.
+    #[cfg_attr(feature = "device", inline(never))]
     fn operand(&mut self, run: usize, name: PpToken) -> Result<TokenList, PpError> {
         match self.next_token(run)? {
             Some(token) if token.is(TokenKind::LParen) => {}
@@ -748,6 +757,9 @@ impl<C: Context> Expander<C> {
         }
     }
 
+    /// Paths that are warm on a host, where every access is a cache hit, and cold on a
+    /// GPU, where their locals would hold registers from the hot path all the while.
+    #[cfg_attr(feature = "device", inline(never))]
     fn start_subst(
         &mut self,
         run: usize,
@@ -800,20 +812,15 @@ impl<C: Context> Expander<C> {
         let Some(mut subst) = runs[run].subst.take() else { return Ok(()) };
         if let Some((own_end, results)) = subst.pending {
             // A nested run has expanded an argument. Its work lies after the output
-            // so far in the work storage, so the output so far is copied to the end,
-            // the argument's results follow it, and the whole output is one run
-            // again, which the pasting and the final hide set both rely on.
-            let end = context.generated_len();
-            for index in subst.out_start..own_end {
-                let token = context.generated(index);
-                context.push(token)?;
-            }
+            // so far in the work storage and is dropped, now that the run has ended;
+            // the argument's results follow the output, and the whole output is one
+            // run again, which the pasting and the final hide set both rely on.
+            context.truncate_work(own_end);
             for index in results..context.arguments_len() {
                 let token = context.argument(index);
                 context.push(token)?;
             }
             context.truncate_arguments(results);
-            subst.out_start = end;
             subst.pending = None;
         }
         // A token of the replacement list read ahead of the substitution's position,
@@ -1004,6 +1011,9 @@ impl<C: Context> Expander<C> {
 
     /// Pastes the first token of `argument` onto the last token of the substitution's
     /// output and appends the rest of the argument.
+    /// Paths that are warm on a host, where every access is a cache hit, and cold on a
+    /// GPU, where their locals would hold registers from the hot path all the while.
+    #[cfg_attr(feature = "device", inline(never))]
     fn glue(context: &mut C, subst: &Subst, argument: TokenList) -> Result<Flow, PpError> {
         let mut index = 1u32;
         let first = token(context, argument, 0);
@@ -1016,6 +1026,9 @@ impl<C: Context> Expander<C> {
         Ok(Flow::Continue)
     }
 
+    /// Paths that are warm on a host, where every access is a cache hit, and cold on a
+    /// GPU, where their locals would hold registers from the hot path all the while.
+    #[cfg_attr(feature = "device", inline(never))]
     fn paste_onto_last(context: &mut C, subst: &Subst, right: PpToken) -> Result<(), PpError> {
         let last = context.generated_len();
         if last <= subst.out_start {
@@ -1039,6 +1052,9 @@ impl<C: Context> Expander<C> {
 
     /// Completes a substitution's result: every token carries the invocation's line
     /// and the substitution's hide set.
+    /// Paths that are warm on a host, where every access is a cache hit, and cold on a
+    /// GPU, where their locals would hold registers from the hot path all the while.
+    #[cfg_attr(feature = "device", inline(never))]
     fn finish(context: &mut C, result: TokenList, subst: &Subst) -> Result<(), PpError> {
         let TokenList::Generated { start, end } = result else { return Ok(()) };
         for index in start..end {
@@ -1138,6 +1154,9 @@ impl<C: Context + ?Sized> Context for &mut C {
     }
     fn truncate_arguments(&mut self, len: u32) {
         (**self).truncate_arguments(len)
+    }
+    fn truncate_work(&mut self, len: u32) {
+        (**self).truncate_work(len)
     }
     fn store_bounds(&mut self, bounds: &[u32]) -> Result<u32, PpError> {
         (**self).store_bounds(bounds)

@@ -136,23 +136,49 @@ and the Kaggle test mode runs it.
 Every segment of active text between directives is cut into tasks of `range` tokens; a
 task is expanded by one thread of `hearth_pp_expand` with the engine the host walk uses
 (`hearth_abi::pp::expand::Expander`), over storage of its own: the work list, the output,
-the argument results, the hide set nodes and a spelling arena. The macro table reaches
-the workers as events positioned by segment count: a definition in force is the latest
-event for its name at or before the segment's position, found through an open-addressed
-name table. `__COUNTER__` and `__has_include` depend on what came before or on the header
-search; a worker meeting them reports `Sequential` and the host expands the unit in
-order.
+the argument results, the hide set nodes, the bounds of arguments and a spelling arena.
+The macro table reaches the workers as events positioned by segment count: a definition
+in force is the latest event for its name at or before the segment's position, found
+through an open-addressed name table. `__has_include` is answered from the walk's own
+answers, which reach the workers sorted by includer and operand. `__COUNTER__` depends on
+what came before: a worker meeting it reports `Sequential`, and the host expands the unit
+in order.
 
-A task that meets an invocation may read past its range to the closing parenthesis; so a
-task's run stands only when it started where the accepted task before it stopped
-reading. The driver runs waves of 256 tasks and re-runs the others from that place; a
-task the reading passed over produces nothing.
+A task that meets an invocation may read past its range to the closing parenthesis, so a
+task's run stands only when it started where the accepted task before it stopped reading.
+The driver runs waves of [`WORKERS`] tasks and re-runs the others from that place; a task
+the reading passed over produces nothing. A task whose storage runs short runs again with
+the wave's other such tasks over storage eight times the size, and one that overflows
+again runs alone over the largest.
+
+A thread's memory accesses are the stage's cost: on a T4 each one that misses the
+multiprocessor's cache costs about two thousand cycles, and nothing hides the latency
+but other warps. Two rules follow, and the bench measures each:
+
+- The state a thread works on stays in registers. A scan holds the top frame's position
+  while it reads the frame's tokens; a substitution holds its state while it steps
+  through the replacement list. Limiting a thread's registers to make room for more
+  warps cost more than the warps hid (`docs/review/2027-01-01-pass-c-cost.md`).
+- What a thread reads is read once, and what it moves it moves once: a step hands the
+  token after the one it handled on to the next; a name is hashed once per step and
+  compared with the parameter names' hashes, which the host computed once per
+  definition; a nested run's scratch is dropped when the run ends, where the output so
+  far was once copied around it.
+
+The workers' storage interleaves, element `i` of a worker's array being the
+`i * strides + slot`-th element of the array. That was meant to let the threads of a
+warp reach their elements together; it does not, as the tasks of a warp are independent
+and sit at different positions, and the bench found it no faster than storage lying
+worker by worker. It stays for its one certain gain: a retried task's output leaves the
+device through the packing kernel in one transfer.
 
 The device crate has a `host` feature that compiles the worker for the CPU, one thread
 at a time; `crates/hearth-frontend/tests/pp_workers_host.rs` runs every task of the gcc
 corpus, of `tests/data/macros.c` and of units with headers and `#line` over exactly
-sized storage, which Miri checks, and compares the expansion with the walk's.
-`hearth-bench pp-expand` compares the device's expansion with the walk's on a GPU.
+sized storage, which Miri checks, compares the expansion with the walk's, and checks
+that the interleaving changes nothing. `hearth-bench pp-expand` compares the device's
+expansion with the walk's on a GPU, once per wave size and register limit asked for,
+and records what the kernel needs of a thread and of a multiprocessor.
 
 ## Toolchain constraints
 

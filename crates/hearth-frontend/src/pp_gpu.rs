@@ -697,9 +697,12 @@ pub struct Wave {
     pub tasks: usize,
     /// The tasks whose output the wave kept.
     pub kept: usize,
-    /// The tasks run again over the medium storage, and over the largest.
+    /// The tasks run again over the medium storage, and over the largest; the tokens
+    /// they produced together and the most of one of them.
     pub retried: usize,
     pub retried_alone: usize,
+    pub retried_tokens: u32,
+    pub largest_retried_tokens: u32,
     /// Tokens and arena bytes kept and packed.
     pub tokens: u32,
     pub arena_bytes: u32,
@@ -748,6 +751,9 @@ pub struct DeviceExpansion {
     /// How many task runs ended with each [`WorkerStatus`] overflow flag set, indexed
     /// by the flag's bit.
     pub overflows: [usize; 32],
+    /// The task run again over larger storage that took the most ticks, with its
+    /// ticks and its tokens, when any was.
+    pub heaviest_retried: Option<(Task, u64, u32)>,
     /// Each wave of tasks, in the order they ran.
     pub waves: Vec<Wave>,
     /// The shared spellings the workers read.
@@ -840,6 +846,7 @@ impl GpuPreprocessor {
         let mut pending: Vec<(usize, Task)> =
             data.tasks.iter().enumerate().map(|(index, &task)| (index, task)).collect();
         let (mut init_ticks, mut expand_ticks, mut retries, mut alone) = (0u128, 0u128, 0usize, 0usize);
+        let mut heaviest_retried = None;
         let (mut op_ticks, mut ops) = ([0u128; OP_KINDS], [0u128; OP_KINDS]);
         let mut overflows = [0usize; 32];
         let mut waves = Vec::new();
@@ -859,6 +866,8 @@ impl GpuPreprocessor {
                     kept: 0,
                     retried: 0,
                     retried_alone: 0,
+                    retried_tokens: 0,
+                    largest_retried_tokens: 0,
                     tokens: 0,
                     arena_bytes: 0,
                     kernel_ns: 0,
@@ -969,6 +978,11 @@ impl GpuPreprocessor {
                         results[*slot] = report;
                         retried[*slot] = output;
                         retries += 1;
+                        wave.retried_tokens += report.output;
+                        wave.largest_retried_tokens = wave.largest_retried_tokens.max(report.output);
+                        if heaviest_retried.is_none_or(|(_, ticks, _)| report.expand_ticks > ticks) {
+                            heaviest_retried = Some((*task, report.expand_ticks, report.output));
+                        }
                     }
                 }
                 wave.retries_ns = nanos(part.elapsed());
@@ -1063,6 +1077,7 @@ impl GpuPreprocessor {
             kernel,
             kernel_blocks_per_multiprocessor,
             overflows,
+            heaviest_retried,
             waves,
             shared: data.shared,
             rounds,

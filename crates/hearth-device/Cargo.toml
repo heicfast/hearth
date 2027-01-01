@@ -16,6 +16,8 @@ crate-type = ["cdylib", "rlib"]
 # Compiles the expansion worker for the host, one thread at a time, so that tests run
 # it under Miri; the device build never enables it.
 host = []
+# The build for the GPU, unlike the host build: the engine's cold paths stay out of line.
+device = ["hearth-abi/device"]
 
 [dependencies]
 hearth-abi = { path = "../hearth-abi" }
