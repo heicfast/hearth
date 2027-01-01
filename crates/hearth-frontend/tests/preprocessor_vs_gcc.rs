@@ -293,3 +293,69 @@ fn a_missing_header_is_reported() {
         Some(hearth_abi::pp::expand::PpError::MissingHeader { line: 1 })
     );
 }
+
+#[test]
+fn include_next_searches_after_the_directory_of_the_including_file() {
+    // Two directories hold a header of the same name; a header found in the first
+    // one reaches the second with `#include_next`. A header included by its path
+    // was found by no directory, so its `#include_next` searches from the first
+    // directory, as does one in the primary file (where gcc warns).
+    let dir = std::env::temp_dir().join(format!("hearth-pp-next-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (first, second, other) = (dir.join("first"), dir.join("second"), dir.join("other"));
+    for directory in [&first, &second, &other] {
+        std::fs::create_dir_all(directory).expect("directory for a header");
+    }
+    std::fs::write(
+        first.join("chain.h"),
+        "#ifndef FIRST_CHAIN_H\n#define FIRST_CHAIN_H\nint first_chain;\n#include_next <chain.h>\n#endif\n",
+    )
+    .expect("write a header");
+    std::fs::write(second.join("chain.h"), "int second_chain;\n").expect("write a header");
+    std::fs::write(other.join("wrap.h"), "int from_wrap;\n#include_next <chain.h>\n").expect("write a header");
+    let wrap = other.join("wrap.h").to_string_lossy().into_owned();
+    let sources = [
+        "#include <chain.h>\nint after;\n".to_string(),
+        format!("#include \"{wrap}\"\nint after;\n"),
+        "#include_next <chain.h>\nint after;\n".to_string(),
+    ];
+    let mut failures = Vec::new();
+    for (index, source) in sources.iter().enumerate() {
+        let main = dir.join(format!("main{index}.c"));
+        std::fs::write(&main, source).expect("write the main file");
+        let gcc = std::process::Command::new("gcc")
+            .args(["-E", "-P", "-std=gnu99", "-I"])
+            .arg(&first)
+            .arg("-I")
+            .arg(&second)
+            .arg(&main)
+            .output()
+            .expect("gcc is installed");
+        assert!(gcc.status.success(), "gcc failed: {}", String::from_utf8_lossy(&gcc.stderr));
+        let expected = tokens_of(&String::from_utf8(gcc.stdout).expect("gcc output is UTF-8"));
+        let files = std::collections::HashMap::from([
+            (main.to_string_lossy().into_owned(), source.as_bytes().to_vec()),
+            (first.join("chain.h").to_string_lossy().into_owned(), std::fs::read(first.join("chain.h")).expect("read")),
+            (
+                second.join("chain.h").to_string_lossy().into_owned(),
+                std::fs::read(second.join("chain.h")).expect("read"),
+            ),
+            (wrap.clone(), std::fs::read(&wrap).expect("read")),
+        ]);
+        let headers = hearth_frontend::pp::MemoryHeaders {
+            files,
+            directories: vec![first.to_string_lossy().into_owned(), second.to_string_lossy().into_owned()],
+        };
+        let actual = std::panic::catch_unwind(|| unit_tokens(&main.to_string_lossy(), headers));
+        match actual {
+            Ok(Ok(actual)) if actual == expected => {}
+            Ok(Ok(actual)) => failures.push(format!(
+                "case {index} differs\n  gcc:    {expected:?}\n  hearth: {actual:?}\n  source: {source}"
+            )),
+            Ok(Err(error)) => failures.push(format!("case {index} failed: {error:?}\n  source: {source}")),
+            Err(_) => failures.push(format!("case {index} panicked\n  source: {source}")),
+        }
+    }
+    std::fs::remove_dir_all(&dir).ok();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

@@ -38,8 +38,9 @@ const BUILTINS: [(&str, Builtin); 12] = [
 pub trait Headers {
     /// The file that `name` denotes when included from the file called `from`
     /// (`None` for the main file). `angled` selects the search of `<...` names;
-    /// quoted names may also be found next to the including file. `after` names a
-    /// directory to skip, for `#include_next`. Returns the file's name and bytes.
+    /// quoted names may also be found next to the including file. `after` names the
+    /// search directory to skip, for `#include_next`; when it is `None` the search
+    /// starts at the first directory. Returns the file's name and bytes.
     fn resolve(&mut self, name: &str, angled: bool, from: Option<&str>, after: Option<&str>) -> Option<Header>;
 }
 
@@ -48,8 +49,11 @@ pub trait Headers {
 pub struct Header {
     /// The name the file is known by from now on.
     pub name: String,
-    /// The directory it was found in, for `#include_next`.
-    pub directory: String,
+    /// The search directory the file was found in, which `#include_next` inside it
+    /// skips. `None` when the name was itself a path, as for the primary file: the
+    /// search of a `#include_next` inside such a file then starts at the first
+    /// directory, which is how GCC treats the primary file.
+    pub directory: Option<String>,
     pub bytes: Vec<u8>,
 }
 
@@ -65,12 +69,12 @@ pub struct MemoryHeaders {
 
 impl Headers for MemoryHeaders {
     fn resolve(&mut self, name: &str, angled: bool, from: Option<&str>, after: Option<&str>) -> Option<Header> {
-        let lookup = |path: String, directory: String| {
+        let lookup = |path: String, directory: Option<String>| {
             self.files.get(&path).map(|bytes| Header { name: path, directory, bytes: bytes.clone() })
         };
         // A name that is itself a path needs no directory.
         if after.is_none()
-            && let Some(found) = lookup(name.to_string(), String::new())
+            && let Some(found) = lookup(name.to_string(), None)
         {
             return Some(found);
         }
@@ -85,7 +89,7 @@ impl Headers for MemoryHeaders {
             .map_or(0, |position| position + 1);
         directories.into_iter().skip(start).find_map(|directory| {
             let path = if directory.is_empty() { name.to_string() } else { format!("{directory}/{name}") };
-            lookup(path, directory)
+            lookup(path, Some(directory))
         })
     }
 }
@@ -99,11 +103,12 @@ pub struct DiskHeaders {
 
 impl Headers for DiskHeaders {
     fn resolve(&mut self, name: &str, angled: bool, from: Option<&str>, after: Option<&str>) -> Option<Header> {
-        let read = |path: &std::path::Path, directory: String| {
+        let read = |path: &std::path::Path, directory: Option<String>| {
             std::fs::read(path).ok().map(|bytes| Header { name: path.to_string_lossy().into_owned(), directory, bytes })
         };
+        // A name that is itself a path needs no directory.
         if after.is_none()
-            && let Some(found) = read(std::path::Path::new(name), String::new())
+            && let Some(found) = read(std::path::Path::new(name), None)
         {
             return Some(found);
         }
@@ -120,7 +125,7 @@ impl Headers for DiskHeaders {
             .map_or(0, |position| position + 1);
         directories.into_iter().skip(start).find_map(|directory| {
             let path = directory.join(name);
-            read(&path, directory.to_string_lossy().into_owned())
+            read(&path, Some(directory.to_string_lossy().into_owned()))
         })
     }
 }
@@ -293,7 +298,8 @@ struct Group {
 /// A file of the unit as the context holds it.
 struct File {
     name: String,
-    directory: String,
+    /// The search directory the file was found in, if any.
+    directory: Option<String>,
     slab: Vec<u8>,
     /// Segments and directives as [`prepare`] found them, shifted into the unit's
     /// token stream.
@@ -574,7 +580,10 @@ impl HostContext {
     fn resolve_include(&mut self, directive: &Directive, next: bool) -> Result<Option<usize>, PpError> {
         let Some((name, angled)) = self.header_name(directive.operands)? else { return Ok(None) };
         let from = Some(self.files[self.current].name.clone());
-        let after = if next { Some(self.files[self.current].directory.clone()) } else { None };
+        // `#include_next` skips the directory the current file was found in. A file
+        // that no search found, the primary file among them, has none, and the search
+        // then starts at the first directory.
+        let after = if next { self.files[self.current].directory.clone() } else { None };
         let line = self.line_of(directive.operands.start());
         let Some(header) = self.headers.resolve(&name, angled, from.as_deref(), after.as_deref()) else {
             return Err(PpError::MissingHeader { line });
@@ -1016,7 +1025,7 @@ impl Context for HostContext {
                 let found = match self.header_name(operand)? {
                     Some((name, angled)) => {
                         let from = Some(self.files[self.current].name.clone());
-                        let after = if next { Some(self.files[self.current].directory.clone()) } else { None };
+                        let after = if next { self.files[self.current].directory.clone() } else { None };
                         self.headers.resolve(&name, angled, from.as_deref(), after.as_deref()).is_some()
                     }
                     None => false,
