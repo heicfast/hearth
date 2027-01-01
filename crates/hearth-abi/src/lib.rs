@@ -423,9 +423,8 @@ pub struct LexParams {
     /// Scratch, `chunk_count` entries: newlines before each chunk.
     pub chunk_line_prefix: *mut u32,
     /// Scratch, `chunk_count` entries. `hearth_lex_safe_points` writes the effect of
-    /// the chunk's bytes, and of the bytes up to its safe point, on whether the next
-    /// token starts a line (`LineStart` codes, two bits each); `hearth_lex_safe_blocks`
-    /// replaces both with whether the token after the safe point starts a line.
+    /// the chunks before it in its block, and of the bytes up to its safe point, on
+    /// whether the next token starts a line (`LineStart` codes, two bits each).
     pub chunk_first: *mut u32,
     /// Scratch, `chunk_count` entries: tokens in each chunk's region.
     pub chunk_tokens: *mut u32,
@@ -441,6 +440,10 @@ pub struct LexParams {
     pub block_safe_max: *mut u32,
     /// Scratch, `block_count` entries: exclusive prefix of `block_safe_max`.
     pub block_safe_prefix: *mut u32,
+    /// Scratch, `block_count` entries: `hearth_lex_safe_points` writes each block's
+    /// line-start effect; `hearth_lex_safe_blocks` replaces it with the effect of
+    /// every earlier block.
+    pub block_first: *mut u32,
     /// Scratch, `block_count` entries: per-block token totals.
     pub block_tokens: *mut u32,
     /// Scratch, `block_count` entries: exclusive prefix of `block_tokens`.

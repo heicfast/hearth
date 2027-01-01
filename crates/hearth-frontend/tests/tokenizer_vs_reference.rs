@@ -147,7 +147,15 @@ fn regions_walked_with_their_modelled_entry_state_reproduce_the_reference_tokens
                 }
                 let end = (safe + 1).min(len);
                 let line = 1 + src[..start as usize].iter().filter(|&&byte| byte == b'\n').count() as u32;
-                let starts_line = start == 0 || model.chunk_first[((start - 1) / hearth_abi::LEX_CHUNK) as usize] == 1;
+                let starts_line = if start == 0 {
+                    true
+                } else {
+                    let chunk = ((start - 1) / hearth_abi::LEX_CHUNK) as usize;
+                    hearth_abi::lex_state::LineStart::at_safe_point(
+                        model.block_first[chunk / hearth_abi::LEX_BLOCK as usize],
+                        model.chunk_first[chunk],
+                    )
+                };
                 unsafe {
                     walk_region(&src[..], len, start, end, line, starts_line, &mut |token: Token| actual.push(token))
                 };

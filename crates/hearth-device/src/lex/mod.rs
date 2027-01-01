@@ -71,9 +71,10 @@ pub extern "ptx-kernel" fn hearth_lex_scan_blocks(p: LexParams) {
 /// Records, per chunk, the last whitespace byte in the normal state, the prefix
 /// maximum of these positions over the block and the number of newlines before the
 /// chunk. The last chunk reports `len` as its safe point so that the bytes after the
-/// final whitespace belong to a region. It also records how the chunk's bytes, and
-/// the bytes up to its safe point, affect whether the next token starts a line;
-/// `hearth_lex_safe_blocks` turns these into the state at every safe point.
+/// final whitespace belong to a region. It also records how the bytes up to the
+/// chunk's safe point, and those of every chunk before it in the block, affect
+/// whether the next token starts a line; `hearth_lex_safe_blocks` and the kernels
+/// that read a region's start turn these into the state at every safe point.
 ///
 /// # Safety
 ///
@@ -103,14 +104,15 @@ pub extern "ptx-kernel" fn hearth_lex_safe_points(p: LexParams) {
             let words = crate::simt::load_nc_u32x4(p.src.add(start as usize));
             while i < end {
                 let byte = crate::simt::word_byte(&words, i - start);
+                let stepped = lex_state::STEP_EFFECT[lex_state as usize][byte as usize];
                 // The safe byte has been met when its effect is known: a newline that
                 // ends the line starts the next one.
-                effect = effect.then(lex_state::line_start_effect(lex_state, byte));
+                effect = effect.then(LineStart::from_code(u32::from(stepped & 3)));
                 if lex_state == state::NORMAL && lex_state::is_space(byte) {
                     safe = i;
                     at_safe = effect;
                 }
-                lex_state = state::step(lex_state, byte);
+                lex_state = u32::from(stepped >> 4);
                 i += 1;
             }
             if c + 1 == p.chunk_count {
@@ -122,25 +124,25 @@ pub extern "ptx-kernel" fn hearth_lex_safe_points(p: LexParams) {
         // largest safe position among the earlier chunks. The position is stored plus
         // one, in which form "none" is zero (a chunk without work wraps to zero too)
         // and the value is already the region start. Every thread takes part in the
-        // scan, including those without a chunk.
+        // scans, including those without a chunk.
         let prefix = scan::block_scan(scan::Max(safe.wrapping_add(1)));
+        let effects = scan::block_scan(effect);
         if !active {
             return;
         }
         *p.chunk_safe.add(c as usize) = safe;
         *p.chunk_safe_prefix.add(c as usize) = prefix.inclusive.0;
         *p.chunk_line_prefix.add(c as usize) = *p.block_newline_prefix.add(block) + lines.exclusive;
-        *p.chunk_first.add(c as usize) = effect.code() | (at_safe.code() << 2);
+        *p.chunk_first.add(c as usize) = effects.exclusive.code() | (at_safe.code() << 2);
         if thread_idx() == 0 {
             *p.block_safe_max.add(block) = prefix.total.0;
+            *p.block_first.add(block) = effects.total.code();
         }
     }
 }
 
-/// Turns the blocks' largest safe positions into their prefix over the blocks, and the
-/// line-start effects of the chunks into the state at every safe point: whether the
-/// token after the safe point of chunk `c` starts a line, given that the first token
-/// of the source does.
+/// Turns the blocks' largest safe positions and their line-start effects into prefixes
+/// over the blocks.
 ///
 /// # Safety
 ///
@@ -151,29 +153,20 @@ pub extern "ptx-kernel" fn hearth_lex_safe_blocks(p: LexParams) {
     unsafe {
         let blocks = LexParams::block_count(p.chunk_count);
         let mut running = scan::Max(0);
+        let mut effect_running = LineStart::Keep;
         let mut base = 0;
         while base < blocks {
             let b = base + thread_idx();
             let block_max = if b < blocks { scan::Max(*p.block_safe_max.add(b as usize)) } else { scan::Max(0) };
             let prefix = scan::block_scan(block_max);
+            let block_effect = if b < blocks { LineStart::from_code(*p.block_first.add(b as usize)) } else { LineStart::Keep };
+            let effect_prefix = scan::block_scan(block_effect);
             if b < blocks {
                 *p.block_safe_prefix.add(b as usize) = scan::Max::combine(running, prefix.exclusive).0;
+                *p.block_first.add(b as usize) = effect_running.then(effect_prefix.exclusive).code();
             }
             running = scan::Max::combine(running, prefix.total);
-            base += LEX_BLOCK;
-        }
-        let chunks = p.chunk_count;
-        let mut running = LineStart::Keep;
-        let mut base = 0;
-        while base < chunks {
-            let c = base + thread_idx();
-            let packed = if c < chunks { *p.chunk_first.add(c as usize) } else { 0 };
-            let effects = scan::block_scan(LineStart::from_code(packed & 3));
-            if c < chunks {
-                let before = running.then(effects.exclusive);
-                *p.chunk_first.add(c as usize) = u32::from(before.then(LineStart::from_code(packed >> 2)).resolve(true));
-            }
-            running = running.then(effects.total);
+            effect_running = effect_running.then(effect_prefix.total);
             base += LEX_BLOCK;
         }
     }
@@ -208,10 +201,10 @@ unsafe fn region_bounds(p: LexParams, c: u32) -> Option<(u32, u32)> {
 /// Line (one-based) of the first byte of the region, and whether the first token of
 /// the region starts a line.
 ///
-/// A region starts right after the safe point of some earlier chunk, and that chunk's
-/// entry in `chunk_first` is the state there. The chunk holding the byte before the
-/// region is the one: its own safe point is at least that byte, and no safe point
-/// before the region lies beyond it.
+/// A region starts right after the safe point of some earlier chunk. The chunk holding
+/// the byte before the region is that chunk: its own safe point is at least that byte,
+/// and no safe point before the region lies beyond it. Its entry in `chunk_first` and
+/// its block's entry in `block_first` give the state at the safe point.
 ///
 /// # Safety
 ///
@@ -227,7 +220,14 @@ unsafe fn region_start(p: LexParams, start: u32) -> (u32, bool) {
             newlines += u32::from(src.byte(i) == b'\n');
             i += 1;
         }
-        let starts_line = if start == 0 { true } else { *p.chunk_first.add(((start - 1) / LEX_CHUNK) as usize) != 0 };
+        let starts_line = if start == 0 {
+            true
+        } else {
+            let chunk = (start - 1) / LEX_CHUNK;
+            let block_prefix = *p.block_first.add((chunk / LEX_BLOCK) as usize);
+            let packed = *p.chunk_first.add(chunk as usize);
+            LineStart::at_safe_point(block_prefix, packed)
+        };
         (newlines + 1, starts_line)
     }
 }

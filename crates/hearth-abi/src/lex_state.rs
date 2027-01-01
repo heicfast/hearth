@@ -206,6 +206,17 @@ impl LineStart {
         }
     }
 
+    /// Whether the token after a chunk's safe point starts a line. `block_prefix` is
+    /// the effect of every chunk before the chunk's block, `chunk` the effect prefix
+    /// inside the block in bits 0 to 1 and the effect up to the safe point in bits 2
+    /// to 3, all as [`Self::code`] values.
+    pub const fn at_safe_point(block_prefix: u32, chunk: u32) -> bool {
+        LineStart::from_code(block_prefix)
+            .then(LineStart::from_code(chunk & 3))
+            .then(LineStart::from_code(chunk >> 2))
+            .resolve(true)
+    }
+
     /// Whether the next token starts a line, given that it did (`true`) or did not
     /// when the run of bytes began.
     pub const fn resolve(self, starts_line: bool) -> bool {
@@ -233,6 +244,24 @@ pub const fn line_start_effect(state: u32, byte: u8) -> LineStart {
         _ => LineStart::Keep,
     }
 }
+
+/// For every state and byte: the state after the byte in bits 4 to 7 and the byte's
+/// effect on the line start in bits 0 to 1. One lookup replaces [`step`] and
+/// [`line_start_effect`] where both are needed for every byte.
+pub static STEP_EFFECT: [[u8; 256]; STATE_COUNT as usize] = {
+    let mut table = [[0u8; 256]; STATE_COUNT as usize];
+    let mut state = 0;
+    while state < STATE_COUNT {
+        let mut byte = 0;
+        while byte < 256 {
+            table[state as usize][byte] =
+                (step(state, byte as u8) as u8) << 4 | line_start_effect(state, byte as u8).code() as u8;
+            byte += 1;
+        }
+        state += 1;
+    }
+    table
+};
 
 /// The function that applies `first`, then `second`.
 #[inline(always)]
@@ -334,6 +363,17 @@ mod tests {
         assert_eq!(line_start_effect(state, b'\n'), LineStart::Keep);
         assert_eq!(step(state, b'\n'), super::BLOCK_COMMENT);
         assert_eq!(line_start_effect(super::BLOCK_COMMENT, b'\n'), LineStart::Yes);
+    }
+
+    #[test]
+    fn the_step_effect_table_agrees_with_the_functions() {
+        for state in 0..STATE_COUNT {
+            for byte in 0..256 {
+                let entry = super::STEP_EFFECT[state as usize][byte];
+                assert_eq!(u32::from(entry >> 4), step(state, byte as u8));
+                assert_eq!(LineStart::from_code(u32::from(entry & 3)), line_start_effect(state, byte as u8));
+            }
+        }
     }
 
     #[test]

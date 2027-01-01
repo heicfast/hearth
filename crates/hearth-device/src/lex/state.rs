@@ -1,6 +1,6 @@
 //! Per-chunk reduction on top of the shared state machine.
 
-pub use hearth_abi::lex_state::{IDENTITY, NORMAL, apply, step, then};
+pub use hearth_abi::lex_state::{IDENTITY, NORMAL, apply, then};
 
 /// Reduces bytes `[chunk * LEX_CHUNK, min(chunk * LEX_CHUNK + LEX_CHUNK, len))` to its
 /// transition function and newline count.
