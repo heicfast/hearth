@@ -388,6 +388,7 @@ fn the_kernel_transcription_of_the_directive_pass_matches_the_host_decoder() {
     let model = hearth_frontend::model_decode(&slab, &tokens);
     let decoded = hearth_frontend::Decoded {
         slab: slab.clone(),
+        token_count: tokens.len() as u32,
         tokens: tokens.clone(),
         directives: model.dir_records[..model.dir_count as usize].to_vec(),
         params: model.params.clone(),

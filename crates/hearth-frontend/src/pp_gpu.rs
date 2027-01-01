@@ -132,11 +132,23 @@ struct Launch {
     strides: u32,
 }
 
+/// Whether the host receives the unit's tokens after the lexing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tokens {
+    /// The tokens are downloaded with the pass's records.
+    Host,
+    /// The tokens stay on the device, where the later passes read them; the host
+    /// receives their number.
+    Device,
+}
+
 /// The directive pass over one slab.
 #[derive(Debug)]
 pub struct Decoded {
     pub slab: Slab,
-    /// The unit's tokens, in slab order.
+    /// How many tokens the lexing produced.
+    pub token_count: u32,
+    /// The unit's tokens, in slab order; empty when lexed with [`Tokens::Device`].
     pub tokens: Vec<hearth_abi::Token>,
     /// The directives, in source order, with token indices into `tokens`; a
     /// `#define`'s parameter names lie in `params` at `directive * MAX_PARAMS`.
@@ -191,9 +203,14 @@ impl GpuPreprocessor {
     }
 
     /// Lexes the files as one slab and decodes their directives.
-    pub fn decode(&mut self, sources: &[&[u8]]) -> Result<Decoded> {
-        let lexed = self.lexer.lex_slab(&Slab::new(sources)?)?;
-        let tokens = lexed.tokens.len();
+    pub fn decode(&mut self, sources: &[&[u8]], tokens: Tokens) -> Result<Decoded> {
+        let slab = Slab::new(sources)?;
+        let lex = match tokens {
+            Tokens::Host => self.lexer.lex_slab(&slab).map(|lexed| (lexed.tokens, lexed.slab, lexed.timing)),
+            Tokens::Device => self.lexer.lex_slab_counted(&slab).map(|lexed| (Vec::new(), lexed.slab, lexed.timing)),
+        };
+        let (host_tokens, slab, lex) = lex?;
+        let tokens = host_tokens.len();
         self.scratch.ensure(&self.context, tokens as u32)?;
         let blocks = (tokens as u32).div_ceil(BLOCK).max(1);
         let scratch = &self.scratch;
@@ -234,13 +251,14 @@ impl GpuPreprocessor {
         let mut block_counts = vec![0u32; blocks as usize];
         self.scratch.block_dirs.download_prefix(&mut block_counts)?;
         Ok(Decoded {
-            slab: lexed.slab,
-            tokens: lexed.tokens,
+            slab,
+            token_count: tokens as u32,
+            tokens: host_tokens,
             directives,
             params: params_out,
             hashes_head,
             block_counts,
-            lex: lexed.timing,
+            lex,
             decode: Timing {
                 upload: Duration::ZERO,
                 lex: Duration::ZERO,
@@ -812,9 +830,9 @@ pub struct Wave {
 pub struct Unsettled {
     pub count: usize,
     pub carried: usize,
-    /// Planned start, limit, start of the run again, and the last run's start and
-    /// stop, of up to eight.
-    pub first: [[u32; 5]; 8],
+    /// Planned start, limit, start of the run again, the last run's start and stop,
+    /// and the task before's run's start and stop, of up to eight.
+    pub first: [[u32; 7]; 8],
 }
 
 /// A wave's slowest worker: its task, and its report.
@@ -881,7 +899,7 @@ impl GpuPreprocessor {
         }
         let started = Instant::now();
         let sources = walk.file_sources();
-        let decoded = self.decode(&sources)?;
+        let decoded = self.decode(&sources, Tokens::Device)?;
         let data = worker_data(walk, decoded.tokens.len() as u32, &decoded.slab.starts)?;
         let context = Arc::clone(&self.context);
         let scratch = match &mut self.workers {
@@ -1204,9 +1222,10 @@ impl GpuPreprocessor {
                     count: pending.len(),
                     carried: pending.iter().filter(|(index, task)| task.start != tasks[*index].start).count(),
                     first: core::array::from_fn(|at| {
-                        pending.get(at).map_or([0; 5], |&(index, task)| {
+                        pending.get(at).map_or([0; 7], |&(index, task)| {
                             let (from, to) = spans[index];
-                            [tasks[index].start, task.limit, task.start, from, to]
+                            let (before, until) = index.checked_sub(1).map_or((0, 0), |last| spans[last]);
+                            [tasks[index].start, task.limit, task.start, from, to, before, until]
                         })
                     }),
                 });

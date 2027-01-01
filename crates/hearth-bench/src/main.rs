@@ -11,8 +11,8 @@ use clap::{Parser, Subcommand};
 use hearth_abi::pp::worker::{OP_KINDS, WorkerStatus};
 use hearth_frontend::BenchRun;
 use hearth_frontend::{
-    BLOCK, DeviceExpansion, GpuLexer, GpuPreprocessor, Shape, Slab, WORKERS, Wave, compare_decode, compare_stages,
-    device_shapes, first_mismatch, model_slab, model_stages, reference, reference_of_slab, walk_shapes,
+    BLOCK, DeviceExpansion, GpuLexer, GpuPreprocessor, Shape, Slab, Tokens, WORKERS, Wave, compare_decode,
+    compare_stages, device_shapes, first_mismatch, model_slab, model_stages, reference, reference_of_slab, walk_shapes,
 };
 use serde::Serialize;
 
@@ -244,7 +244,7 @@ impl From<LayoutArg> for hearth_frontend::Layout {
 struct UnsettledReport {
     count: usize,
     carried: usize,
-    first: Vec<[u32; 5]>,
+    first: Vec<[u32; 7]>,
 }
 
 /// One setting of the device's expansion, as the bench varies it.
@@ -1110,7 +1110,7 @@ fn pp_decode(cli: &Cli) -> Result<DecodeReport, Box<dyn std::error::Error>> {
     let borrowed = sources.iter().map(Vec::as_slice).collect::<Vec<_>>();
     let (context, module) = hearth_gpu::open_device(cli.device)?;
     let mut preprocessor = GpuPreprocessor::new(&context, &module)?;
-    let decoded = preprocessor.decode(&borrowed)?;
+    let decoded = preprocessor.decode(&borrowed, Tokens::Host)?;
     let differences =
         compare_decode(&decoded, &borrowed).map_err(|error| format!("host decoding failed: {error:?}"))?;
     let mut files = Vec::new();

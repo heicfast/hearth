@@ -270,6 +270,15 @@ pub enum LexWarning {
     UnterminatedComment { file: usize },
 }
 
+/// A lexing that left its tokens on the device: how many there are.
+#[derive(Debug)]
+pub struct LexCount {
+    pub tokens: u32,
+    pub slab: Slab,
+    pub warnings: Vec<LexWarning>,
+    pub timing: Timing,
+}
+
 #[derive(Debug)]
 pub struct LexOutput {
     pub tokens: Vec<Token>,
@@ -534,6 +543,20 @@ impl GpuLexer {
 
     /// Tokenizes the files, laid out as one slab, in one run of the kernels.
     pub fn lex_slab(&mut self, slab: &Slab) -> Result<LexOutput> {
+        let LexCount { tokens, slab, warnings, timing } = self.lex_slab_counted(slab)?;
+        let download_start = Instant::now();
+        self.stage("download tokens");
+        let tokens = self.download_tokens(tokens)?;
+        let mut timing = timing;
+        timing.download += download_start.elapsed();
+        timing.total += download_start.elapsed();
+        Ok(LexOutput { tokens, slab, warnings, timing })
+    }
+
+    /// Tokenizes the files as [`Self::lex_slab`] does, leaving the tokens on the
+    /// device: how many there are is all a later pass needs from the host. The
+    /// tokens stay readable on the device until the next lexing.
+    pub fn lex_slab_counted(&mut self, slab: &Slab) -> Result<LexCount> {
         let start = Instant::now();
         self.stage("prepare");
         let len = self.prepare(slab)?;
@@ -555,14 +578,14 @@ impl GpuLexer {
         let kernels = kernel_start.elapsed();
 
         let download_start = Instant::now();
-        self.stage("download tokens");
-        let (tokens, status) = self.collect(counters[0])?;
+        self.stage("download counters");
+        let status = self.download_status()?;
         check_status(status, counters[0], self.token_capacity)?;
         let warnings = self.file_warnings()?;
         let download = download_start.elapsed();
         let total = start.elapsed();
-        Ok(LexOutput {
-            tokens,
+        Ok(LexCount {
+            tokens: counters[0],
             slab: slab.clone(),
             warnings,
             timing: Timing {
@@ -655,7 +678,8 @@ impl GpuLexer {
         }
         self.marks = None;
         self.scratch.counters.download(&mut counters)?;
-        let (tokens, status) = self.collect(counters[0])?;
+        let status = self.download_status()?;
+        let tokens = self.download_tokens(counters[0])?;
         check_status(status, counters[0], self.token_capacity)?;
         Ok(BenchRun { tokens, samples, wall_ms, warmup_iterations, kernel_samples, token_count: counters[0] })
     }
@@ -731,13 +755,20 @@ impl GpuLexer {
 
     /// Downloads at most as many tokens as the buffer holds; when the buffer is too
     /// small the status carries the overflow and the caller reports it.
-    fn collect(&self, count: u32) -> Result<(Vec<Token>, u32)> {
+    /// Downloads the tokens of the last lexing: `count` of them, as far as the
+    /// buffer holds.
+    fn download_tokens(&self, count: u32) -> Result<Vec<Token>> {
         let mut tokens = vec![Token::EMPTY; count as usize];
         let available = self.scratch.tokens.len().min(tokens.len());
         self.scratch.tokens.download_prefix(&mut tokens[..available])?;
+        Ok(tokens)
+    }
+
+    /// The status word of the last lexing's kernels.
+    fn download_status(&self) -> Result<u32> {
         let mut counters = [0u32; 2];
         self.scratch.counters.download(&mut counters)?;
-        Ok((tokens, counters[1]))
+        Ok(counters[1])
     }
 }
 
