@@ -26,6 +26,8 @@ const CORPUS: &[&str] = &[
     "#define show(...) __VA_ARGS__\nshow() show(a) show(a, b) show((a, b)) show(a, (b, c))\n",
     "#define show(args...) f(args)\nshow(a, b)\nshow()\nshow(,)\n",
     "#define log(fmt, ...) printf(fmt, ##__VA_ARGS__)\nlog(\"x\") log(\"x\", 1) log(\"x\", 1, 2)\n",
+    "#define log(fmt, ...) printf(fmt, ##__VA_ARGS__)\nlog(\"x\", ) log(\"x\", , 1) log()\n",
+    "#define named(fmt, args...) printf(fmt, ## args)\nnamed(\"x\") named(\"x\", ) named(\"x\", 1) named()\n",
     "#define f(fmt, ...) printf(fmt __VA_OPT__(,) __VA_ARGS__)\nf(\"x\") f(\"x\", 1)\n",
     "#define g(x, ...) __VA_OPT__(x) __VA_OPT__(,) __VA_ARGS__\ng(1) g(1, 2) g(1, 2, 3)\n",
     "#define EMPTY\n#define f(x) [x]\nf(EMPTY) f() f(EMPTY EMPTY) EMPTY f(1) EMPTY\n",
@@ -115,14 +117,43 @@ fn gcc(source: &str) -> String {
     std::fs::create_dir_all(&dir).expect("temporary directory");
     let path = dir.join(format!("{}-{}.c", module_path!().replace(':', "_"), source.len()));
     std::fs::write(&path, source).expect("write the source");
+    let output = gcc_at(&path);
+    std::fs::remove_file(&path).ok();
+    output
+}
+
+/// The preprocessed text of the source stored at `path`, as gcc reports it for
+/// that path.
+fn gcc_at(path: &std::path::Path) -> String {
     let output = std::process::Command::new("gcc")
         .args(["-E", "-P", "-std=gnu99", "-Wall"])
-        .arg(&path)
+        .arg(path)
         .output()
         .expect("gcc is installed");
-    std::fs::remove_file(&path).ok();
     assert!(output.status.success(), "gcc failed: {}", String::from_utf8_lossy(&output.stderr));
     String::from_utf8(output.stdout).expect("gcc output is UTF-8")
+}
+
+/// `tests/data/macros.c`, the unit the GPU's expansion workers are compared on,
+/// expands as gcc expands it, under the path gcc is given, for `__FILE__`.
+#[test]
+fn the_macro_forms_file_expands_like_gcc_does() {
+    let source =
+        std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data/macros.c"))
+            .expect("macros.c is in the repository");
+    let dir = std::env::temp_dir().join(format!("hearth-pp-forms-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temporary directory");
+    let path = dir.join("macros.c");
+    std::fs::write(&path, &source).expect("write the source");
+    let expected = tokens_of(&gcc_at(&path));
+    let mut files = std::collections::HashMap::new();
+    files.insert(path.to_string_lossy().into_owned(), source.into_bytes());
+    let name = path.to_string_lossy().into_owned();
+    let actual = unit_tokens(&name, hearth_frontend::pp::MemoryHeaders { files, directories: Vec::new() })
+        .expect("Hearth expands the macro forms");
+    std::fs::remove_file(&path).ok();
+    let first = actual.iter().zip(&expected).position(|(actual, expected)| actual != expected);
+    assert_eq!(actual, expected, "the tokens differ from gcc's from token {first:?} on");
 }
 
 fn hearth(source: &str) -> Result<Vec<(TokenKind, String)>, hearth_abi::pp::expand::PpError> {

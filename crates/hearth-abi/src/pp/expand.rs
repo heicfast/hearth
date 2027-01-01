@@ -358,6 +358,10 @@ struct Subst {
     next: u32,
     /// Argument `i` is the generated storage from `bounds[i]` to `bounds[i + 1]`.
     bounds: [u32; MAX_PARAMS + 2],
+    /// The call left out the variable arguments of a variadic macro. They are then
+    /// an empty argument, as one the call supplied empty, except that `, ## args`
+    /// drops its comma only for the former.
+    variadic_absent: bool,
     out_start: u32,
     hide: u32,
     /// While a nested run expands an argument: the end of the output before it in
@@ -669,19 +673,31 @@ impl<C: Context> Expander<C> {
     ) -> Result<bool, PpError> {
         let named = macro_.named_parameters();
         macro_.invoked_at = line;
-        if macro_.variadic.is_some() {
-            // The variable arguments may be empty, or absent for a GNU named one.
-            if count < named || count > named + 1 {
-                return Err(PpError::ArgumentCount { line: macro_.name.line, expected: named, got: count });
+        let absent = match macro_.variadic {
+            Some(variadic) => {
+                // `...` names no parameter. A GNU named one (`args...`) is the last
+                // parameter, and a call may leave it out.
+                let may_be_absent = variadic < named;
+                let required = named - u32::from(may_be_absent);
+                if count < required || count > named + 1 {
+                    return Err(PpError::ArgumentCount { line: macro_.name.line, expected: required, got: count });
+                }
+                if count < named + 1 {
+                    // The variable argument ends where the last one collected does,
+                    // so that the body sees an empty one for those left out.
+                    bounds[variadic as usize + 1] = bounds[count as usize];
+                }
+                count == required
             }
-            if count == named {
-                // Absent variable arguments: an empty one, so that the body sees one.
-                bounds[named as usize + 1] = bounds[named as usize];
+            None => {
+                if count != named {
+                    return Err(PpError::ArgumentCount { line: macro_.name.line, expected: named, got: count });
+                }
+                false
             }
-        } else if count != named {
-            return Err(PpError::ArgumentCount { line: macro_.name.line, expected: named, got: count });
-        }
-        self.runs[run].subst = Some(Subst::new(macro_.invoked_at, macro_, bounds, hide, self.context.generated_len()));
+        };
+        self.runs[run].subst =
+            Some(Subst::new(macro_.invoked_at, macro_, bounds, absent, hide, self.context.generated_len()));
         Ok(true)
     }
 
@@ -789,15 +805,16 @@ impl<C: Context> Expander<C> {
             return Ok(Flow::Nested(self.context.generated_len(), self.context.arguments_len()));
         }
         if token.is(TokenKind::Comma) && after.is_some_and(|after| after.is(TokenKind::HashHash)) {
-            // GNU: `, ## __VA_ARGS__` drops the comma when there are no variable
-            // arguments, and otherwise keeps the comma and the arguments apart.
+            // GNU: `, ## __VA_ARGS__` drops the comma when the call left out the
+            // variable arguments, and otherwise keeps the comma and the arguments
+            // apart; an empty argument supplied keeps its comma.
             if let Some(variadic) = subst.macro_.variadic {
                 let following = if subst.next + 1 < body.len() { Some(self.token(body, subst.next + 1)) } else { None };
                 if following.is_some_and(|following| {
                     following.is_name() && self.parameter_of(subst.macro_, following) == Some(variadic)
                 }) {
                     subst.next += 1; // the `##`
-                    if subst.argument(variadic).is_empty() {
+                    if subst.variadic_absent {
                         return Ok(Flow::Continue); // and the comma is not emitted
                     }
                 }
@@ -918,7 +935,14 @@ struct Arguments {
 }
 
 impl Subst {
-    fn new(line: u32, macro_: Macro, bounds: [u32; MAX_PARAMS + 2], hide: u32, out_start: u32) -> Self {
+    fn new(
+        line: u32,
+        macro_: Macro,
+        bounds: [u32; MAX_PARAMS + 2],
+        variadic_absent: bool,
+        hide: u32,
+        out_start: u32,
+    ) -> Self {
         Self {
             line,
             macro_,
@@ -926,6 +950,7 @@ impl Subst {
             group_count: 1,
             next: 0,
             bounds,
+            variadic_absent,
             out_start,
             hide,
             pending: None,
