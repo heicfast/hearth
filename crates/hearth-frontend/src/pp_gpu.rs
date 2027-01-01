@@ -451,7 +451,8 @@ const OVERFLOW: u32 = WorkerStatus::WorkOverflow as u32
     | WorkerStatus::OutputOverflow as u32
     | WorkerStatus::ArgumentsOverflow as u32
     | WorkerStatus::HidesOverflow as u32
-    | WorkerStatus::ArenaOverflow as u32;
+    | WorkerStatus::ArenaOverflow as u32
+    | WorkerStatus::BoundsOverflow as u32;
 
 /// One worker's storage, many times the size of a wave's, for the tasks that
 /// overflow theirs: a few in a unit the size of the SQLite amalgamation.
@@ -461,6 +462,7 @@ struct LargeWorker {
     output: DeviceBuffer<PpToken>,
     arguments: DeviceBuffer<PpToken>,
     hides: DeviceBuffer<u64>,
+    bounds: DeviceBuffer<u32>,
     arena: DeviceBuffer<u8>,
     task: DeviceBuffer<Task>,
     result: DeviceBuffer<WorkerResult>,
@@ -475,6 +477,7 @@ impl LargeWorker {
             output: context.alloc::<PpToken>(capacity.output as usize)?,
             arguments: context.alloc::<PpToken>(capacity.arguments as usize)?,
             hides: context.alloc::<u64>(2 * capacity.hides as usize)?,
+            bounds: context.alloc::<u32>(capacity.bounds as usize)?,
             arena: context.alloc::<u8>(capacity.arena as usize + 16)?,
             task: context.alloc::<Task>(1)?,
             result: context.alloc::<WorkerResult>(1)?,
@@ -498,11 +501,13 @@ impl LargeWorker {
             output: self.output.as_ptr(),
             arguments: self.arguments.as_ptr(),
             hides: self.hides.as_ptr(),
+            bounds: self.bounds.as_ptr(),
             arena: self.arena.as_ptr(),
             work_capacity: self.capacity.work,
             output_capacity: self.capacity.output,
             arguments_capacity: self.capacity.arguments,
             hides_capacity: self.capacity.hides,
+            bounds_capacity: self.capacity.bounds,
             arena_capacity: self.capacity.arena,
             ..*base
         };
@@ -572,6 +577,7 @@ struct WorkerScratch {
     output: Grown<PpToken>,
     arguments: Grown<PpToken>,
     hides: Grown<u64>,
+    bounds: Grown<u32>,
     arena: Grown<u8>,
 }
 
@@ -597,6 +603,7 @@ impl WorkerScratch {
             output: Grown::new(context)?,
             arguments: Grown::new(context)?,
             hides: Grown::new(context)?,
+            bounds: Grown::new(context)?,
             arena: Grown::new(context)?,
         })
     }
@@ -607,6 +614,7 @@ impl WorkerScratch {
         self.output.ensure(context, workers * c.output as usize)?;
         self.arguments.ensure(context, workers * c.arguments as usize)?;
         self.hides.ensure(context, workers * 2 * c.hides as usize)?;
+        self.bounds.ensure(context, workers * c.bounds as usize)?;
         self.arena.ensure(context, workers * (c.arena as usize + 16))?;
         self.tasks.ensure(context, workers)?;
         self.results.ensure(context, workers)?;
@@ -691,11 +699,13 @@ impl GpuPreprocessor {
                     output: scratch.output.as_ptr(),
                     arguments: scratch.arguments.as_ptr(),
                     hides: scratch.hides.as_ptr(),
+                    bounds: scratch.bounds.as_ptr(),
                     arena: scratch.arena.as_ptr(),
                     work_capacity: scratch.capacity.work,
                     output_capacity: scratch.capacity.output,
                     arguments_capacity: scratch.capacity.arguments,
                     hides_capacity: scratch.capacity.hides,
+                    bounds_capacity: scratch.capacity.bounds,
                     arena_capacity: scratch.capacity.arena,
                     counter_name: data.counter_name,
                     has_include_name: data.has_include_name,

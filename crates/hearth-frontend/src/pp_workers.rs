@@ -180,12 +180,18 @@ pub struct WorkerCapacity {
     pub output: u32,
     pub arguments: u32,
     pub hides: u32,
+    /// Bounds of the arguments of the substitutions in progress, per worker.
+    pub bounds: u32,
     pub arena: u32,
 }
 
+/// The storage of a wave's workers, sized from what the tasks of the SQLite
+/// amalgamation held at once: a 99th percentile of 314 work-list entries and 225
+/// output tokens at a range of 256, with the few larger tasks run again over
+/// [`WorkerCapacity::large`]. Small storage keeps many workers resident at once.
 impl Default for WorkerCapacity {
     fn default() -> Self {
-        Self { work: 8192, output: 16384, arguments: 8192, hides: 8192, arena: 64 * 1024 }
+        Self { work: 2048, output: 2048, arguments: 1024, hides: 2048, bounds: 1024, arena: 16 * 1024 }
     }
 }
 
@@ -193,13 +199,14 @@ impl WorkerCapacity {
     /// The storage of the worker that runs a task overflowing its wave's alone:
     /// 64 times the work, arguments and hide sets, 32 times the output and the arena.
     pub const fn large() -> Self {
-        Self { work: 1 << 19, output: 1 << 19, arguments: 1 << 19, hides: 1 << 19, arena: 2 << 20 }
+        Self { work: 1 << 19, output: 1 << 19, arguments: 1 << 19, hides: 1 << 19, bounds: 1 << 17, arena: 2 << 20 }
     }
 }
 
 /// The workers whose storage the device holds at once: the tasks run in waves of that
-/// many, in the order the host lists them.
-pub const WORKERS: usize = 256;
+/// many, in the order the host lists them. Sixteen blocks of 256 threads fill a T4's
+/// forty streaming multiprocessors two fifths; a wave of one block left it idle.
+pub const WORKERS: usize = 4096;
 
 /// The stack each thread of the expansion kernel gets for its calls. The engine is
 /// iterative: its depth is the chain from the kernel's entry through a substitution to

@@ -238,6 +238,7 @@ pub struct WorkerContext<'a> {
     output_len: u32,
     arguments_len: u32,
     hides_len: u32,
+    bounds_len: u32,
     /// The worker's own spellings, which follow the shared ones in the arena's
     /// address space: a token's offset counts from the start of the shared spellings.
     arena_len: u32,
@@ -259,6 +260,54 @@ pub struct WorkerContext<'a> {
     line_to: u32,
 }
 
+/// How often the host build's worker reached each context operation, for finding
+/// the engine's hot path; the device build counts nothing.
+#[cfg(feature = "host")]
+pub mod counts {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    pub static NAME_OF: AtomicU64 = AtomicU64::new(0);
+    pub static SAME_SPELLING: AtomicU64 = AtomicU64::new(0);
+    pub static INPUT: AtomicU64 = AtomicU64::new(0);
+    pub static LOOKUP: AtomicU64 = AtomicU64::new(0);
+    pub static HIDE_HAS: AtomicU64 = AtomicU64::new(0);
+    pub static SPELLER_BYTES: AtomicU64 = AtomicU64::new(0);
+    pub static EMIT: AtomicU64 = AtomicU64::new(0);
+    pub static PASTE: AtomicU64 = AtomicU64::new(0);
+    pub static STRINGIZE: AtomicU64 = AtomicU64::new(0);
+    pub static BUILTIN: AtomicU64 = AtomicU64::new(0);
+
+    pub fn reset() {
+        for counter in
+            [&NAME_OF, &SAME_SPELLING, &INPUT, &LOOKUP, &HIDE_HAS, &SPELLER_BYTES, &EMIT, &PASTE, &STRINGIZE, &BUILTIN]
+        {
+            counter.store(0, Ordering::Relaxed);
+        }
+    }
+
+    pub fn report() -> Vec<(&'static str, u64)> {
+        vec![
+            ("name_of", NAME_OF.load(Ordering::Relaxed)),
+            ("same_spelling", SAME_SPELLING.load(Ordering::Relaxed)),
+            ("input", INPUT.load(Ordering::Relaxed)),
+            ("lookup", LOOKUP.load(Ordering::Relaxed)),
+            ("hide_has", HIDE_HAS.load(Ordering::Relaxed)),
+            ("speller_bytes", SPELLER_BYTES.load(Ordering::Relaxed)),
+            ("emit", EMIT.load(Ordering::Relaxed)),
+            ("paste", PASTE.load(Ordering::Relaxed)),
+            ("stringize", STRINGIZE.load(Ordering::Relaxed)),
+            ("builtin", BUILTIN.load(Ordering::Relaxed)),
+        ]
+    }
+}
+
+#[cfg(feature = "host")]
+macro_rules! count {
+    ($counter:ident) => {
+        #[cfg(feature = "host")]
+        counts::$counter.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+    };
+}
+
 impl<'a> WorkerContext<'a> {
     /// A worker's view of the unit at `slot`, expanding `segment`.
     pub fn new(p: &'a WorkerParams, slot: usize, segment: &SegmentRecord) -> Self {
@@ -269,6 +318,7 @@ impl<'a> WorkerContext<'a> {
             output_len: 0,
             arguments_len: 0,
             hides_len: 0,
+            bounds_len: 0,
             arena_len: 0,
             status: 0,
             work_peak: 0,
@@ -450,6 +500,8 @@ impl Iterator for Speller<'_> {
             if self.next >= end {
                 return None;
             }
+            #[cfg(feature = "host")]
+            counts::SPELLER_BYTES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
             unsafe {
                 if self.token.file == SPELLING_ARENA {
                     let byte = if self.next < self.context.p.shared_len {
@@ -482,6 +534,8 @@ impl Iterator for Speller<'_> {
 
 impl Context for WorkerContext<'_> {
     fn input(&mut self, index: u32) -> PpToken {
+        #[cfg(feature = "host")]
+        counts::INPUT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         unsafe {
             if index < self.p.token_count {
                 self.pp_token(*self.p.tokens.add(index as usize))
@@ -516,6 +570,8 @@ impl Context for WorkerContext<'_> {
     }
 
     fn emit(&mut self, token: PpToken, argument: bool) -> Result<(), PpError> {
+        #[cfg(feature = "host")]
+        counts::EMIT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         if argument {
             if self.arguments_len >= self.p.arguments_capacity {
                 return self.overflow(WorkerStatus::ArgumentsOverflow);
@@ -541,11 +597,36 @@ impl Context for WorkerContext<'_> {
         unsafe { *self.arguments().add(index as usize) }
     }
 
+    fn store_bounds(&mut self, bounds: &[u32]) -> Result<u32, PpError> {
+        if self.bounds_len as usize + bounds.len() > self.p.bounds_capacity as usize {
+            return self.overflow(WorkerStatus::BoundsOverflow);
+        }
+        let start = self.bounds_len;
+        let base = self.slot * self.p.bounds_capacity as usize;
+        unsafe {
+            for (k, &bound) in bounds.iter().enumerate() {
+                *self.p.bounds.add(base + start as usize + k) = bound;
+            }
+        }
+        self.bounds_len += bounds.len() as u32;
+        Ok(start)
+    }
+
+    fn bound(&self, start: u32, index: u32) -> u32 {
+        unsafe { *self.p.bounds.add(self.slot * self.p.bounds_capacity as usize + (start + index) as usize) }
+    }
+
+    fn drop_bounds(&mut self, start: u32) {
+        self.bounds_len = start;
+    }
+
     fn truncate_arguments(&mut self, len: u32) {
         self.arguments_len = len;
     }
 
     fn name_of(&mut self, token: PpToken) -> u64 {
+        #[cfg(feature = "host")]
+        counts::NAME_OF.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         let mut hasher = NameHasher::new();
         for byte in Speller::new(self, token) {
             hasher.push(byte);
@@ -554,6 +635,8 @@ impl Context for WorkerContext<'_> {
     }
 
     fn same_spelling(&mut self, a: PpToken, b: PpToken) -> bool {
+        #[cfg(feature = "host")]
+        counts::SAME_SPELLING.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         let mut left = Speller::new(self, a);
         let mut right = Speller::new(self, b);
         loop {
@@ -566,6 +649,8 @@ impl Context for WorkerContext<'_> {
     }
 
     fn paste(&mut self, left: PpToken, right: PpToken) -> Result<PpToken, PpError> {
+        #[cfg(feature = "host")]
+        counts::PASTE.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         let len = Speller::new(self, left).count() + Speller::new(self, right).count();
         if self.arena_len as usize + len > self.p.arena_capacity as usize {
             return self.overflow(WorkerStatus::ArenaOverflow);
@@ -615,6 +700,8 @@ impl Context for WorkerContext<'_> {
     }
 
     fn stringize(&mut self, tokens: TokenList, at: PpToken) -> Result<PpToken, PpError> {
+        #[cfg(feature = "host")]
+        counts::STRINGIZE.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         let off = self.arena_len;
         let capacity = self.p.arena_capacity;
         let arena = self.arena();
@@ -662,6 +749,8 @@ impl Context for WorkerContext<'_> {
     }
 
     fn lookup(&mut self, name: u64) -> Option<Macro> {
+        #[cfg(feature = "host")]
+        counts::LOOKUP.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         unsafe {
             let slots = self.p.name_slots;
             let mut slot = name_slot(name, slots);
@@ -727,6 +816,8 @@ impl Context for WorkerContext<'_> {
     }
 
     fn hide_has(&self, hide: u32, name: u64) -> bool {
+        #[cfg(feature = "host")]
+        counts::HIDE_HAS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         let mut node = hide;
         unsafe {
             while node != NO_HIDE {
@@ -769,6 +860,8 @@ impl Context for WorkerContext<'_> {
     }
 
     fn builtin(&mut self, builtin: Builtin, operand: Option<TokenList>, at: PpToken) -> Result<PpToken, PpError> {
+        #[cfg(feature = "host")]
+        counts::BUILTIN.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         match builtin {
             Builtin::Line => self.decimal(u64::from(at.line), at),
             Builtin::File => self.quoted(self.file_name, at),

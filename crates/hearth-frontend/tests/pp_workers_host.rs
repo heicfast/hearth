@@ -55,6 +55,7 @@ struct Storage {
     output: Vec<PpToken>,
     arguments: Vec<PpToken>,
     hides: Vec<u64>,
+    bounds: Vec<u32>,
     arena: Vec<u8>,
     tasks: [Task; 1],
     results: [WorkerResult; 1],
@@ -67,6 +68,7 @@ impl Storage {
             output: vec![NO_TOKEN; capacity.output as usize],
             arguments: vec![NO_TOKEN; capacity.arguments as usize],
             hides: vec![0; 2 * capacity.hides as usize],
+            bounds: vec![0; capacity.bounds as usize],
             arena: vec![0; capacity.arena as usize + 16],
             tasks: [task],
             results: [WorkerResult::PENDING],
@@ -125,11 +127,13 @@ fn run_once(
         output: storage.output.as_mut_ptr(),
         arguments: storage.arguments.as_mut_ptr(),
         hides: storage.hides.as_mut_ptr(),
+        bounds: storage.bounds.as_mut_ptr(),
         arena: storage.arena.as_mut_ptr(),
         work_capacity: capacity.work,
         output_capacity: capacity.output,
         arguments_capacity: capacity.arguments,
         hides_capacity: capacity.hides,
+        bounds_capacity: capacity.bounds,
         arena_capacity: capacity.arena,
         counter_name: data.counter_name,
         has_include_name: data.has_include_name,
@@ -298,6 +302,7 @@ fn the_gather_packs_the_kept_outputs_of_a_wave() {
     let mut output = vec![NO_TOKEN; slots * capacity.output as usize];
     let mut arguments = vec![NO_TOKEN; slots * capacity.arguments as usize];
     let mut hides = vec![0u64; slots * 2 * capacity.hides as usize];
+    let mut bounds = vec![0u32; slots * capacity.bounds as usize];
     let mut arena = vec![0u8; slots * (capacity.arena as usize + 16)];
     let mut results = vec![WorkerResult::PENDING; slots];
     let params = WorkerParams {
@@ -327,11 +332,13 @@ fn the_gather_packs_the_kept_outputs_of_a_wave() {
         output: output.as_mut_ptr(),
         arguments: arguments.as_mut_ptr(),
         hides: hides.as_mut_ptr(),
+        bounds: bounds.as_mut_ptr(),
         arena: arena.as_mut_ptr(),
         work_capacity: capacity.work,
         output_capacity: capacity.output,
         arguments_capacity: capacity.arguments,
         hides_capacity: capacity.hides,
+        bounds_capacity: capacity.bounds,
         arena_capacity: capacity.arena,
         counter_name: data.counter_name,
         has_include_name: data.has_include_name,

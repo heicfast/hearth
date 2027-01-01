@@ -417,6 +417,8 @@ pub struct HostContext {
     /// The header a `MissingHeader` error names: the file that included it, the name
     /// as written, and the line. The error itself carries the line only.
     missing: Option<(String, String, u32)>,
+    /// The bounds of the arguments of the substitutions in progress, innermost last.
+    bounds: Vec<u32>,
     /// The result of the expansion.
     output: Vec<PpToken>,
     /// The results of argument expansions.
@@ -449,6 +451,7 @@ impl HostContext {
             shared_len: 0,
             has_includes: Vec::new(),
             missing: None,
+            bounds: Vec::new(),
             output: Vec::new(),
             arguments: Vec::new(),
             warnings: Vec::new(),
@@ -639,6 +642,7 @@ impl HostContext {
             by_name: self.by_name.clone(),
             has_includes: self.has_includes.clone(),
             missing: None,
+            bounds: Vec::new(),
             position: 0,
             segments: Vec::new(),
             supported: self.supported.clone(),
@@ -1262,6 +1266,20 @@ impl Context for HostContext {
 
     fn argument(&self, index: u32) -> PpToken {
         self.arguments[index as usize]
+    }
+
+    fn store_bounds(&mut self, bounds: &[u32]) -> Result<u32, PpError> {
+        let start = self.bounds.len() as u32;
+        self.bounds.extend_from_slice(bounds);
+        Ok(start)
+    }
+
+    fn bound(&self, start: u32, index: u32) -> u32 {
+        self.bounds[start as usize + index as usize]
+    }
+
+    fn drop_bounds(&mut self, start: u32) {
+        self.bounds.truncate(start as usize);
     }
 
     fn truncate_arguments(&mut self, len: u32) {

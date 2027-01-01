@@ -164,19 +164,22 @@ pub enum WorkerStatus {
     /// The unit needs sequential expansion: it uses `__COUNTER__` or `__has_include`,
     /// whose answers depend on what came before or on the header search.
     Sequential = 64,
+    /// The bounds storage was exhausted.
+    BoundsOverflow = 256,
     /// The expansion failed with an error that the sequential expansion reports.
     Failed = 128,
 }
 
 impl WorkerStatus {
     /// Every flag, in bit order.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Pending,
         Self::WorkOverflow,
         Self::OutputOverflow,
         Self::ArgumentsOverflow,
         Self::HidesOverflow,
         Self::ArenaOverflow,
+        Self::BoundsOverflow,
         Self::Sequential,
         Self::Failed,
     ];
@@ -225,11 +228,14 @@ pub struct WorkerParams {
     pub output: *mut PpToken,
     pub arguments: *mut PpToken,
     pub hides: *mut u64,
+    /// Per worker: the bounds of the arguments of the substitutions in progress.
+    pub bounds: *mut u32,
     pub arena: *mut u8,
     pub work_capacity: u32,
     pub output_capacity: u32,
     pub arguments_capacity: u32,
     pub hides_capacity: u32,
+    pub bounds_capacity: u32,
     pub arena_capacity: u32,
     /// The walk's answers to `__has_include` in the unit, sorted by includer then
     /// operand, without duplicates.
