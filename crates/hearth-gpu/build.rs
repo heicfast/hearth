@@ -34,9 +34,15 @@ fn main() {
     println!("cargo:rerun-if-env-changed=HEARTH_PTXAS");
     println!("cargo:rerun-if-env-changed=HEARTH_NO_COUNT");
     let crate_dir = env_var("CARGO_MANIFEST_DIR");
-    let device_dir =
-        crate_dir.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(&crate_dir).join("hearth-device");
-    println!("cargo:rerun-if-changed={}", device_dir.display());
+    let crates = crate_dir.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(&crate_dir);
+    let device_dir = crates.join("hearth-device");
+    // The device crate compiles the ABI crate into the kernel, so a change in either
+    // is a change of the kernel. Cargo reruns this script for the files of its own
+    // package alone: watched only once, an edit to the ABI crate left the kernel
+    // as it was while every gate passed.
+    for directory in ["hearth-device", "hearth-abi"] {
+        println!("cargo:rerun-if-changed={}", crates.join(directory).display());
+    }
 
     let out_dir = env_var("OUT_DIR");
     let device_target = out_dir.join("device-target");
