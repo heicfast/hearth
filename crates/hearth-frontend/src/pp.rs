@@ -146,8 +146,10 @@ pub struct Directive {
     /// The tokens after the directive's word: the defined name and body, the
     /// condition, the header name.
     pub operands: TokenList,
-    /// The decoded `#define`, for that kind.
-    pub define: Option<hearth_abi::pp::directive::Define>,
+    /// The decoded `#define`, for that kind, or the error it carries when the line is
+    /// malformed: the error is raised only when the walk reaches the directive in an
+    /// active region, as GCC does.
+    pub define: std::result::Result<hearth_abi::pp::directive::Define, PpError>,
 }
 
 /// A file lexed and decoded, with indices into its own token list.
@@ -193,7 +195,11 @@ pub fn prepare(source: &[u8]) -> Result<Prepared, PpError> {
         let end = line_end(&tokens, index + 1, file_tokens);
         segments.push(TokenList::Input { start: segment_start, end: index });
         let kind = directive_kind(&slab, &tokens, index, end);
-        let mut directive = Directive { kind, operands: TokenList::Input { start: index + 2, end }, define: None };
+        let mut directive = Directive {
+            kind,
+            operands: TokenList::Input { start: index + 2, end },
+            define: Err(PpError::MalformedDirective { line: 0 }),
+        };
         if kind == DirectiveKind::Define {
             // The parameter names are appended after the file's tokens, where the
             // decoder's reader never looks: it reads the directive's line only.
@@ -209,9 +215,9 @@ pub fn prepare(source: &[u8]) -> Result<Prepared, PpError> {
                 |at| token_hash(&slab, tokens[at as usize]),
                 index,
                 end,
-            )?;
+            );
             tokens.extend(parameters);
-            directive.define = Some(define);
+            directive.define = define;
         }
         directives.push(directive);
         index = end;
@@ -640,10 +646,7 @@ impl HostContext {
             let Some(directive) = directives.get(index) else { continue };
             let line = self.line_of(directive.operands.start().saturating_sub(2));
             match directive.kind {
-                DirectiveKind::Define if around => {
-                    let define = directive.define.ok_or(PpError::MalformedDirective { line })?;
-                    self.define(define)?;
-                }
+                DirectiveKind::Define if around => self.define(directive.define?)?,
                 DirectiveKind::Undef if around => {
                     let name = self.input(directive.operands.start());
                     self.undefine(name);
@@ -1211,11 +1214,14 @@ mod tests {
         // of expanding them: here `)` and `z`.
         let prepared = prepare(b"#define h(x) x ## y\n#define g(x) h(x) ## z\ng(a)\n").unwrap();
         assert_eq!(expand(&prepared).err(), Some(PpError::InvalidPaste { line: 3 }));
-        assert_eq!(prepare(b"#define hash # ##\n").unwrap_err(), PpError::MalformedDirective { line: 1 });
-        assert_eq!(prepare(b"#define f(a) __VA_OPT__(a)\n").unwrap_err(), PpError::MalformedDirective { line: 1 });
+        let malformed = |source: &[u8]| expand(&prepare(source).unwrap()).err();
+        assert_eq!(malformed(b"#define hash # ##\n"), Some(PpError::MalformedDirective { line: 1 }));
+        assert_eq!(malformed(b"#define f(a) __VA_OPT__(a)\n"), Some(PpError::MalformedDirective { line: 1 }));
+        // A malformed definition in a skipped region is never reached, as in GCC.
+        assert_eq!(expand(&prepare(b"#if 0\n#define bad(\n#endif\nint x;\n").unwrap()).unwrap().output.len(), 3);
         let prepared = prepare(b"#define f(a) a\nf(1\n").unwrap();
         assert_eq!(expand(&prepared).err(), Some(PpError::UnterminatedArguments { line: 2 }));
-        assert_eq!(prepare(b"#define\n").unwrap_err(), PpError::MalformedDirective { line: 1 });
-        assert_eq!(prepare(b"#define f(a b) a\n").unwrap_err(), PpError::MalformedDirective { line: 1 });
+        assert_eq!(malformed(b"#define\n"), Some(PpError::MalformedDirective { line: 1 }));
+        assert_eq!(malformed(b"#define f(a b) a\n"), Some(PpError::MalformedDirective { line: 1 }));
     }
 }

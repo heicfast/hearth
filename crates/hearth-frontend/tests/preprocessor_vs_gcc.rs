@@ -11,6 +11,7 @@ use hearth_frontend::reference;
 /// Sources that use only `#define` and `#undef`. Every one is expanded by `gcc`
 /// and by Hearth.
 const CORPUS: &[&str] = &[
+    "#if 0\n#define BAD(\n#define WORSE x ##\n#define NO_VA __VA_ARGS__\n#endif\nint after;\n",
     "#define x 3\n#define f(a) f(x * (a))\n#undef x\n#define x 2\n#define g f\n#define z z[0]\n#define h g(~\n#define m(a) a(w)\n#define w 0,1\n#define t(a) a\n#define p() int\n#define q(x) x\n#define r(x,y) x ## y\n#define str(x) # x\nf(y+1) + f(f(z)) % t(t(g)(0) + t)(1);\ng(x+(3,4)-w) | h 5) & m\np() i[q()] = { q(1), r(2,3), r(4,), r(,5), r(,) }\nchar x[] = str(<newline>);\n",
     "#define f(a) a*g\n#define g(a) f(a)\nf(2)(9)\n",
     "#define f(a) a\n#define g(a) f(a)\nf(g)(2)\ng(g)(2)\n",
