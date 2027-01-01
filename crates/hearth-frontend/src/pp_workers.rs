@@ -52,27 +52,6 @@ pub fn worker_data(
     };
     data.file_names = walk.file_names().iter().map(|name| push(name.as_bytes())).collect();
     data.base_file = push(walk.base_file_name().as_bytes());
-    data.segments = walk
-        .segments()
-        .iter()
-        .map(|segment| {
-            let (line_from, line_to, name) = match &segment.line_map {
-                Some(map) => {
-                    (map.from, map.to, map.name.as_ref().map_or(Span { off: 0, len: 0 }, |name| push(name.as_bytes())))
-                }
-                None => (u32::MAX, 0, Span { off: 0, len: 0 }),
-            };
-            SegmentRecord {
-                tokens: [segment.tokens.start(), segment.tokens.start() + segment.tokens.len()],
-                file: segment.file as u32,
-                position: segment.position,
-                depth: segment.depth,
-                line_from,
-                line_to,
-                name: [name.off, name.len],
-            }
-        })
-        .collect();
     // The walk's token indices include every earlier file's parameter names.
     let param_counts = walk.file_param_counts();
     let mut params_before = Vec::with_capacity(param_counts.len());
@@ -85,6 +64,27 @@ pub fn worker_data(
         let file = walk.file_starts_of(index);
         index - file.checked_sub(1).map_or(0, |previous| params_before[previous])
     };
+    data.segments = walk
+        .segments()
+        .iter()
+        .map(|segment| {
+            let (line_from, line_to, name) = match &segment.line_map {
+                Some(map) => {
+                    (map.from, map.to, map.name.as_ref().map_or(Span { off: 0, len: 0 }, |name| push(name.as_bytes())))
+                }
+                None => (u32::MAX, 0, Span { off: 0, len: 0 }),
+            };
+            SegmentRecord {
+                tokens: [to_unit(segment.tokens.start()), to_unit(segment.tokens.start() + segment.tokens.len())],
+                file: segment.file as u32,
+                position: segment.position,
+                depth: segment.depth,
+                line_from,
+                line_to,
+                name: [name.off, name.len],
+            }
+        })
+        .collect();
     for event in walk.events() {
         let mut record = EventRecord {
             name: event.name,
@@ -186,6 +186,14 @@ pub struct WorkerCapacity {
 impl Default for WorkerCapacity {
     fn default() -> Self {
         Self { work: 8192, output: 16384, arguments: 8192, hides: 8192, arena: 64 * 1024 }
+    }
+}
+
+impl WorkerCapacity {
+    /// The storage of the worker that runs a task overflowing its wave's alone:
+    /// 64 times the work, arguments and hide sets, 32 times the output and the arena.
+    pub const fn large() -> Self {
+        Self { work: 1 << 19, output: 1 << 19, arguments: 1 << 19, hides: 1 << 19, arena: 2 << 20 }
     }
 }
 

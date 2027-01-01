@@ -19,6 +19,7 @@ pub const CORPUS: &[&str] = &[
     "#define log(fmt, ...) printf(fmt, ##__VA_ARGS__)\nlog(\"x\") log(\"x\", 1) log(\"x\", 1, 2)\n",
     "#define log(fmt, ...) printf(fmt, ##__VA_ARGS__)\nlog(\"x\", ) log(\"x\", , 1) log()\n",
     "#define named(fmt, args...) printf(fmt, ## args)\nnamed(\"x\") named(\"x\", ) named(\"x\", 1) named()\n",
+    "#define REDIRTO(function, suffix) __ ## function ## ieee128 ## suffix\n#define DECL(type, function, suffix, args) REDIR (type, function, suffix, args, REDIRTO (function, suffix))\n#define REDIR(type, function, suffix, args, renamed) extern type renamed args\nDECL (double, acos, , (__x)); DECL (double, pow, _m1, (__x, __y));\n",
     "#define f(fmt, ...) printf(fmt __VA_OPT__(,) __VA_ARGS__)\nf(\"x\") f(\"x\", 1)\n",
     "#define g(x, ...) __VA_OPT__(x) __VA_OPT__(,) __VA_ARGS__\ng(1) g(1, 2) g(1, 2, 3)\n",
     "#define EMPTY\n#define f(x) [x]\nf(EMPTY) f() f(EMPTY EMPTY) EMPTY f(1) EMPTY\n",

@@ -77,6 +77,26 @@ impl Storage {
 /// Runs `task` alone as the host build's worker and returns its report with the tokens
 /// and the spellings it produced.
 fn run(unit: &Unit, data: &WorkerData, capacity: WorkerCapacity, task: Task) -> (WorkerResult, Vec<PpToken>, Vec<u8>) {
+    let (result, tokens, arena) = run_once(unit, data, capacity, task);
+    let overflow = WorkerStatus::WorkOverflow as u32
+        | WorkerStatus::OutputOverflow as u32
+        | WorkerStatus::ArgumentsOverflow as u32
+        | WorkerStatus::HidesOverflow as u32
+        | WorkerStatus::ArenaOverflow as u32;
+    if result.status & overflow != 0 {
+        // The driver's rule: a task that overflows its storage runs again alone
+        // over the large storage.
+        return run_once(unit, data, WorkerCapacity::large(), task);
+    }
+    (result, tokens, arena)
+}
+
+fn run_once(
+    unit: &Unit,
+    data: &WorkerData,
+    capacity: WorkerCapacity,
+    task: Task,
+) -> (WorkerResult, Vec<PpToken>, Vec<u8>) {
     let mut storage = Storage::new(capacity, task);
     let params = WorkerParams {
         src: unit.slab.bytes.as_ptr(),
@@ -196,7 +216,9 @@ fn the_macro_forms_file_expands_like_the_walk_at_every_range() {
 
 #[test]
 fn a_unit_with_headers_expands_like_the_walk_at_every_range() {
-    let source = "#include \"a.h\"\n#include \"b.h\"\nint main = A + B + twice(A);\n";
+    // A function-like macro before the includes: the walk then lists parameter names
+    // ahead of the headers' tokens, which the workers' indices must not count.
+    let source = "#define early(x) ((x))\n#include \"a.h\"\n#include \"b.h\"\nint main = early(A) + B + twice(A);\n";
     let headers = [
         ("a.h", "#pragma once\n#define A 1\n#include \"b.h\"\n"),
         ("b.h", "#pragma once\n#define B 2\n#define twice(x) ((x) + (x))\n"),
@@ -358,4 +380,64 @@ fn the_gather_packs_the_kept_outputs_of_a_wave() {
             );
         }
     }
+}
+
+/// The SQLite amalgamation with the system headers, as gcc reads it, through the
+/// workers task by task; needs the amalgamation at the path below and gcc.
+///     cargo test --release -p hearth-frontend --test pp_workers_host -- --ignored
+#[test]
+#[ignore = "needs tests/data/../../sqlite3.c; see the test's documentation"]
+fn the_sqlite_amalgamation_expands_like_the_walk() {
+    let main = std::path::PathBuf::from("/tmp/sqlite/sqlite-amalgamation-3470200/sqlite3.c");
+    if !main.is_file() {
+        eprintln!("skipped: {} is not present", main.display());
+        return;
+    }
+    let (expansion, walk) = hearth_frontend::pp_target::preprocess_as_gcc(&main, "gnu99").expect("the walk succeeds");
+    let sources = walk.file_sources();
+    let slab = Slab::new(&sources).expect("the unit fits in a slab");
+    let tokens: Vec<Token> = sources
+        .iter()
+        .zip(&slab.starts)
+        .flat_map(|(source, &start)| {
+            reference::lex(source).into_iter().map(move |token| Token { off: token.off + start, ..token })
+        })
+        .collect();
+    let slabs: Vec<Vec<u8>> = sources.iter().map(|source| source.to_vec()).collect();
+    let unit = Unit { walk, output: expansion.output, slabs, slab, tokens };
+    assert_matches_walk(&unit, 256, "the SQLite amalgamation");
+}
+
+/// A cascade whose expansion exceeds a wave's work storage: the task then runs again
+/// over the large storage and still matches the walk.
+#[test]
+fn a_task_that_overflows_its_storage_runs_again_over_the_large_storage() {
+    let mut source = String::new();
+    source.push_str("#define a0 x\n");
+    for k in 1..=7 {
+        source.push_str(&format!("#define a{k} a{} a{} a{} a{}\n", k - 1, k - 1, k - 1, k - 1));
+    }
+    source.push_str("int v = a7;\n");
+    let unit = unit("file.c", &source, &[]);
+    let data = worker_data(&unit.walk, unit.tokens.len() as u32, 64, &unit.slab.starts).expect("the workers' data");
+    let cascade = data
+        .tasks
+        .iter()
+        .copied()
+        .find(|task| {
+            unit.tokens[task.start as usize..task.limit as usize].iter().any(|token| {
+                std::str::from_utf8(&unit.slabs[0][token.off as usize..(token.off + token.len) as usize])
+                    .is_ok_and(|text| text == "a7")
+            })
+        })
+        .expect("the task holding the cascade");
+    let (small, _, _) = run_once(&unit, &data, WorkerCapacity::default(), cascade);
+    assert_eq!(
+        small.status,
+        WorkerStatus::WorkOverflow as u32 | WorkerStatus::Failed as u32,
+        "the wave's storage is too small"
+    );
+    let (large, _, _) = run_once(&unit, &data, WorkerCapacity::large(), cascade);
+    assert_eq!(large.status, 0, "the large storage holds the cascade");
+    assert_matches_walk(&unit, 64, "the cascade");
 }

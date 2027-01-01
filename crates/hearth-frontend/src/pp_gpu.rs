@@ -107,6 +107,8 @@ pub struct GpuPreprocessor {
     pub lexer: GpuLexer,
     /// The expansion workers' arrays, allocated with the first expansion.
     workers: Option<WorkerScratch>,
+    /// The large storage of the tasks that overflow their wave's.
+    large: Option<LargeWorker>,
 }
 
 /// The directive pass over one slab.
@@ -139,6 +141,7 @@ impl GpuPreprocessor {
             scratch: Scratch::new(context)?,
             lexer: GpuLexer::new(context, module)?,
             workers: None,
+            large: None,
         })
     }
 
@@ -443,6 +446,82 @@ pub fn model_decode(slab: &Slab, tokens: &[hearth_abi::Token]) -> DecodeModel {
     model
 }
 
+/// The status flags that mean a worker's storage ran short.
+const OVERFLOW: u32 = WorkerStatus::WorkOverflow as u32
+    | WorkerStatus::OutputOverflow as u32
+    | WorkerStatus::ArgumentsOverflow as u32
+    | WorkerStatus::HidesOverflow as u32
+    | WorkerStatus::ArenaOverflow as u32;
+
+/// One worker's storage, many times the size of a wave's, for the tasks that
+/// overflow theirs: a few in a unit the size of the SQLite amalgamation.
+struct LargeWorker {
+    capacity: WorkerCapacity,
+    work: DeviceBuffer<PpToken>,
+    output: DeviceBuffer<PpToken>,
+    arguments: DeviceBuffer<PpToken>,
+    hides: DeviceBuffer<u64>,
+    arena: DeviceBuffer<u8>,
+    task: DeviceBuffer<Task>,
+    result: DeviceBuffer<WorkerResult>,
+}
+
+impl LargeWorker {
+    fn new(context: &Arc<Context>) -> hearth_gpu::Result<Self> {
+        let capacity = WorkerCapacity::large();
+        Ok(Self {
+            capacity,
+            work: context.alloc::<PpToken>(capacity.work as usize)?,
+            output: context.alloc::<PpToken>(capacity.output as usize)?,
+            arguments: context.alloc::<PpToken>(capacity.arguments as usize)?,
+            hides: context.alloc::<u64>(2 * capacity.hides as usize)?,
+            arena: context.alloc::<u8>(capacity.arena as usize + 16)?,
+            task: context.alloc::<Task>(1)?,
+            result: context.alloc::<WorkerResult>(1)?,
+        })
+    }
+
+    /// Runs `task` alone over the large storage and downloads its report and output.
+    fn run(
+        &self,
+        context: &Arc<Context>,
+        kernel: &Function,
+        base: &hearth_abi::pp::worker::WorkerParams,
+        task: Task,
+    ) -> std::result::Result<(WorkerResult, Vec<PpToken>, Vec<u8>), ExpandError> {
+        self.task.upload(&[task])?;
+        let params = hearth_abi::pp::worker::WorkerParams {
+            task_count: 1,
+            tasks: self.task.as_ptr(),
+            results: self.result.as_ptr(),
+            work: self.work.as_ptr(),
+            output: self.output.as_ptr(),
+            arguments: self.arguments.as_ptr(),
+            hides: self.hides.as_ptr(),
+            arena: self.arena.as_ptr(),
+            work_capacity: self.capacity.work,
+            output_capacity: self.capacity.output,
+            arguments_capacity: self.capacity.arguments,
+            hides_capacity: self.capacity.hides,
+            arena_capacity: self.capacity.arena,
+            ..*base
+        };
+        unsafe { kernel.launch(1, BLOCK, 0, &params)? };
+        context.synchronize()?;
+        let mut result = [WorkerResult::PENDING];
+        self.result.download(&mut result)?;
+        let report = result[0];
+        if report.status != 0 {
+            return Ok((report, Vec::new(), Vec::new()));
+        }
+        let mut tokens = vec![NO_TOKEN; report.output as usize];
+        self.output.download_prefix(&mut tokens)?;
+        let mut arena = vec![0u8; report.arena as usize];
+        self.arena.download_prefix(&mut arena)?;
+        Ok((report, tokens, arena))
+    }
+}
+
 /// A device buffer that grows with its content.
 struct Grown<T> {
     buffer: DeviceBuffer<T>,
@@ -644,13 +723,36 @@ impl GpuPreprocessor {
                 let downloading = Instant::now();
                 let mut results = vec![WorkerResult::PENDING; tasks.len()];
                 scratch.results.buffer.download_prefix(&mut results)?;
-                for ((index, task), result) in chunk.iter().zip(&results) {
+                // A task whose storage ran short runs again alone, with a worker's
+                // worth of much larger storage; its output then comes from there.
+                let mut retried: Vec<Option<(Vec<PpToken>, Vec<u8>)>> = vec![None; tasks.len()];
+                for (slot, (index, task)) in chunk.iter().enumerate() {
+                    let result = results[slot];
                     if result.status == WorkerStatus::Sequential as u32 {
                         return Err(ExpandError::Sequential {
                             segment: task.segment,
                             start: task.start,
                             limit: task.limit,
                         });
+                    }
+                    if result.status & OVERFLOW != 0 {
+                        let large = match &mut self.large {
+                            Some(large) => large,
+                            slot @ None => slot.insert(LargeWorker::new(&context)?),
+                        };
+                        let (retry, tokens, arena) = large.run(&context, kernel, &params, *task)?;
+                        if retry.status != 0 {
+                            return Err(ExpandError::WorkerStopped {
+                                task: *index,
+                                segment: task.segment,
+                                start: task.start,
+                                limit: task.limit,
+                                status: retry.status,
+                            });
+                        }
+                        results[slot] = retry;
+                        retried[slot] = Some((tokens, arena));
+                        continue;
                     }
                     if result.status != 0 {
                         return Err(ExpandError::WorkerStopped {
@@ -661,12 +763,18 @@ impl GpuPreprocessor {
                             status: result.status,
                         });
                     }
-                    runs[*index] = Some(Run::new(task.start, result.consumed, Vec::new(), Vec::new()));
+                }
+                for (slot, (_, task)) in chunk.iter().enumerate() {
+                    runs[chunk[slot].0] = Some(Run::new(task.start, results[slot].consumed, Vec::new(), Vec::new()));
                 }
                 // Which of the wave's runs stand is decided before their outputs
                 // leave the device: only those are packed and downloaded.
                 unsettled(&data, &mut runs);
-                let kept: Vec<bool> = chunk.iter().map(|(index, _)| runs[*index].is_some()).collect();
+                let kept: Vec<bool> = chunk
+                    .iter()
+                    .enumerate()
+                    .map(|(slot, (index, _))| runs[*index].is_some() && retried[slot].is_none())
+                    .collect();
                 let (token_offsets, arena_offsets, token_total, arena_total) = pack_offsets(&results, &kept);
                 let mut packed_tokens = vec![NO_TOKEN; token_total as usize];
                 let mut packed_arena = vec![0u8; arena_total as usize];
@@ -696,14 +804,17 @@ impl GpuPreprocessor {
                     scratch.packed_arena.buffer.download_prefix(&mut packed_arena)?;
                 }
                 for (slot, (index, _)) in chunk.iter().enumerate() {
-                    if let Some(run) = &mut runs[*index] {
-                        let result = results[slot];
-                        let (tokens, arena) = (token_offsets[slot] as usize, arena_offsets[slot] as usize);
-                        run.set_output(
+                    let Some(run) = &mut runs[*index] else { continue };
+                    let result = results[slot];
+                    let (tokens, arena) = (token_offsets[slot] as usize, arena_offsets[slot] as usize);
+                    let (tokens, arena) = match retried[slot].take() {
+                        Some(output) => output,
+                        None => (
                             packed_tokens[tokens..tokens + result.output as usize].to_vec(),
                             packed_arena[arena..arena + result.arena as usize].to_vec(),
-                        );
-                    }
+                        ),
+                    };
+                    run.set_output(tokens, arena);
                 }
                 downloads += downloading.elapsed();
             }

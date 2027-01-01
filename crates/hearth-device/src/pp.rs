@@ -19,7 +19,8 @@ use hearth_abi::pp::directive::{DefineError, DirectiveKind, DirectiveRecord, dec
 use hearth_abi::pp::expand::NameHasher;
 use hearth_abi::pp::expand::{Builtin, Context, Expander, Macro, NO_HIDE, PpError, PpToken, SPELLING_ARENA, TokenList};
 use hearth_abi::pp::worker::{
-    EventKind, GatherParams, HasIncludeAnswer, SegmentRecord, Span, WorkerParams, WorkerResult, WorkerStatus, name_slot,
+    EventKind, GatherParams, HasIncludeAnswer, SegmentRecord, Span, Task, WorkerParams, WorkerResult, WorkerStatus,
+    name_slot,
 };
 use hearth_abi::pp::{PpParams, expr};
 use hearth_abi::tokenizer;
@@ -228,7 +229,7 @@ pub extern "ptx-kernel" fn hearth_pp_decode_directives(p: PpParams) {
 }
 
 /// One expansion worker's view of the unit and of its own storage.
-struct WorkerContext<'a> {
+pub struct WorkerContext<'a> {
     p: &'a WorkerParams,
     /// The worker's slot in the per-worker arrays.
     slot: usize,
@@ -241,6 +242,10 @@ struct WorkerContext<'a> {
     arena_len: u32,
     /// [`WorkerStatus`] flags set when a storage ran short.
     status: u32,
+    /// The most entries each storage held at once.
+    work_peak: u32,
+    arguments_peak: u32,
+    hides_peak: u32,
     position: u32,
     /// The name `__FILE__` reports: the line mapping's, or the file's.
     file_name: Span,
@@ -250,7 +255,8 @@ struct WorkerContext<'a> {
 }
 
 impl<'a> WorkerContext<'a> {
-    fn new(p: &'a WorkerParams, slot: usize, segment: &SegmentRecord) -> Self {
+    /// A worker's view of the unit at `slot`, expanding `segment`.
+    pub fn new(p: &'a WorkerParams, slot: usize, segment: &SegmentRecord) -> Self {
         Self {
             p,
             slot,
@@ -260,6 +266,9 @@ impl<'a> WorkerContext<'a> {
             hides_len: 0,
             arena_len: 0,
             status: 0,
+            work_peak: 0,
+            arguments_peak: 0,
+            hides_peak: 0,
             position: segment.position,
             file_name: if segment.name[1] != 0 {
                 Span { off: segment.name[0], len: segment.name[1] }
@@ -482,6 +491,7 @@ impl Context for WorkerContext<'_> {
         }
         unsafe { *self.work().add(self.work_len as usize) = token };
         self.work_len += 1;
+        self.work_peak = self.work_peak.max(self.work_len);
         Ok(())
     }
 
@@ -504,6 +514,7 @@ impl Context for WorkerContext<'_> {
             }
             unsafe { *self.arguments().add(self.arguments_len as usize) = token };
             self.arguments_len += 1;
+            self.arguments_peak = self.arguments_peak.max(self.arguments_len);
         } else {
             if self.output_len >= self.p.output_capacity {
                 return self.overflow(WorkerStatus::OutputOverflow);
@@ -562,9 +573,12 @@ impl Context for WorkerContext<'_> {
         let mut count = 0;
         unsafe {
             let source = CoherentSource::new(arena);
+            // The lexer bounds a token by the buffer's length, not by the region's
+            // end: the pasted text is the whole buffer, or an identifier would run on
+            // into whatever the arena holds after it.
             let found = tokenizer::walk_region(
                 source,
-                self.p.arena_capacity + 16,
+                off + len as u32,
                 off,
                 off + len as u32,
                 left.line,
@@ -700,6 +714,7 @@ impl Context for WorkerContext<'_> {
         }
         let node = self.hides_len;
         self.hides_len += 1;
+        self.hides_peak = self.hides_peak.max(self.hides_len);
         Ok(node)
     }
 
@@ -810,6 +825,41 @@ impl Context for WorkerContext<'_> {
     }
 }
 
+/// Expands one task alone, for tests of the host build, and reports as the kernel does.
+///
+/// # Safety
+///
+/// As for the device's `hearth_pp_expand`, for the one worker of slot `slot`.
+#[cfg(feature = "host")]
+pub unsafe fn worker_report_of(p: &WorkerParams, slot: usize, segment: &SegmentRecord, task: Task) -> WorkerResult {
+    unsafe {
+        let mut context = WorkerContext::new(p, slot, segment);
+        let expanded = Expander::new(&mut context).expand_range(task.start, task.limit, segment.tokens[1]);
+        let (consumed, error, status) = match expanded {
+            Ok(consumed) if context.status == 0 => (consumed, None, 0),
+            Ok(consumed) => (consumed, None, context.status),
+            Err(error) => (task.start, Some(error), context.status | WorkerStatus::Failed as u32),
+        };
+        report(&context, consumed, error, status)
+    }
+}
+
+/// The worker's report: what it read and produced, and the storage it needed.
+fn report(context: &WorkerContext<'_>, consumed: u32, error: Option<PpError>, status: u32) -> WorkerResult {
+    let (code, error_line) = error.map_or((0, 0), PpError::parts);
+    WorkerResult {
+        consumed,
+        output: context.output_len,
+        arena: context.arena_len,
+        error: code,
+        error_line,
+        work: context.work_peak,
+        arguments: context.arguments_peak,
+        hides: context.hides_peak,
+        status,
+    }
+}
+
 /// Expands every task with one worker: one thread per task.
 ///
 /// # Safety
@@ -845,13 +895,12 @@ unsafe fn expand_tasks(p: &WorkerParams) {
         let segment = *p.segments.add(task.segment as usize);
         let mut context = WorkerContext::new(p, w as usize, &segment);
         let expanded = Expander::new(&mut context).expand_range(task.start, task.limit, segment.tokens[1]);
-        let (consumed, status) = match expanded {
-            Ok(consumed) if context.status == 0 => (consumed, 0),
-            Ok(consumed) => (consumed, context.status),
-            Err(_) => (task.start, context.status | WorkerStatus::Failed as u32),
+        let (consumed, error, status) = match expanded {
+            Ok(consumed) if context.status == 0 => (consumed, None, 0),
+            Ok(consumed) => (consumed, None, context.status),
+            Err(error) => (task.start, Some(error), context.status | WorkerStatus::Failed as u32),
         };
-        *p.results.add(w as usize) =
-            WorkerResult { consumed, output: context.output_len, arena: context.arena_len, status };
+        *p.results.add(w as usize) = report(&context, consumed, error, status);
     }
 }
 

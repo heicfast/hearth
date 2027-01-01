@@ -600,6 +600,11 @@ impl HostContext {
     }
 
     /// The index in `tokens` of each file's first token.
+    /// The index in `tokens` of every file's first token.
+    pub fn file_starts(&self) -> &[u32] {
+        &self.file_starts
+    }
+
     pub fn file_starts_of(&self, index: u32) -> usize {
         self.file_starts.partition_point(|&start| start <= index).saturating_sub(1)
     }

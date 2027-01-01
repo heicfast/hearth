@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "path": "/kaggle/working/sqlite-amalgamation-3470200/sqlite3.c",
+  "range": 256,
+  "segments": 4104,
+  "tasks": 0,
+  "rounds": 0,
+  "tokens": 0,
+  "differences": [
+    "the worker of task 97 (segment 65, tokens 1131667..1131682) stopped with status 0x80"
+  ],
+  "difference_count": 1,
+  "device_ns": {
+    "upload_ns": 0,
+    "kernels_ns": 0,
+    "download_ns": 0,
+    "total_ns": 0
+  },
+  "walk_ns": 12304187254,
+  "ok": false
+}

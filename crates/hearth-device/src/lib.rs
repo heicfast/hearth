@@ -18,6 +18,10 @@ pub mod simt;
 #[path = "simt_host.rs"]
 pub mod simt;
 
+/// The worker's context, for tests of the host build.
+#[cfg(feature = "host")]
+pub use pp::WorkerContext;
+
 /// Kernels cannot unwind; a panic aborts the kernel with a device trap so that the host
 /// observes an error instead of a hang.
 #[cfg(not(feature = "host"))]

@@ -241,6 +241,61 @@ pub enum PpError {
 
 /// The hash that names a macro: the same arithmetic on every platform, with a final
 /// avalanche so that the low bits can index a table.
+impl PpError {
+    /// The error's kind as a code, and the line it names, zero for one that names
+    /// none; a device worker reports both for the host to rebuild the error.
+    pub const fn parts(self) -> (u8, u32) {
+        match self {
+            Self::ExpansionTooDeep => (0, 0),
+            Self::ArgumentsTooDeep => (1, 0),
+            Self::VaOptTooDeep => (2, 0),
+            Self::ArgumentCount { line, .. } => (3, line),
+            Self::UnterminatedArguments { line } => (4, line),
+            Self::InvalidPaste { line } => (5, line),
+            Self::InvalidBody { line } => (6, line),
+            Self::OutOfTokens => (7, 0),
+            Self::MalformedDirective { line } => (8, line),
+            Self::InvalidExpression { line } => (9, line),
+            Self::DivisionByZero { line } => (10, line),
+            Self::ExpressionTooDeep { line } => (11, line),
+            Self::FloatingConstant { line } => (12, line),
+            Self::ConditionalStructure { line } => (13, line),
+            Self::ErrorDirective { line } => (14, line),
+            Self::MissingHeader { line } => (15, line),
+            Self::TooManyFiles => (16, 0),
+            Self::IncludeTooDeep { line } => (17, line),
+            Self::UnknownDirective { line } => (18, line),
+        }
+    }
+
+    /// The error a worker reported by kind and line. `ArgumentCount` loses its
+    /// counts, which only the host's walk reports in full.
+    pub const fn from_parts(code: u8, line: u32) -> Option<Self> {
+        Some(match code {
+            0 => Self::ExpansionTooDeep,
+            1 => Self::ArgumentsTooDeep,
+            2 => Self::VaOptTooDeep,
+            3 => Self::ArgumentCount { line, expected: 0, got: 0 },
+            4 => Self::UnterminatedArguments { line },
+            5 => Self::InvalidPaste { line },
+            6 => Self::InvalidBody { line },
+            7 => Self::OutOfTokens,
+            8 => Self::MalformedDirective { line },
+            9 => Self::InvalidExpression { line },
+            10 => Self::DivisionByZero { line },
+            11 => Self::ExpressionTooDeep { line },
+            12 => Self::FloatingConstant { line },
+            13 => Self::ConditionalStructure { line },
+            14 => Self::ErrorDirective { line },
+            15 => Self::MissingHeader { line },
+            16 => Self::TooManyFiles,
+            17 => Self::IncludeTooDeep { line },
+            18 => Self::UnknownDirective { line },
+            _ => return None,
+        })
+    }
+}
+
 pub const fn name_hash(bytes: &[u8]) -> u64 {
     let mut hasher = NameHasher::new();
     let mut index = 0;

@@ -111,12 +111,30 @@ pub struct WorkerResult {
     pub output: u32,
     /// How many bytes of the worker's arena the tokens' spellings take.
     pub arena: u32,
+    /// The kind and the line of the error that ended the worker, when `Failed` is set.
+    pub error: u8,
+    pub error_line: u32,
+    /// The most work-list, argument-result and hide-set entries the worker held at
+    /// once, for sizing the storage.
+    pub work: u32,
+    pub arguments: u32,
+    pub hides: u32,
     /// Zero, or a [`WorkerStatus`] flag.
     pub status: u32,
 }
 
 impl WorkerResult {
-    pub const PENDING: Self = WorkerResult { consumed: 0, output: 0, arena: 0, status: WorkerStatus::Pending as u32 };
+    pub const PENDING: Self = WorkerResult {
+        consumed: 0,
+        output: 0,
+        arena: 0,
+        error: 0,
+        error_line: 0,
+        work: 0,
+        arguments: 0,
+        hides: 0,
+        status: WorkerStatus::Pending as u32,
+    };
 }
 
 /// Why a worker stopped without a result. Every one is reported to the host, which

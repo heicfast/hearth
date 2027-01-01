@@ -1,0 +1,87 @@
+{
+ "config": {
+  "mode": "bench",
+  "inputs": [
+   "tests/data/boundary.c",
+   "tests/data/boundary_offsets.c",
+   "tests/data/comments_literals.c",
+   "tests/data/whitespace_runs.c",
+   "tests/data/realistic.c:1",
+   "tests/data/realistic.c:4",
+   "tests/data/realistic.c:16",
+   "tests/data/realistic.c:64",
+   "tests/data/realistic.c:256"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "stage2-sqlite",
+  "commit": "3b09be9"
+ },
+ "steps": {
+  "host-tests": 34.1,
+  "build": 10.3,
+  "bench": 16.0,
+  "probe": 2.8
+ },
+ "snapshot": {
+  "run_id": "20270101T040542Z-a2-bench",
+  "commit": "3b09be9",
+  "sha256": "d695d3d9ae381deb2aa38829583e620162866c30f202e0cfc07ad8d79c1eddbf"
+ },
+ "gpus": [
+  "name, memory.total [MiB], compute_cap, driver_version",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04"
+ ],
+ "clocks": {
+  "bench": {
+   "rows": 62,
+   "states": {
+    "1590 MHz, reasons none": 30,
+    "585 MHz, reasons none": 9,
+    "630 MHz, reasons none": 7,
+    "1485 MHz, reasons sw-power-cap": 3,
+    "1365 MHz, reasons sw-power-cap": 3,
+    "1575 MHz, reasons sw-power-cap": 2,
+    "1320 MHz, reasons sw-power-cap": 2,
+    "300 MHz, reasons gpu-idle": 1,
+    "1440 MHz, reasons none": 1,
+    "1350 MHz, reasons sw-power-cap": 1,
+    "1260 MHz, reasons sw-power-cap": 1,
+    "1335 MHz, reasons sw-power-cap": 1,
+    "1305 MHz, reasons sw-power-cap": 1
+   },
+   "power_w": [
+    9.64,
+    70.23
+   ],
+   "temperature_c": [
+    41,
+    51
+   ]
+  },
+  "probe": {
+   "rows": 12,
+   "states": {
+    "1590 MHz, reasons none": 7,
+    "1500 MHz, reasons sw-power-cap": 2,
+    "1545 MHz, reasons sw-power-cap": 1,
+    "1515 MHz, reasons sw-power-cap": 1,
+    "1530 MHz, reasons sw-power-cap": 1
+   },
+   "power_w": [
+    35.2,
+    72.42
+   ],
+   "temperature_c": [
+    49,
+    52
+   ]
+  }
+ },
+ "stable": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+ "nightly": "rustc 1.103.0-nightly (543beefeb 2026-12-28)",
+ "ok": false,
+ "error": "Traceback (most recent call last):\n  File \"/kaggle/src/script.py\", line 359, in main\n    gpu_step(name, [bench, \"--device\", \"0\", \"--trace\", \"--json\", str(expand_json), \"pp-expand\", \"--input\", str(sqlite), \"--range\", task_range], timeout=1800)\n    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/kaggle/src/script.py\", line 280, in gpu_step\n    run(name, command, SOURCE, build_env, timeout=timeout)\n    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/kaggle/src/script.py\", line 137, in run\n    raise RuntimeError(f\"{name} failed:\\n{output[-8000:]}\")\nRuntimeError: expand-sqlite-256 failed:\n{\n  \"schema\": 1,\n  \"path\": \"/kaggle/working/sqlite-amalgamation-3470200/sqlite3.c\",\n  \"range\": 256,\n  \"segments\": 4104,\n  \"tasks\": 0,\n  \"rounds\": 0,\n  \"tokens\": 0,\n  \"differences\": [\n    \"the worker of task 97 (segment 65, tokens 1131667..1131682) stopped with status 0x80\"\n  ],\n  \"difference_count\": 1,\n  \"device_ns\": {\n    \"upload_ns\": 0,\n    \"kernels_ns\": 0,\n    \"download_ns\": 0,\n    \"total_ns\": 0\n  },\n  \"walk_ns\": 12304187254,\n  \"ok\": false\n}\n\n",
+ "wall_seconds": 156.1
+}
