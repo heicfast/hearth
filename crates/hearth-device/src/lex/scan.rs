@@ -7,6 +7,11 @@
 //! The exclusive prefix of a lane has two parts: everything before its warp, and the
 //! lanes before it inside its warp. Lane 0 has none of the second part.
 //!
+//! The scan ends with a barrier after every thread has read the warp totals. Without
+//! it, a warp that starts the next scan of the kernel could write the same slots
+//! while another warp still reads them for this one: on the T4 that turned one
+//! block's total of 24576 into 1 (`results/20270101T005554Z-a1-test`).
+//!
 //! Every warp shuffle here is executed by all 32 lanes of its warp: the hardware waits
 //! for each lane named in the member mask, so a shuffle that some of those lanes never
 //! reach deadlocks the warp. Values that only some lanes need are selected after the
@@ -83,10 +88,12 @@ pub unsafe fn block_scan<T: ScanItem>(value: T) -> Scan<T> {
         }
         barrier();
         let warp_prefix = if warp == 0 { T::IDENTITY } else { T::total(warp - 1) };
+        let total = T::total(warps - 1);
         let neighbour = T::shuffle_previous(inclusive);
         let in_warp = if lane == 0 { T::IDENTITY } else { neighbour };
         let exclusive = T::combine(warp_prefix, in_warp);
-        Scan { inclusive: T::combine(exclusive, value), exclusive, total: T::total(warps - 1) }
+        barrier();
+        Scan { inclusive: T::combine(exclusive, value), exclusive, total }
     }
 }
 
