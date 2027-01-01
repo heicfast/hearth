@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "path": "/tmp/hearth/tests/data/realistic.c",
+  "range": 64,
+  "segments": 1,
+  "tasks": 259,
+  "rounds": 1,
+  "tokens": 16516,
+  "differences": [],
+  "difference_count": 0,
+  "device_ns": {
+    "upload_ns": 1247789,
+    "kernels_ns": 3581118,
+    "download_ns": 330723,
+    "total_ns": 5221842
+  },
+  "walk_ns": 137,
+  "ok": true
+}

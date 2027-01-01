@@ -774,10 +774,11 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
     let main = inputs.canonicalize()?;
     let mut directories = vec![main.parent().map_or_else(|| PathBuf::from("."), ToOwned::to_owned)];
     directories.push(PathBuf::from("/usr/include"));
+    let walking = Instant::now();
     let (expansion, walk) =
         hearth_frontend::pp::preprocess_with(Box::new(DiskHeaders { directories }), &main.to_string_lossy(), &[])
             .map_err(|error| format!("host walk failed: {error:?}"))?;
-    let walk_ns = nanos(Instant::now().elapsed());
+    let walk_ns = nanos(walking.elapsed());
     let (context, module) = hearth_gpu::open_device(cli.device)?;
     let mut preprocessor = GpuPreprocessor::new(&context, &module)?;
     let mut differences = Vec::new();
