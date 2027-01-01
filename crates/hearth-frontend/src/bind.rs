@@ -2,7 +2,7 @@
 //! table a vector and every name a map; the pass over a unit; and the types of GCC's
 //! predefined typedefs that Hearth has kinds for.
 
-use hearth_abi::bind::{BindError, BindErrorKind, Symbol, Tables};
+use hearth_abi::bind::{BindError, Symbol, Tables};
 use hearth_abi::declare::{self, NO_NAME};
 use hearth_abi::expr::Value;
 use hearth_abi::pp::expand::name_hash;
@@ -102,6 +102,12 @@ impl Tables for Unit<'_> {
 
     fn complete(&mut self, id: TypeId, ty: Type) {
         self.types[id as usize] = ty;
+    }
+
+    fn add_section(&mut self, name: &[u8]) -> Option<u32> {
+        let index = self.sections.len() as u32;
+        self.sections.push(name.to_vec());
+        Some(index)
     }
 
     fn reserve_members(&mut self, count: u32) -> Option<u32> {
@@ -210,8 +216,9 @@ pub fn bind(unit: &mut Unit<'_>) -> Bound {
     // The arrays of unknown size no initializer completed: one element each.
     let names: Vec<u64> = unit.symbols.iter().map(|symbol| symbol.name).collect();
     for name in names {
-        if hearth_abi::bind::complete_definition(unit, name).is_none() {
-            bound.errors.push(BindError { kind: BindErrorKind::OutOfStorage, declaration: u32::MAX, at: 0 });
+        let declaration = unit.symbol(name).map(|symbol| symbol.declaration).unwrap_or(0);
+        if let Err(kind) = hearth_abi::bind::complete_definition(unit, name) {
+            bound.errors.push(BindError { kind, declaration, at: 0 });
         }
     }
     bound

@@ -104,6 +104,8 @@ pub struct Unit<'a> {
     pub constants: HashMap<u64, hearth_abi::expr::Value>,
     /// The unit's symbols, and each one's place by name.
     pub symbols: Vec<hearth_abi::bind::Symbol>,
+    /// The names of the sections `section("...")` attributes give, by index.
+    pub sections: Vec<Vec<u8>>,
     pub symbol_at: HashMap<u64, u32>,
     /// The expression nodes read while binding, and their arguments.
     pub exprs: Vec<Expr>,
@@ -234,6 +236,7 @@ impl<'a> Unit<'a> {
             tags: HashMap::new(),
             constants: HashMap::new(),
             symbols: Vec::new(),
+            sections: Vec::new(),
             symbol_at: HashMap::new(),
             exprs: Vec::new(),
             args: Vec::new(),

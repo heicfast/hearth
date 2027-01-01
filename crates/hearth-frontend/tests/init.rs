@@ -3,10 +3,9 @@
 //! each relocation in it; and, when `HEARTH_SQLITE` names the SQLite amalgamation,
 //! every initialized object of the amalgamation.
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+mod common;
 
+use common::{ObjectFile, Relocation};
 use hearth_abi::bind::Tables;
 use hearth_abi::expr::EvalError;
 use hearth_abi::init::{InitErrorKind, Target};
@@ -17,6 +16,8 @@ use hearth_frontend::declare::{Unit, read};
 use hearth_frontend::index;
 use hearth_frontend::init::Initializers;
 use hearth_frontend::pp::{self, MemoryHeaders};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 /// The unit of `source`, read, bound and initialized.
 fn initialized(source: &'static str) -> (Unit<'static>, Bound, Initializers) {
@@ -47,141 +48,6 @@ fn bound(source: &'static str) -> (Unit<'static>, Bound) {
 /// A name of the unit as first written.
 fn text(unit: &Unit<'_>, name: u64) -> String {
     unit.spellings.get(&name).map(|spelled| String::from_utf8_lossy(spelled).into_owned()).unwrap_or_default()
-}
-
-/// A section of GCC's object file.
-struct Section {
-    name: String,
-    /// Whether the section holds no bytes in the file, as `.bss` does.
-    nobits: bool,
-}
-
-/// Where an object stands in its section.
-#[derive(Clone, Copy)]
-struct Placed {
-    section: u64,
-    value: u64,
-    size: u64,
-}
-
-/// One of GCC's relocations.
-#[derive(Clone)]
-struct Relocation {
-    offset: u64,
-    kind: String,
-    symbol: String,
-    addend: i64,
-}
-
-/// GCC's object file for a unit, as `readelf` and `objcopy` show it.
-struct ObjectFile {
-    dir: PathBuf,
-    path: PathBuf,
-    sections: BTreeMap<u64, Section>,
-    objects: BTreeMap<String, Placed>,
-    /// Every symbol defined in a section, objects and functions alike.
-    defined: BTreeMap<String, Placed>,
-    /// By the name of the section they apply to.
-    relocations: BTreeMap<String, Vec<Relocation>>,
-    /// The bytes of the sections read so far, by index.
-    bytes: BTreeMap<u64, Vec<u8>>,
-}
-
-impl ObjectFile {
-    /// Compiles the C file `file` to an object file and reads its layout.
-    fn of(file: &Path) -> Self {
-        static CHECKS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let check = CHECKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("hearth-init-{}-{check}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("the check directory");
-        let path = dir.join("unit.o");
-        let status =
-            Command::new("gcc").args(["-std=gnu99", "-c"]).arg(file).arg("-o").arg(&path).status().expect("gcc runs");
-        assert!(status.success(), "GCC does not compile {}", file.display());
-
-        let readelf = |switches: &[&str]| -> String {
-            let out = Command::new("readelf").args(switches).arg(&path).output().expect("readelf runs");
-            String::from_utf8_lossy(&out.stdout).into_owned()
-        };
-        // The section headers, `[Nr] Name Type Address Off Size ...`, an index below
-        // ten standing apart from its bracket.
-        let mut sections = BTreeMap::new();
-        for line in readelf(&["-SW"]).lines().filter(|line| line.trim_start().starts_with('[')) {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            let (index, name, kind) =
-                if fields[0] == "[" { (fields[1], fields[2], fields[3]) } else { (fields[0], fields[1], fields[2]) };
-            let Ok(index) = index.trim_matches(|c| c == '[' || c == ']').parse::<u64>() else { continue };
-            sections.insert(index, Section { name: name.to_string(), nobits: kind == "NOBITS" });
-        }
-        let (mut objects, mut defined) = (BTreeMap::new(), BTreeMap::new());
-        for line in readelf(&["-sW"]).lines().skip(3) {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            // `Num: Value Size Type Bind Vis Ndx Name`.
-            // The value is hexadecimal and the size decimal.
-            let (Ok(index), Ok(value), Ok(size)) =
-                (fields[6].parse::<u64>(), u64::from_str_radix(fields[1], 16), fields[2].parse::<u64>())
-            else {
-                continue;
-            };
-            let placed = Placed { section: index, value, size };
-            defined.insert(fields[7].to_string(), placed);
-            if fields[3] == "OBJECT" {
-                objects.insert(fields[7].to_string(), placed);
-            }
-        }
-        let mut relocations: BTreeMap<String, Vec<Relocation>> = BTreeMap::new();
-        let mut current = String::new();
-        for line in readelf(&["-rW"]).lines() {
-            if let Some(name) = line.strip_prefix("Relocation section '").and_then(|rest| rest.split('\'').next()) {
-                current = name.trim_start_matches(".rela").to_string();
-                relocations.entry(current.clone()).or_default();
-            } else if line.starts_with(|c: char| c.is_ascii_hexdigit()) {
-                let fields: Vec<&str> = line.split_whitespace().collect();
-                // `Offset Info Type Symbol's Value Symbol's Name + Addend`.
-                // The addend is hexadecimal too.
-                let (Ok(offset), Ok(addend)) =
-                    (u64::from_str_radix(fields[0], 16), i64::from_str_radix(fields[fields.len() - 1], 16))
-                else {
-                    panic!("a relocation line readelf wrote: {line}");
-                };
-                // The addend stands after a `+` or a `-` of its own: `y + 4`, `y - 4`.
-                let negative = fields[fields.len() - 2] == "-";
-                let symbol = fields[4..fields.len() - 2].join(" ");
-                relocations.get_mut(&current).expect("a relocation section").push(Relocation {
-                    offset,
-                    kind: fields[2].to_string(),
-                    symbol: symbol.trim_end_matches(['+', '-']).trim_end().to_string(),
-                    addend: if negative { -addend } else { addend },
-                });
-            }
-        }
-        ObjectFile { dir, path, sections, objects, defined, relocations, bytes: BTreeMap::new() }
-    }
-
-    fn remove(self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
-
-    /// The bytes of the section `name`, as `objcopy` gives them; none for a section
-    /// that holds no bytes in the file.
-    fn section_bytes(&mut self, name: &str) -> &[u8] {
-        let index =
-            self.sections.iter().find(|(_, section)| section.name == name).map(|(index, _)| *index).expect("a section");
-        self.bytes.entry(index).or_insert_with(|| {
-            if self.sections[&index].nobits {
-                return Vec::new();
-            }
-            let out = self.dir.join(format!("{}.bin", name.trim_start_matches('.')));
-            let status = Command::new("objcopy")
-                .args(["-O", "binary", "-j", name])
-                .arg(&self.path)
-                .arg(&out)
-                .status()
-                .expect("objcopy runs");
-            assert!(status.success(), "objcopy of {name}");
-            std::fs::read(&out).expect("the section's bytes")
-        })
-    }
 }
 
 /// The tokens of a span as text.
@@ -220,6 +86,11 @@ fn compare(unit: &Unit<'_>, initializers: &Initializers, gcc: &mut ObjectFile) {
             placed.size,
             object.image.len()
         );
+        // An object of internal linkage is a local symbol of GCC's.
+        let symbol = unit.symbol(object.name).expect("the object's symbol");
+        if symbol.storage & hearth_abi::declare::STATIC != 0 {
+            assert_eq!(gcc.bindings[&name], "LOCAL", "{name}: the binding");
+        }
         let (section_name, nobits) = (gcc.sections[&placed.section].name.clone(), gcc.sections[&placed.section].nobits);
         let expected: Vec<u8> = if nobits {
             vec![0; placed.size as usize]

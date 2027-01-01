@@ -4,7 +4,13 @@ Change: `hearth_abi::init` (the writer), `hearth_abi::expr::string` (the chunked
 decoder), the binding pass's completion of arrays of unknown size and assembler names
 (`hearth_abi::bind`), the zero-width bit-field rule of `hearth_abi::types::layout`, the
 host data pass `hearth_frontend::init`, the tests `crates/hearth-frontend/tests/init.rs`
-and the documents that record them.
+and the documents that record them. A follow-up in the same commit binds `weak`,
+`weakref`, `alias` and `section` into the symbol (`tests/symbol.rs`, against the symbol
+table of GCC's object file): the rules are GCC's, each measured before it was written —
+an alias is no definition, so an object's is declared `extern` while a function's
+declaration needs no keyword; a weak reference has internal linkage; a definition of
+internal linkage is not weak; an alias names a symbol the unit defines, which the
+unit's end checks, as the target may be declared later.
 
 Reviewed from the points of view the quality policy names. The oracle that carries the
 weight is GCC's object file: for every initialized object the bytes of its image and

@@ -128,9 +128,13 @@ walk is the reference for the GPU passes.
       takes it. The GCC oracle compiles the unit and compares every object's bytes and
       every relocation with `readelf` and `objcopy` (`tests/init.rs`): on the
       amalgamation, 98 objects and 650 relocations agree (release build: 1.3 ms).
-- [ ] Open in the binding pass: the `weak`, `alias` and `section` bindings of symbols;
-      the device kernel that reads the declarations in parallel with the typedef table,
-      compared with the host on a T4. The initializers of objects of function bodies
+- [x] The bindings the attributes give (`weak`, `weakref`, `alias("...")`,
+      `section("...")`) are read into the symbol by GCC's rules — an alias is no
+      definition and names a symbol the unit defines, a weak reference has internal
+      linkage, no definition of internal linkage is weak — and checked against the
+      symbol table of GCC's object file (`tests/symbol.rs`).
+- [ ] Open in the binding pass: the device kernel that reads the declarations in
+      parallel with the typedef table, compared with the host on a T4. The initializers of objects of function bodies
       are read with the bodies (M4): GCC names them with a number after a dot, 99 in
       the amalgamation.
 

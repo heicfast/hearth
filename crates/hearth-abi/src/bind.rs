@@ -42,6 +42,12 @@ pub enum SymbolKind {
 
 /// The body of a function that has none.
 pub const NO_BODY: u32 = u32::MAX;
+/// The section of a symbol that names none.
+pub const NO_SECTION: u32 = u32::MAX;
+/// Set in [`Symbol::flags`] for `__attribute__((weak))`.
+pub const WEAK: u8 = 1;
+/// Set in [`Symbol::flags`] for `__attribute__((weakref))`.
+pub const WEAK_REF: u8 = 2;
 
 /// A name the unit binds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +79,13 @@ pub struct Symbol {
     /// The name an `asm("...")` after the declarator gives the symbol in the object
     /// file, as [`name_hash`] of its spelling; [`NO_NAME`] when none was written.
     pub assembly: u64,
+    /// [`WEAK`] and [`WEAK_REF`].
+    pub flags: u8,
+    /// The target of `alias("...")` or `weakref("...")`, by name; [`NO_NAME`] for none.
+    pub alias: u64,
+    /// The section `section("...")` names, in the tables' section names; [`NO_SECTION`]
+    /// for the default one.
+    pub section: u32,
 }
 
 /// What went wrong binding a declaration.
@@ -115,6 +128,14 @@ pub enum BindErrorKind {
     IncompleteParameter,
     /// An object declared `extern` with an initializer.
     ExternWithInitializer,
+    /// An `alias` attribute on a declaration that is not `extern`.
+    AliasNotExtern,
+    /// A `weakref` attribute on a declaration that is not `static`.
+    WeakRefNotStatic,
+    /// A `weak` attribute on a definition of internal linkage.
+    WeakNotPublic,
+    /// An `alias` whose target the unit does not define.
+    AliasTargetUndefined(u64),
     /// An initializer the writer could not read.
     Initializer(crate::init::InitErrorKind),
     /// A list of type specifiers that names no type.
@@ -167,6 +188,8 @@ pub trait Tables: declare::Context + expr::Context {
     /// Rewrites a type the pass completes: a structure's, union's or enumeration's
     /// record, size and alignment.
     fn complete(&mut self, id: TypeId, ty: Type);
+    /// Appends a section's name and returns its index; [`None`] without room.
+    fn add_section(&mut self, name: &[u8]) -> Option<u32>;
     /// Appends `count` members without a type: a structure reserves its range in the
     /// table before its members resolve, as a member's type may be a structure defined
     /// inline, whose members would else stand among them. [`None`] without room.
@@ -268,6 +291,9 @@ pub fn bind_declaration<T: Tables>(
             initialized: false,
             align: 0,
             assembly: NO_NAME,
+            flags: 0,
+            alias: NO_NAME,
+            section: NO_SECTION,
         };
         bind_name(tables, symbol, specs.span.start).map_err(fault)?;
     }
@@ -299,11 +325,13 @@ pub fn bind_declaration<T: Tables>(
             }
         }
         // The attributes after the declarator and in the specifier list may give the
-        // declared type a machine mode, or the object a greater alignment.
-        let mut layout = attribute_layout(tables, declarator.attributes).map_err(fault)?;
+        // declared type a machine mode, the object a greater alignment, and the symbol
+        // a binding, an alias or a section.
+        let layout = attribute_layout(tables, declarator.attributes).map_err(fault)?;
         let list = attribute_layout(tables, specs.attributes).map_err(fault)?;
-        layout.mode = layout.mode.or(list.mode);
-        layout.align = layout.align.max(list.align).max(alignas(tables, &specs).map_err(fault)?);
+        let leading = attribute_layout(tables, declaration.attributes).map_err(fault)?;
+        let mut layout = layout.with_list(list).with_list(leading);
+        layout.align = layout.align.max(alignas(tables, &specs).map_err(fault)?);
         let ty = match layout.mode {
             Some(mode) => apply_mode(tables, resolved, mode, declarator.span.start).map_err(fault)?,
             None => resolved,
@@ -312,6 +340,24 @@ pub fn bind_declaration<T: Tables>(
         let function = tables.ty(ty).kind == TypeKind::Function;
         let align = if function { 0 } else { layout.align.max(tables.ty(ty).align) };
         let assembly = assembly_name(tables, declarator.attributes).map_err(fault)?;
+        // The bindings the attributes give, by GCC's rules: an alias is no definition
+        // — an object's is declared `extern`, as a declaration without it would be a
+        // tentative one — a weak reference has internal linkage, and no definition of
+        // internal linkage is weak. A weak reference is no definition, an alias is one.
+        let external = storage & declare::EXTERN != 0;
+        let internal = storage & declare::STATIC != 0;
+        let at = declarator.span.start;
+        let defines = is_typedef || function && declaration.kind == DeclarationKind::Function || !function && !external;
+        if layout.alias != NO_NAME && !layout.weakref && defines {
+            return Err(fault(Fault { kind: BindErrorKind::AliasNotExtern, at }));
+        }
+        if layout.weakref && (!internal || is_typedef) {
+            return Err(fault(Fault { kind: BindErrorKind::WeakRefNotStatic, at }));
+        }
+        if layout.weak && internal && !external && !is_typedef {
+            return Err(fault(Fault { kind: BindErrorKind::WeakNotPublic, at }));
+        }
+        let alias = layout.alias != NO_NAME;
         let symbol = Symbol {
             name: declarator.name,
             kind: if is_typedef {
@@ -324,14 +370,15 @@ pub fn bind_declaration<T: Tables>(
             ty,
             declaration: which,
             storage,
-            definition: is_typedef
-                || declaration.kind == DeclarationKind::Function
-                || !function && storage & declare::EXTERN == 0,
+            definition: !layout.weakref && (alias || defines),
             body: if declaration.kind == DeclarationKind::Function { declaration.body } else { NO_BODY },
             value: 0,
             align,
             initialized: init.initializer != NO_NODE,
             assembly,
+            flags: (u8::from(layout.weak) * WEAK) | (u8::from(layout.weakref) * WEAK_REF),
+            alias: layout.alias,
+            section: layout.section,
         };
         bind_name(tables, symbol, declarator.span.start).map_err(fault)?;
         if is_typedef {
@@ -343,21 +390,31 @@ pub fn bind_declaration<T: Tables>(
 
 /// Completes the definition of the object `name` when it is of an array of unknown
 /// size and no initializer gave the array its bound: a tentative definition, which GCC
-/// takes for an array of one element. Called for every name once the unit is bound;
-/// [`None`] when the type table has no room.
-pub fn complete_definition<T: Tables>(tables: &mut T, name: u64) -> Option<()> {
-    let symbol = tables.symbol(name)?;
+/// takes for an array of one element; and checks that an alias names a symbol the unit
+/// defines. Called for every name once the unit is bound, as the later declarations an
+/// alias's target or an array's bound may come in are then all bound. [`Err`] names the
+/// target of an alias the unit does not define, or that the type table has no room.
+pub fn complete_definition<T: Tables>(tables: &mut T, name: u64) -> Result<(), BindErrorKind> {
+    let Some(symbol) = tables.symbol(name) else { return Ok(()) };
+    if symbol.alias != NO_NAME && symbol.flags & WEAK_REF == 0 {
+        let defined = tables.symbol(symbol.alias).is_some_and(|target| target.definition);
+        if !defined {
+            return Err(BindErrorKind::AliasTargetUndefined(symbol.alias));
+        }
+    }
     if symbol.kind != SymbolKind::Object || !symbol.definition {
-        return Some(());
+        return Ok(());
     }
     let declared = tables.ty(symbol.ty);
     if declared.kind != TypeKind::Array || declared.count != INCOMPLETE {
-        return Some(());
+        return Ok(());
     }
     let element = tables.ty(declared.target);
-    let completed = tables.add_type(Type::array(declared.target, 1, element.size, element.align))?;
+    let Some(completed) = tables.add_type(Type::array(declared.target, 1, element.size, element.align)) else {
+        return Err(BindErrorKind::OutOfStorage);
+    };
     tables.bind_symbol(Symbol { ty: completed, ..symbol });
-    Some(())
+    Ok(())
 }
 
 /// Binds `symbol`'s name, unless an earlier declaration of it disagrees: in kind, or
@@ -386,7 +443,12 @@ fn bind_name<T: Tables>(tables: &mut T, symbol: Symbol, at: u32) -> Resolved<()>
             return conflict(BindErrorKind::StaticAfterExternal(symbol.name));
         }
         // A function's body or an object's initializer stands once.
-        if previous.body != NO_BODY && symbol.body != NO_BODY || previous.initialized && symbol.initialized {
+        let aliased = |symbol: &Symbol| symbol.alias != NO_NAME && symbol.flags & WEAK_REF == 0;
+        if previous.body != NO_BODY && symbol.body != NO_BODY
+            || previous.initialized && symbol.initialized
+            || previous.definition && aliased(&symbol) && !aliased(&previous)
+            || aliased(&previous) && symbol.definition && !aliased(&symbol)
+        {
             return conflict(BindErrorKind::Redefinition(symbol.name));
         }
         let (before, now) = (tables.ty(previous.ty), tables.ty(symbol.ty));
@@ -408,6 +470,9 @@ fn bind_name<T: Tables>(tables: &mut T, symbol: Symbol, at: u32) -> Resolved<()>
             },
             align: previous.align.max(symbol.align),
             assembly: if previous.assembly == NO_NAME { symbol.assembly } else { previous.assembly },
+            flags: previous.flags | symbol.flags,
+            alias: if previous.alias == NO_NAME { symbol.alias } else { previous.alias },
+            section: if previous.section == NO_SECTION { symbol.section } else { previous.section },
             ty: if prototyped || completed { symbol.ty } else { previous.ty },
             ..previous
         });
@@ -618,6 +683,48 @@ fn basic_type(specs: &declare::Specifiers) -> Option<TypeId> {
 const ASM: u64 = name_hash(b"asm");
 const ASM_GNU: u64 = name_hash(b"__asm__");
 
+const WEAK_WORD: u64 = name_hash(b"weak");
+const WEAK_GNU: u64 = name_hash(b"__weak__");
+const ALIAS_WORD: u64 = name_hash(b"alias");
+const ALIAS_GNU: u64 = name_hash(b"__alias__");
+const WEAKREF_WORD: u64 = name_hash(b"weakref");
+const WEAKREF_GNU: u64 = name_hash(b"__weakref__");
+const SECTION_WORD: u64 = name_hash(b"section");
+const SECTION_GNU: u64 = name_hash(b"__section__");
+
+/// The string literal an attribute's parentheses hold, `alias("...")`'s or
+/// `section("...")`'s: the bytes of its literals concatenated, 256 at most, in a buffer
+/// of that size and the bytes' count.
+fn string_operand<T: Tables>(tables: &mut T, tokens: declare::Span, at: u32) -> Resolved<([u8; 256], usize)> {
+    let mut name = [0u8; 256];
+    let mut length = 0usize;
+    let mut buffer = [0u8; 64];
+    for token in tokens.start..tokens.end {
+        if tables.kind(token) != TokenKind::StringLiteral {
+            return Err(Fault { kind: BindErrorKind::Declaration(DeclareErrorKind::UnexpectedToken), at: token });
+        }
+        let mut from = 0;
+        loop {
+            let count = expr::string(tables.spelling(token), from, &mut buffer).map_err(|found| Fault {
+                kind: BindErrorKind::Initializer(crate::init::InitErrorKind::String(found)),
+                at,
+            })?;
+            for &byte in &buffer[..count] {
+                if length == name.len() {
+                    return Err(Fault { kind: BindErrorKind::Unsupported("a name longer than 256 bytes"), at });
+                }
+                name[length] = byte;
+                length += 1;
+            }
+            from += count;
+            if count < buffer.len() {
+                break;
+            }
+        }
+    }
+    Ok((name, length))
+}
+
 /// The name an `asm("...")` or `__asm__("...")` after a declarator gives its symbol:
 /// the bytes of the string literals in its parentheses, concatenated, as [`name_hash`]
 /// of them; [`NO_NAME`] for none. The name is at most 256 bytes.
@@ -731,11 +838,41 @@ struct Layout {
     packed: bool,
     align: u32,
     mode: Option<Mode>,
+    weak: bool,
+    weakref: bool,
+    alias: u64,
+    section: u32,
+}
+
+impl Layout {
+    const EMPTY: Layout = Layout {
+        packed: false,
+        align: 0,
+        mode: None,
+        weak: false,
+        weakref: false,
+        alias: NO_NAME,
+        section: NO_SECTION,
+    };
+
+    /// What the attributes of a specifier list add to those of its declarator: the
+    /// flags join, and the declarator's names stand.
+    fn with_list(self, list: Layout) -> Layout {
+        Layout {
+            packed: self.packed || list.packed,
+            align: self.align.max(list.align),
+            mode: self.mode.or(list.mode),
+            weak: self.weak || list.weak,
+            weakref: self.weakref || list.weakref,
+            alias: if self.alias == NO_NAME { list.alias } else { self.alias },
+            section: if self.section == NO_SECTION { list.section } else { self.section },
+        }
+    }
 }
 
 /// Reads the attributes in the chain from `head`, in the attribute table.
 fn attribute_layout<T: Tables>(tables: &mut T, head: u32) -> Resolved<Layout> {
-    let mut found = Layout { packed: false, align: 0, mode: None };
+    let mut found = Layout::EMPTY;
     let mut next = head;
     while next != NO_NODE {
         let attribute = tables.attribute(next);
@@ -763,6 +900,31 @@ fn attribute_layout<T: Tables>(tables: &mut T, head: u32) -> Resolved<Layout> {
                     continue;
                 } else if name == VECTOR_SIZE || name == VECTOR_SIZE_GNU {
                     return Err(Fault { kind: BindErrorKind::Unsupported("vector_size"), at: token });
+                } else if name == WEAK_WORD || name == WEAK_GNU {
+                    found.weak = true;
+                } else if (name == ALIAS_WORD || name == ALIAS_GNU) && tables.kind(token + 1) == TokenKind::LParen {
+                    let end = closing(tables, token + 1, attribute.tokens.end)?;
+                    let (target, len) = string_operand(tables, declare::Span { start: token + 2, end }, token)?;
+                    found.alias = name_hash(&target[..len]);
+                    token = end + 1;
+                    continue;
+                } else if (name == WEAKREF_WORD || name == WEAKREF_GNU) && tables.kind(token + 1) == TokenKind::LParen {
+                    let end = closing(tables, token + 1, attribute.tokens.end)?;
+                    let (target, len) = string_operand(tables, declare::Span { start: token + 2, end }, token)?;
+                    found.weakref = true;
+                    found.alias = name_hash(&target[..len]);
+                    token = end + 1;
+                    continue;
+                } else if name == WEAKREF_WORD || name == WEAKREF_GNU {
+                    found.weakref = true;
+                } else if (name == SECTION_WORD || name == SECTION_GNU) && tables.kind(token + 1) == TokenKind::LParen {
+                    let end = closing(tables, token + 1, attribute.tokens.end)?;
+                    let (section, len) = string_operand(tables, declare::Span { start: token + 2, end }, token)?;
+                    found.section = tables
+                        .add_section(&section[..len])
+                        .ok_or(Fault { kind: BindErrorKind::OutOfStorage, at: token })?;
+                    token = end + 1;
+                    continue;
                 }
             }
             token += 1;

@@ -279,8 +279,10 @@ its members resolve (`hearth_abi::types::layout`, the x86-64 System V rules with
 bit-field allocation, `packed`, `aligned`, `_Alignas` and `mode`); an enumeration's
 enumerators are valued as they are read. Constant expressions — array bounds, bit-field
 widths, enumerator values, static assertions — are read by `hearth_abi::expr` and
-evaluated through the tables themselves. Two declarations of a name must agree in kind
-and type; a typedef's, a tag's or an enumerator's redefinition is reported, as are
+evaluated through the tables themselves. The attributes a declaration carries are read
+for what they bind: `packed`, `aligned` and `mode` for the layout, `weak`, `weakref`,
+`alias` and `section` for the symbol, and `asm("...")` for its name in the object file.
+Two declarations of a name must agree in kind and type; a typedef's, a tag's or an enumerator's redefinition is reported, as are
 members of incomplete type, arrays of incomplete element type and objects of incomplete
 type. The host's tables (`hearth_frontend::bind`) are vectors and maps; the rules are
 written once for the device's open-addressed tables.
