@@ -152,6 +152,9 @@ def install_toolchains() -> dict:
 
 
 SQLITE_URL = "https://www.sqlite.org/2024/sqlite-amalgamation-3470200.zip"
+# The amalgamation's sqlite3.c as that release holds it, 3.47.2: a run whose download
+# differs measures some other input.
+SQLITE_SHA256 = "b947b84b8c45d1513ecf2df8f46bf099d9f6d7a0acac0928061ddbb4ea6fe54b"
 SQLITE = WORKING / "sqlite-amalgamation-3470200" / "sqlite3.c"
 
 
@@ -185,7 +188,10 @@ def fetch_sqlite() -> Path:
             time.sleep(FETCH_RETRY_SECONDS)
     with zipfile.ZipFile(archive) as zipped:
         zipped.extract("sqlite-amalgamation-3470200/sqlite3.c", WORKING)
-    return WORKING / "sqlite-amalgamation-3470200" / "sqlite3.c"
+    digest = hashlib.sha256(SQLITE.read_bytes()).hexdigest()
+    if digest != SQLITE_SHA256:
+        raise RuntimeError(f"sqlite3.c of the release is not the amalgamation the runs measure: sha256 {digest}, not {SQLITE_SHA256}")
+    return SQLITE
 
 
 def find_baseline() -> Path | None:
@@ -343,6 +349,7 @@ def main() -> int:
         wants_sqlite = mode != "info" or any("sqlite-amalgamation" in str(path) for path in RUN_CONFIG.get("inputs", [])) or find_baseline() is not None
         if wants_sqlite:
             fetch_sqlite()
+            summary["sqlite_sha256"] = SQLITE_SHA256
         host_env = {"HEARTH_SQLITE": str(SQLITE)} if SQLITE.is_file() else {}
         timed_step("host-tests", ["cargo", "test", "--workspace", "--release"], host_env)
         timed_step("build", ["cargo", "build", "--workspace", "--release"], build_env)

@@ -5,6 +5,7 @@ runner, which executes it as a script. Its GPU-dependent parts (the command of t
 clock monitor, the working directory) are replaced for the tests.
 """
 
+import hashlib
 import importlib.util
 import tempfile
 import time
@@ -108,13 +109,16 @@ class ClockAtSample(unittest.TestCase):
         self.assertIsNone(self.session.clock_at_sample(self.rows, 3000))
 
 
+CONTENT = b"int sqlite3_main(void) { return 0; }\n"
+
+
 class Downloader:
     """Stands in for urllib.request.urlopen; `failures` calls raise before any download."""
 
     def __init__(self, folder: Path, failures: int = 0):
         archive = folder / "release.zip"
         with zipfile.ZipFile(archive, "w") as zipped:
-            zipped.writestr("sqlite-amalgamation-3470200/sqlite3.c", "int sqlite3_main(void) { return 0; }\n")
+            zipped.writestr("sqlite-amalgamation-3470200/sqlite3.c", CONTENT)
         self.archive = archive
         self.failures = failures
         self.calls = 0
@@ -142,6 +146,10 @@ class FetchSqlite(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(prefix="hearth-sqlite-")
         self.session = load_session(Path(self.tmp.name))
         self.session.SQLITE = Path(self.tmp.name) / "sqlite-amalgamation-3470200" / "sqlite3.c"
+        # The release the tests download holds a file of their own.
+        digest = mock.patch.object(self.session, "SQLITE_SHA256", hashlib.sha256(CONTENT).hexdigest())
+        digest.start()
+        self.addCleanup(digest.stop)
         log = mock.patch.object(self.session, "log")
         log.start()
         self.addCleanup(log.stop)
@@ -163,6 +171,13 @@ class FetchSqlite(unittest.TestCase):
         # Each attempt is bounded: a session's GPU time is not to wait on a dead socket.
         self.assertEqual(download.timeouts, [self.session.FETCH_TIMEOUT_SECONDS])
         sleep.assert_not_called()
+
+    def test_a_download_of_another_file_is_refused(self):
+        download = self.downloads()
+        digest = mock.patch.object(self.session, "SQLITE_SHA256", "0" * 64)
+        with mock.patch("urllib.request.urlopen", download), digest, mock.patch("time.sleep"):
+            with self.assertRaises(RuntimeError):
+                self.session.fetch_sqlite()
 
     def test_a_failed_download_is_retried(self):
         download = self.downloads(failures=1)
