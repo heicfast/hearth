@@ -13,12 +13,12 @@
 //! This is a developer tool for finding what the preprocessor does not cover yet on
 //! real files; the committed tests are `tests/preprocessor_vs_gcc.rs`.
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 
 use hearth_abi::TokenKind;
 use hearth_frontend::pp::{self, render};
+use hearth_frontend::pp_target::{self as target, gcc_output};
 
 fn tokens_of(text: &str) -> Vec<(TokenKind, String)> {
     let bytes = text.as_bytes();
@@ -39,43 +39,6 @@ fn tokens_of(text: &str) -> Vec<(TokenKind, String)> {
             (token.kind, String::from_utf8_lossy(&spelling).into_owned())
         })
         .collect()
-}
-
-fn gcc_output(args: &[&str], input: Option<&Path>) -> Result<String, String> {
-    let mut command = Command::new("gcc");
-    command.args(args);
-    if let Some(input) = input {
-        command.arg(input);
-    }
-    let output = command.output().map_err(|error| format!("cannot run gcc: {error}"))?;
-    if !output.status.success() {
-        return Err(format!("gcc failed: {}", String::from_utf8_lossy(&output.stderr)));
-    }
-    String::from_utf8(output.stdout).map_err(|_| "gcc output is not UTF-8".to_string())
-}
-
-/// Every `(query, name)` pair in `__has_<query>(<name>)` found in `text`.
-fn has_queries(text: &str, found: &mut BTreeSet<(String, String)>) {
-    for word in text.split("__has_").skip(1) {
-        let Some((query, rest)) = word.split_once('(') else { continue };
-        if !query.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'_') {
-            continue;
-        }
-        let name: String = rest.trim_start().chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
-        if !name.is_empty() {
-            found.insert((query.to_string(), name));
-        }
-    }
-}
-
-fn scan(path: &Path, found: &mut BTreeSet<(String, String)>) {
-    if path.is_dir() {
-        for entry in std::fs::read_dir(path).into_iter().flatten().flatten() {
-            scan(&entry.path(), found);
-        }
-    } else if let Ok(text) = std::fs::read_to_string(path) {
-        has_queries(&text, found);
-    }
 }
 
 fn main() -> ExitCode {
@@ -113,37 +76,19 @@ fn run(file: &Path, standard: &str) -> Result<usize, String> {
     std::fs::create_dir_all(&work).map_err(|error| format!("cannot create {}: {error}", work.display()))?;
     let file = file.canonicalize().map_err(|error| format!("{}: {error}", file.display()))?;
 
-    let predefined = gcc_output(&["-dM", "-E", &format!("-std={standard}"), "-"], None)?;
+    let target::Target { predefined, supported } =
+        target::target(&file, standard, &pp::gcc_include_directories().map_err(|error| error.to_string())?)
+            .map_err(|error| error.to_string())?;
     std::fs::write(work.join("predefined.h"), predefined).map_err(|error| error.to_string())?;
     let main = work.join("main.c");
     std::fs::write(&main, format!("#include \"predefined.h\"\n#include \"{}\"\n", file.display()))
         .map_err(|error| error.to_string())?;
 
-    // gcc's answers to the `__has_*` queries the sources make.
-    let mut queries = BTreeSet::new();
-    has_queries(&std::fs::read_to_string(&main).map_err(|error| error.to_string())?, &mut queries);
-    scan(&file, &mut queries);
-    for directory in ["/usr/include", "/usr/lib/gcc/x86_64-linux-gnu"] {
-        scan(Path::new(directory), &mut queries);
-    }
-    let mut supported = Vec::new();
-    for (query, name) in &queries {
-        let probe = work.join("probe.c");
-        std::fs::write(&probe, format!("#if __has_{query}({name})\nYES\n#endif\n"))
-            .map_err(|error| error.to_string())?;
-        // A query gcc rejects names a builtin it does not have; then it does not
-        // support the name either.
-        if gcc_output(&["-E", "-P"], Some(&probe)).is_ok_and(|output| output.contains("YES")) {
-            supported.push(name.clone());
-        }
-    }
-
-    let gcc = gcc_output(&["-E", "-P", &format!("-std={standard}")], Some(&main))?;
+    let gcc = gcc_output(&["-E", "-P", &format!("-std={standard}")], Some(&main)).map_err(|error| error.to_string())?;
     let expected = tokens_of(&gcc);
 
     let started = std::time::Instant::now();
-    let directories =
-        pp::gcc_include_directories().map_err(|error| format!("cannot list gcc's include directories: {error}"))?;
+    let directories = pp::gcc_include_directories().map_err(|error| error.to_string())?;
     let headers = pp::DiskHeaders { directories };
     let supported: Vec<&str> = supported.iter().map(String::as_str).collect();
     let (expansion, context) = pp::preprocess_with(Box::new(headers), &main.to_string_lossy(), &supported)

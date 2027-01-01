@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand};
 use hearth_frontend::BenchRun;
-use hearth_frontend::pp::DiskHeaders;
 use hearth_frontend::{
     GpuLexer, GpuPreprocessor, Slab, compare_decode, compare_stages, device_shapes, first_mismatch, model_slab,
     model_stages, reference, reference_of_slab, walk_shapes,
@@ -772,16 +771,11 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
         return Err("not a pp-expand command".into());
     };
     let main = inputs.canonicalize()?;
-    // Headers resolve as they do for gcc: beside the main file, then where gcc searches.
-    let mut directories = vec![main.parent().map_or_else(|| PathBuf::from("."), ToOwned::to_owned)];
-    directories.extend(
-        hearth_frontend::pp::gcc_include_directories()
-            .map_err(|error| format!("gcc's include directories: {error}"))?,
-    );
+    // The walk reads the unit as gcc does: gcc's predefined macros, its include
+    // directories and its answers to the `__has_*` queries.
     let walking = Instant::now();
-    let (expansion, walk) =
-        hearth_frontend::pp::preprocess_with(Box::new(DiskHeaders { directories }), &main.to_string_lossy(), &[])
-            .map_err(|error| format!("host walk failed: {error:?}"))?;
+    let (expansion, walk) = hearth_frontend::pp_target::preprocess_as_gcc(&main, "gnu99")
+        .map_err(|error| format!("host walk failed: {error}"))?;
     let walk_ns = nanos(walking.elapsed());
     let (context, module) = hearth_gpu::open_device(cli.device)?;
     let mut preprocessor = GpuPreprocessor::new(&context, &module)?;

@@ -5,6 +5,7 @@ pub mod lex;
 pub mod model;
 pub mod pp;
 pub mod pp_gpu;
+pub mod pp_target;
 pub mod pp_workers;
 pub mod reference;
 

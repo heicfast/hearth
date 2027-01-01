@@ -414,6 +414,9 @@ pub struct HostContext {
     shared_len: u32,
     /// The answers given to `__has_include` so far, for the expansion workers.
     has_includes: Vec<hearth_abi::pp::worker::HasIncludeAnswer>,
+    /// The header a `MissingHeader` error names: the file that included it, the name
+    /// as written, and the line. The error itself carries the line only.
+    missing: Option<(String, String, u32)>,
     /// The result of the expansion.
     output: Vec<PpToken>,
     /// The results of argument expansions.
@@ -445,6 +448,7 @@ impl HostContext {
             supported: Vec::new(),
             shared_len: 0,
             has_includes: Vec::new(),
+            missing: None,
             output: Vec::new(),
             arguments: Vec::new(),
             warnings: Vec::new(),
@@ -564,6 +568,12 @@ impl HostContext {
         &self.supported
     }
 
+    /// The header a `MissingHeader` error named: the including file, the header's
+    /// name as written, and the line of the `#include`.
+    pub fn missing_header(&self) -> Option<(&str, &str, u32)> {
+        self.missing.as_ref().map(|(file, name, line)| (file.as_str(), name.as_str(), *line))
+    }
+
     /// The answers given to `__has_include` and `__has_include_next` during the walk,
     /// sorted by file and operand.
     pub fn has_includes(&self) -> Vec<hearth_abi::pp::worker::HasIncludeAnswer> {
@@ -623,6 +633,7 @@ impl HostContext {
             events: self.events.clone(),
             by_name: self.by_name.clone(),
             has_includes: self.has_includes.clone(),
+            missing: None,
             position: 0,
             segments: Vec::new(),
             supported: self.supported.clone(),
@@ -842,6 +853,7 @@ impl HostContext {
         let after = if next { self.files[self.current].directory.clone() } else { None };
         let line = self.line_of(directive.operands.start());
         let Some(header) = self.headers.resolve(&name, angled, from.as_deref(), after.as_deref()) else {
+            self.missing = Some((self.files[self.current].name.clone(), name, line));
             return Err(PpError::MissingHeader { line });
         };
         if let Some(found) = self.files.iter().position(|file| file.name == header.name) {
@@ -1105,6 +1117,47 @@ pub fn preprocess(headers: Box<dyn Headers>, main: &str) -> Result<(Expansion, H
 }
 
 /// As [`preprocess`], with the names `supported` answering `__has_*` queries.
+/// Why a walk stopped, with what the walk knows about it: the error, and for a
+/// missing header the file that included it and the name as written.
+#[derive(Debug)]
+pub struct WalkError {
+    pub error: PpError,
+    pub missing_header: Option<(String, String, u32)>,
+}
+
+impl std::fmt::Display for WalkError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.missing_header {
+            Some((file, name, line)) => write!(f, "{}:{}: no header {} found ({:?})", file, line, name, self.error),
+            None => write!(f, "{:?}", self.error),
+        }
+    }
+}
+
+/// As [`preprocess_with`], keeping what the walk knows about a missing header.
+pub fn preprocess_detailed(
+    headers: Box<dyn Headers>,
+    main: &str,
+    supported: &[&str],
+) -> Result<(Expansion, HostContext), WalkError> {
+    let mut context = HostContext::new(headers, main);
+    context.set_supported(supported);
+    for (name, builtin) in BUILTINS {
+        context.define_builtin(name, builtin).map_err(|error| WalkError { error, missing_header: None })?;
+    }
+    context.shared_len = context.arena.len() as u32;
+    let header = match context.headers.resolve(main, false, None, None) {
+        Some(header) => header,
+        None => {
+            let error = PpError::MissingHeader { line: 0 };
+            return Err(WalkError { error, missing_header: Some((main.to_string(), main.to_string(), 0)) });
+        }
+    };
+    let file = context.add_file(header).map_err(|error| WalkError { error, missing_header: None })?;
+    context.walk(file).map_err(|error| WalkError { error, missing_header: context.missing.take() })?;
+    Ok(finish(context))
+}
+
 pub fn preprocess_with(
     headers: Box<dyn Headers>,
     main: &str,
@@ -1122,14 +1175,18 @@ pub fn preprocess_with(
     };
     let file = context.add_file(header)?;
     context.walk(file)?;
-    // The context keeps its arena: a worker forked from it shares the builtins'
-    // spellings at its start.
+    Ok(finish(context))
+}
+
+/// The walk's output; the context keeps its arena, which a worker forked from it
+/// shares at its start.
+fn finish(mut context: HostContext) -> (Expansion, HostContext) {
     let expansion = Expansion {
         output: std::mem::take(&mut context.output),
         arena: context.arena.clone(),
         slabs: context.files.iter().map(|file| file.slab.clone()).collect(),
     };
-    Ok((expansion, context))
+    (expansion, context)
 }
 
 /// Preprocesses one source with no headers reachable: the entry point of the
