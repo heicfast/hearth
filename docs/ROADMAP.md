@@ -48,9 +48,17 @@ walk is the reference for the GPU passes.
 - [x] Conditional compilation (`#if`, `#ifdef`, `#ifndef`, `#elif`, `#else`, `#endif`)
       with controlling expressions evaluated by the rules of C, verified against
       `gcc -E` on the same corpus, for one file.
-- [ ] Includes: header search, `#pragma once`, include guards, the walk over several
-      files.
-- [ ] `#line`, predefined macros, the diagnostics of `#error` and `#warning`.
+- [x] Includes: header search through directories the host supplies, `#pragma once`,
+      include guards, `#include_next` (also from a file found by no directory), the
+      walk over several files. With gcc's predefined macros and include directories,
+      the SQLite amalgamation with the system headers expands to the same 687,903
+      tokens from 147 files as `gcc -E` (`hearth-frontend --example pp_check`).
+- [x] `#line`, `__FILE__`, `__INCLUDE_LEVEL__`, `#error` as an error with its line,
+      `#warning` recorded with line, file and text.
+- [ ] The predefined macros of the target; the diagnostic for an unterminated literal.
+- [x] Every file of a translation unit lexed as one slab, each file a region start and
+      restarting the lexical state; `hearth-bench slab --verify` on the corpus in the
+      Kaggle test mode.
 - [ ] The GPU passes (directive decode, skeleton walk, expansion workers) and their
       output compared with the host walk on a T4.
 - [ ] The stage measured on a T4 and compared with the reference's preprocessing in
