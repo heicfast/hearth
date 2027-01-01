@@ -1,0 +1,1494 @@
+//! The types of a function body: a pass over the statements and expressions a body
+//! read into (`hearth_abi::body`, `hearth_abi::expr`) that gives every expression its
+//! type and makes every conversion C applies a node of its own.
+//!
+//! The pass builds a typed tree beside the parse tree: a typed node ([`Typed`]) carries
+//! its type, whether it is an lvalue, the parse node it was read from and its kind with
+//! its operands re-indexed into the typed tree. Where C converts an operand — the
+//! lvalue conversion, the decay of an array or a function designator to a pointer, the
+//! integer promotions, the usual arithmetic conversions, the conversions of an
+//! assignment, an argument or a `return` — the pass inserts an [`Expr::Convert`] node
+//! over the operand, so that nothing in the typed tree is implicit. The statements keep
+//! their places; the typed operands of each statement are kept beside them
+//! ([`Operands`]).
+//!
+//! The bindings of the body are a log the context keeps: a name means its last entry,
+//! and a block's end truncates the log to where the block began. The log holds the
+//! objects, typedefs, enumerators and tags a block declares ([`Scoped`]); the tables'
+//! own lookups see the log first, so the declaration grammar resolves a block's
+//! typedefs and tags through it as the unit's pass resolves the unit's.
+//!
+//! What does not type is reported: an operand of the wrong kind, an assignment to
+//! something that is not a modifiable lvalue, a name that is not bound, a conversion
+//! that does not exist, a call that does not match its prototype.
+
+use crate::TokenKind;
+use crate::bind::{self, BindErrorKind, Scope, SymbolKind, Tables, unqualified};
+use crate::body::{self, ForInit, Stmt};
+use crate::declare::{self, Declaration, NO_NAME, NO_NODE, Span};
+use crate::expr::{self, Arg, Args, Binary, Convert, Expr, NO_ARG, Unary, Value};
+use core::cmp::Ordering;
+
+use crate::types::{self, NO_TYPE, Type, TypeId, TypeKind};
+
+/// The most statements and expressions nested in one another a body may hold.
+pub const MAX_DEPTH: u32 = 1024;
+
+/// Set in [`Local::storage`] for an object declared `register`.
+pub const REGISTER: u8 = 1 << 6;
+
+/// A name's binding in a function body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Local {
+    pub ty: TypeId,
+    /// The `STATIC`, `EXTERN` and `REGISTER` flags of `hearth_abi::declare`.
+    pub storage: u8,
+    /// The initializer's record in the initializer table, for an object the body
+    /// initializes; [`NO_NODE`] for none.
+    pub initializer: u32,
+}
+
+/// An entry of a body's scope log: what a block declared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scoped {
+    /// An object or a function of the block.
+    Object(Local),
+    /// A typedef the block declares, and its type; [`NO_TYPE`] while the grammar has
+    /// read its name but not yet its declaration.
+    Typedef(TypeId),
+    /// A tag the block declares, and its type.
+    Tag(TypeId),
+    /// The value of an enumerator the block declares, whose type is the value's kind.
+    Constant(Value),
+}
+
+/// A typed expression node: its type, whether it is an lvalue, its kind with its
+/// operands in the typed tree, and, for a statement expression, the compound statement
+/// that is its statements ([`body::NO_STMT`] for every other node).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Typed {
+    pub ty: TypeId,
+    pub lvalue: bool,
+    pub node: Expr,
+    pub block: u32,
+}
+
+/// The typed operands of a statement, in the order its parse node names them: the
+/// expression of an expression statement; the condition of an `if`, a `while`, a
+/// `do` or a `switch`; the initial expression, the condition and the step of a `for`;
+/// the value of a `case` or a `return`; the value of a statement expression's block.
+/// [`NO_NODE`] for a place the statement has not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Operands {
+    pub first: u32,
+    pub second: u32,
+    pub third: u32,
+}
+
+impl Operands {
+    /// No operand.
+    pub const NONE: Operands = Operands { first: NO_NODE, second: NO_NODE, third: NO_NODE };
+
+    /// One operand.
+    pub const fn one(first: u32) -> Operands {
+        Operands { first, ..Operands::NONE }
+    }
+}
+
+/// What went wrong typing a body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SemaError {
+    pub kind: SemaErrorKind,
+    /// The token the error is at.
+    pub at: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SemaErrorKind {
+    /// A name that no declaration binds.
+    Unbound(u64),
+    /// A typedef's name used where a value is wanted.
+    TypeNameAsValue(u64),
+    /// Something that is not an lvalue where one must be: the operand of `&`, of an
+    /// assignment or of `++`.
+    NotAnLvalue,
+    /// The address of an object declared `register`, which cannot be taken.
+    AddressOfRegister,
+    /// An lvalue of a `const` type, an array, a function or an incomplete type where a
+    /// modifiable lvalue must be.
+    NotModifiable,
+    /// A value of a structure, union or `void` type where a scalar must be.
+    NotScalar,
+    /// A value of a floating-point type where an integer must be.
+    NotInteger,
+    /// An operand of a type the construct does not take.
+    WrongOperand(&'static str),
+    /// Two operands of types that do not go together.
+    IncompatibleOperands,
+    /// A conversion the language does not have: a floating-point value to a pointer,
+    /// an integer that is not a null pointer constant to a pointer, a pointer to a
+    /// floating-point type, or a structure to a different one.
+    BadConversion,
+    /// A call of something that is not a function, or arguments that do not match a
+    /// prototype.
+    BadCall(&'static str),
+    /// A `return` of a value the function does not return, or without one it does.
+    BadReturn,
+    /// A `goto` to a label the body does not have.
+    UnknownLabel(u64),
+    /// A `case` whose value is not an integer constant expression.
+    BadCase,
+    /// A constant whose spelling does not read.
+    MalformedConstant,
+    /// A declaration of the body the binding pass could not bind.
+    Declaration(BindErrorKind),
+    /// The statements of a statement expression, which the grammar could not read.
+    Statement(body::BodyErrorKind),
+    /// A string literal that does not read.
+    String(expr::StringError),
+    /// An initializer's expression the grammar could not read.
+    Expression(expr::ExprErrorKind),
+    /// A construct the pass does not type yet.
+    Unsupported(&'static str),
+    /// Statements and expressions nested deeper than [`MAX_DEPTH`].
+    TooDeep,
+    /// A table has no room for another record.
+    OutOfStorage,
+}
+
+type Typed_<T> = Result<T, SemaError>;
+
+/// The tables the pass reads and writes: the binding pass's tables, the body's, a
+/// typed-node table with its arguments and the statements' typed operands, and the log
+/// of the body's bindings.
+pub trait Context: Tables + body::Context {
+    /// Appends a typed node read from the parse node `from`; [`None`] without room.
+    fn push_typed(&mut self, from: u32, typed: Typed) -> Option<u32>;
+    fn typed(&self, index: u32) -> Typed;
+    /// The parse node the typed node `index` was read from.
+    fn typed_from(&self, index: u32) -> u32;
+    /// Appends the typed argument `node` after the argument `after` of its call or
+    /// initializer ([`expr::NO_ARG`] for the first) and returns its index; [`None`]
+    /// without room. As the parse table's, the entries are linked: a call nested in an
+    /// argument or an item appends entries of its own between them.
+    fn push_typed_arg(&mut self, node: u32, after: u32) -> Option<u32>;
+    fn typed_arg(&self, index: u32) -> Arg;
+    /// Makes the typed argument `after` lead to `next`.
+    fn link_typed_arg(&mut self, after: u32, next: u32);
+    /// Sets the typed operands of the statement `at`.
+    fn set_operands(&mut self, at: u32, operands: Operands);
+    /// The tokens the parse node `index` was read from.
+    fn expr_tokens(&self, index: u32) -> Span;
+    /// The record of the block declaration `index`, as [`body::Context::push_declaration`]
+    /// kept it.
+    fn body_declaration(&self, index: u32) -> Declaration;
+    fn stmt(&self, index: u32) -> Stmt;
+    /// The statement after `index` in its block.
+    fn next_stmt(&self, index: u32) -> u32;
+    /// Appends a binding to the log of the body's bindings.
+    fn bind_scoped(&mut self, name: u64, scoped: Scoped);
+    /// The last binding of `name` in the log that is not a tag's.
+    fn scoped(&self, name: u64) -> Option<Scoped>;
+    /// Reads the compound statement of the tokens `span` into the statement table and
+    /// returns it: a statement expression's statements, read as the pass reaches them.
+    fn read_block(&mut self, span: Span) -> Result<u32, body::BodyError>;
+    /// Reads the expression of the tokens `span` into the parse tree and returns its root.
+    fn read_expression(&mut self, span: Span) -> Result<u32, expr::ExprError>;
+    /// Sets the typed arguments of the initializer `initializer`: the converted value of
+    /// one that is not braced, the values of the items of one that is, linked in order.
+    fn set_initializer_types(&mut self, initializer: u32, args: Args);
+}
+
+/// Types the body `body`, a compound statement, of the function of type `function`:
+/// every expression of every statement, resolving names through the body's scopes and
+/// the unit's bindings. The parameters are bound in the body's outermost scope, as C
+/// declares them.
+pub fn type_body<T: Context>(tables: &mut T, function: TypeId, body: u32) -> Result<(), SemaError> {
+    let function = tables.ty(function);
+    let mut pass = Pass { returns: function.target, switch: NO_TYPE, root: body, depth: 0 };
+    tables.clear_scopes();
+    for index in function.record..function.record + function.record_len {
+        let param = tables.param(index);
+        if param.name != NO_NAME {
+            tables.bind_scoped(param.name, Scoped::Object(Local { ty: param.ty, storage: 0, initializer: NO_NODE }));
+        }
+    }
+    let Stmt::Compound { first, .. } = tables.stmt(body) else {
+        return Err(SemaError {
+            kind: SemaErrorKind::Unsupported("a body that is not a block"),
+            at: tables.stmt_tokens(body).start,
+        });
+    };
+    block(&mut pass, tables, first)
+}
+
+/// The type of the expression `root` as written, for a `sizeof` or an `_Alignof` of
+/// it in a constant expression: the expression is typed as a body's would be, with the
+/// scopes open at the time, and keeps the type it has before any conversion.
+pub fn type_expression<T: Context>(tables: &mut T, root: u32) -> Result<TypeId, SemaError> {
+    let mut pass = Pass { returns: TypeKind::Void as TypeId, switch: NO_TYPE, root: body::NO_STMT, depth: 0 };
+    let value = expression(&mut pass, tables, root)?;
+    Ok(value.ty)
+}
+
+/// An expression as typed so far: its typed node, the parse node it was read from, its
+/// type and whether it is an lvalue.
+#[derive(Debug, Clone, Copy)]
+struct Val {
+    node: u32,
+    from: u32,
+    ty: TypeId,
+    lvalue: bool,
+}
+
+/// Types the statements and expressions of a function body over the tables.
+struct Pass {
+    /// The type the function returns.
+    returns: TypeId,
+    /// The promoted type of the operand of the `switch` whose body is being typed.
+    switch: TypeId,
+    /// The body's compound statement, where a label is looked for.
+    root: u32,
+    depth: u32,
+}
+
+impl Pass {
+    fn error(&self, kind: SemaErrorKind, at: u32) -> SemaError {
+        SemaError { kind, at }
+    }
+}
+
+/// Types the statements of a block from `first`, each statement's expressions typed
+/// into the typed tree and its operands recorded.
+fn block<T: Context>(pass: &mut Pass, tables: &mut T, first: u32) -> Typed_<()> {
+    let mut at = first;
+    while at != body::NO_STMT {
+        statement(pass, tables, at)?;
+        at = tables.next_stmt(at);
+    }
+    Ok(())
+}
+
+/// Types the statement `at`; its nesting is bounded.
+fn statement<T: Context>(pass: &mut Pass, tables: &mut T, at: u32) -> Typed_<()> {
+    if pass.depth == MAX_DEPTH {
+        return Err(pass.error(SemaErrorKind::TooDeep, tables.stmt_tokens(at).start));
+    }
+    pass.depth += 1;
+    let found = statement_inner(pass, tables, at);
+    pass.depth -= 1;
+    found
+}
+
+fn statement_inner<T: Context>(pass: &mut Pass, tables: &mut T, at: u32) -> Typed_<()> {
+    match tables.stmt(at) {
+        Stmt::Compound { first, .. } => {
+            tables.open_scope();
+            let found = block(pass, tables, first);
+            tables.close_scope();
+            found
+        }
+        Stmt::Expr { root, .. } => {
+            let value = rvalue(pass, tables, root)?;
+            tables.set_operands(at, Operands::one(value.node));
+            Ok(())
+        }
+        Stmt::Decl { declaration, .. } => bind_declaration(pass, tables, declaration),
+        Stmt::If { cond, then, otherwise, .. } => {
+            let value = scalar(pass, tables, cond)?;
+            tables.set_operands(at, Operands::one(value.node));
+            statement(pass, tables, then)?;
+            match otherwise {
+                Some(otherwise) => statement(pass, tables, otherwise),
+                None => Ok(()),
+            }
+        }
+        Stmt::While { cond, body, .. } | Stmt::DoWhile { cond, body, .. } => {
+            let value = scalar(pass, tables, cond)?;
+            tables.set_operands(at, Operands::one(value.node));
+            statement(pass, tables, body)
+        }
+        Stmt::For { init, cond, step, body, .. } => {
+            let (mut operands, closed) = match init {
+                Some(ForInit::Decl { declaration, .. }) => {
+                    tables.open_scope();
+                    bind_declaration(pass, tables, declaration)?;
+                    (Operands::NONE, true)
+                }
+                Some(ForInit::Expr(root)) => (Operands::one(rvalue(pass, tables, root)?.node), false),
+                None => (Operands::NONE, false),
+            };
+            if let Some(cond) = cond {
+                operands.second = scalar(pass, tables, cond)?.node;
+            }
+            if let Some(step) = step {
+                operands.third = rvalue(pass, tables, step)?.node;
+            }
+            tables.set_operands(at, operands);
+            let found = statement(pass, tables, body);
+            if closed {
+                tables.close_scope();
+            }
+            found
+        }
+        Stmt::Switch { cond, body, .. } => {
+            let value = rvalue(pass, tables, cond)?;
+            integer(pass, tables, value, cond)?;
+            let promoted = promote(pass, tables, value)?;
+            let outer = pass.switch;
+            pass.switch = tables.typed(promoted.node).ty;
+            tables.set_operands(at, Operands::one(promoted.node));
+            let found = statement(pass, tables, body);
+            pass.switch = outer;
+            found
+        }
+        Stmt::Case { value, body, .. } => {
+            let found = rvalue(pass, tables, value)?;
+            integer(pass, tables, found, value)?;
+            if expr::evaluate(&mut *tables, value).is_err() {
+                return Err(pass.error(SemaErrorKind::BadCase, tables.expr_tokens(value).start));
+            }
+            let ty = tables.typed(found.node).ty;
+            let converted =
+                convert(pass, tables, found.node, ty, pass.switch, Convert::Assign, tables.expr_tokens(value).start)?;
+            tables.set_operands(at, Operands::one(converted));
+            statement(pass, tables, body)
+        }
+        Stmt::Default { body, .. } => statement(pass, tables, body),
+        Stmt::Return { value, .. } => {
+            let at_value = tables.stmt_tokens(at).start;
+            let returns = bare(tables, pass.returns);
+            let operands = match value {
+                None if returns.kind == TypeKind::Void => Operands::NONE,
+                None => return Err(pass.error(SemaErrorKind::BadReturn, at_value)),
+                Some(value) => {
+                    if returns.kind == TypeKind::Void {
+                        return Err(pass.error(SemaErrorKind::BadReturn, at_value));
+                    }
+                    let found = rvalue(pass, tables, value)?;
+                    let converted = assign(pass, tables, found, pass.returns, tables.expr_tokens(value).start)?;
+                    Operands::one(converted)
+                }
+            };
+            tables.set_operands(at, operands);
+            Ok(())
+        }
+        Stmt::Goto(name, tokens) => {
+            if !has_label(tables, pass.root, name) {
+                return Err(pass.error(SemaErrorKind::UnknownLabel(name), tokens.start));
+            }
+            Ok(())
+        }
+        Stmt::Label(_, labeled, ..) => statement(pass, tables, labeled),
+        Stmt::Break(..) | Stmt::Continue(..) | Stmt::Null(..) | Stmt::Asm(..) => Ok(()),
+    }
+}
+
+/// Binds the block declaration `declaration`: its enumerators, typedefs and tags to the
+/// scope's log, its objects with their types and initializers, and its assertions.
+fn bind_declaration<T: Context>(pass: &mut Pass, tables: &mut T, declaration: u32) -> Typed_<()> {
+    let record = tables.body_declaration(declaration);
+    let is_typedef = record.specs != NO_NODE && tables.specifier(record.specs).storage & declare::TYPEDEF != 0;
+    let specs = if record.specs == NO_NODE { None } else { Some(tables.specifier(record.specs)) };
+    let storage = specs.map_or(0, |specs| specs.storage | (u8::from(specs.register_) * REGISTER))
+        & (declare::EXTERN | declare::STATIC | REGISTER);
+    let before = tables.enumerator_count();
+    // An initializer the pass cannot type is kept, and reported once the record is
+    // bound: the callback cannot stop the binding.
+    let mut fault = None;
+    bind::bind_record(tables, record, declaration, Scope::Block, &mut |tables, at, ty| {
+        let init = tables.init_declarator(at);
+        let name = tables.declarator(init.declarator).name;
+        if !is_typedef && name != NO_NAME {
+            let local = Local { ty, storage, initializer: init.initializer };
+            tables.bind_scoped(name, Scoped::Object(local));
+            // The object is in scope from its declarator on, as its initializer may
+            // name it: `int a = a + 1;` reads it (undefined, but typed).
+            if init.initializer != NO_NODE && fault.is_none() {
+                fault = initializer(pass, tables, init.initializer, ty).err();
+            }
+        }
+    })
+    .map_err(|found| pass.error(SemaErrorKind::Declaration(found.kind), found.at))?;
+    if let Some(found) = fault {
+        return Err(found);
+    }
+    for index in before..tables.enumerator_count() {
+        let enumerator = tables.enumerator(index);
+        let value = Value { bits: enumerator.value as u64, kind: tables.ty(enumerator.ty).kind as u8 };
+        tables.bind_scoped(enumerator.name, Scoped::Constant(value));
+    }
+    Ok(())
+}
+
+/// Types the initializer `which` of an object of the type `ty`: a value that is not
+/// braced is converted to the object's type as an assignment does, except a string
+/// literal that initializes an array of its element type, which fills it; the items of
+/// a braced one are typed as the values they are, their conversion to their element's
+/// type being the initializer writer's.
+fn initializer<T: Context>(pass: &mut Pass, tables: &mut T, which: u32, ty: TypeId) -> Typed_<()> {
+    let record = tables.initializer(which);
+    let first = if !record.braced {
+        let root = tables
+            .read_expression(record.span)
+            .map_err(|found| pass.error(SemaErrorKind::Expression(found.kind), found.at))?;
+        let at = record.span.start;
+        let literal = matches!(tables.expr(root), Expr::Str(_)) && bare(tables, ty).kind == TypeKind::Array;
+        let node = if literal {
+            expression(pass, tables, root)?.node
+        } else {
+            let value = rvalue(pass, tables, root)?;
+            assign(pass, tables, value, ty, at)?
+        };
+        tables.push_typed_arg(node, NO_ARG).ok_or_else(|| pass.error(SemaErrorKind::OutOfStorage, at))?
+    } else {
+        items(pass, tables, record.span)?.0
+    };
+    let count = linked_count(tables, first);
+    tables.set_initializer_types(which, Args { first, count });
+    Ok(())
+}
+
+/// The entries of the linked list of typed arguments from `first`.
+fn linked_count<T: Context>(tables: &T, first: u32) -> u32 {
+    let mut count = 0u32;
+    let mut at = first;
+    while at != NO_ARG {
+        count += 1;
+        at = tables.typed_arg(at).next;
+    }
+    count
+}
+
+/// Types the items of the braced initializer of the tokens `span`, each as the value it
+/// is; a nested braced item's items in turn. The typed arguments of the items are
+/// linked in order, from the first entry to the last.
+fn items<T: Context>(pass: &mut Pass, tables: &mut T, span: Span) -> Typed_<(u32, u32)> {
+    // Past the `{`; an empty initializer ends at once.
+    let (mut first, mut last) = (NO_ARG, NO_ARG);
+    let mut at = span.start + 1;
+    while at < span.end && tables.kind(at) != TokenKind::RBrace {
+        // A designator, `.name`, `[expression]` or both, ends at its `=`.
+        while matches!(tables.kind(at), TokenKind::Period | TokenKind::LBracket) {
+            at = group_end(tables, at)?;
+        }
+        if tables.kind(at) == TokenKind::Assign {
+            at += 1;
+        }
+        let end = item_end(tables, at, span.end)?;
+        let inner = Span { start: at, end };
+        let node = if tables.kind(at) == TokenKind::LBrace {
+            let (nested_first, nested_last) = items(pass, tables, inner)?;
+            if first == NO_ARG {
+                first = nested_first;
+            } else {
+                link(tables, last, nested_first);
+            }
+            last = nested_last;
+            None
+        } else {
+            let root = tables
+                .read_expression(inner)
+                .map_err(|found| pass.error(SemaErrorKind::Expression(found.kind), found.at))?;
+            Some(rvalue(pass, tables, root)?.node)
+        };
+        if let Some(node) = node {
+            last = tables.push_typed_arg(node, last).ok_or_else(|| pass.error(SemaErrorKind::OutOfStorage, at))?;
+            if first == NO_ARG {
+                first = last;
+            }
+        }
+        at = end;
+        if tables.kind(at) == TokenKind::Comma {
+            at += 1;
+        }
+    }
+    Ok((first, last))
+}
+
+/// Makes `next` follow the typed argument `after` in its list.
+fn link<T: Context>(tables: &mut T, after: u32, next: u32) {
+    let mut at = after;
+    while tables.typed_arg(at).next != NO_ARG {
+        at = tables.typed_arg(at).next;
+    }
+    tables.link_typed_arg(at, next);
+}
+
+/// The token after the bracket group or designator at `at`, which is one of `(`, `[`
+/// or `.` followed by a name.
+fn group_end<T: Context>(tables: &mut T, at: u32) -> Typed_<u32> {
+    let (open, close) = match tables.kind(at) {
+        TokenKind::LParen => (TokenKind::LParen, TokenKind::RParen),
+        TokenKind::LBracket => (TokenKind::LBracket, TokenKind::RBracket),
+        _ => return Ok(at + 2),
+    };
+    let mut depth = 0u32;
+    let mut at = at;
+    loop {
+        match tables.kind(at) {
+            kind if kind == open => depth += 1,
+            kind if kind == close => {
+                depth -= 1;
+                if depth == 0 {
+                    return Ok(at + 1);
+                }
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+}
+
+/// The token after the item at `at`: the `,` or `}` that ends it, outside every bracket
+/// of its own.
+fn item_end<T: Context>(tables: &mut T, at: u32, end: u32) -> Typed_<u32> {
+    let mut depth = 0u32;
+    let mut at = at;
+    while at < end {
+        match tables.kind(at) {
+            TokenKind::Comma | TokenKind::RBrace if depth == 0 => return Ok(at),
+            TokenKind::LBrace | TokenKind::LBracket | TokenKind::LParen => depth += 1,
+            TokenKind::RBrace | TokenKind::RBracket | TokenKind::RParen => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        at += 1;
+    }
+    Ok(end)
+}
+
+/// Whether the statements of the block rooted at `root` label `name`.
+fn has_label<T: Context>(tables: &T, at: u32, name: u64) -> bool {
+    let stmt = tables.stmt(at);
+    if let Stmt::Label(labeled, ..) = stmt
+        && labeled == name
+    {
+        return true;
+    }
+    let body = |body| has_label(tables, body, name);
+    match stmt {
+        Stmt::Compound { first, .. } => {
+            let mut next = first;
+            while next != body::NO_STMT {
+                if has_label(tables, next, name) {
+                    return true;
+                }
+                next = tables.next_stmt(next);
+            }
+            false
+        }
+        Stmt::If { then, otherwise, .. } => body(then) || otherwise.is_some_and(body),
+        Stmt::While { body: inner, .. }
+        | Stmt::DoWhile { body: inner, .. }
+        | Stmt::For { body: inner, .. }
+        | Stmt::Switch { body: inner, .. }
+        | Stmt::Case { body: inner, .. }
+        | Stmt::Default { body: inner, .. }
+        | Stmt::Label(_, inner, ..) => body(inner),
+        _ => false,
+    }
+}
+
+fn out_of_storage(at: u32) -> SemaError {
+    SemaError { kind: SemaErrorKind::OutOfStorage, at }
+}
+
+/// The type `ty` without its qualifiers.
+fn bare<T: Tables>(tables: &T, ty: TypeId) -> Type {
+    tables.ty(unqualified(tables, ty))
+}
+
+/// Appends the type to the table.
+fn add<T: Tables>(tables: &mut T, ty: Type, at: u32) -> Typed_<TypeId> {
+    tables.add_type(ty).ok_or(out_of_storage(at))
+}
+
+/// The member `name` of the structure or union `record`, through a member that is a
+/// structure or union without a name.
+pub fn member<T: Tables>(tables: &T, record: TypeId, name: u64) -> Option<types::Member> {
+    let ty = tables.ty(record);
+    tables.members(ty.record, ty.record_len).iter().find_map(|found| {
+        if found.name == name {
+            Some(*found)
+        } else if found.name == NO_NAME && matches!(bare(tables, found.ty).kind, TypeKind::Struct | TypeKind::Union) {
+            member(tables, unqualified(tables, found.ty), name)
+        } else {
+            None
+        }
+    })
+}
+
+/// The type both promoted operands of an arithmetic operator take: the one of greater
+/// rank, the floating one over an integer one, and for integers of equal rank the
+/// unsigned one.
+fn common(a: Type, b: Type) -> TypeId {
+    if a.kind == b.kind {
+        return a.kind as TypeId;
+    }
+    if a.is_floating() || b.is_floating() {
+        let (high, low) = if rank(a.kind) >= rank(b.kind) { (a, b) } else { (b, a) };
+        return if high.is_floating() { high.kind } else { low.kind } as TypeId;
+    }
+    match rank(a.kind).cmp(&rank(b.kind)) {
+        Ordering::Greater => wider(a, b),
+        Ordering::Less => wider(b, a),
+        Ordering::Equal if a.is_signed() == b.is_signed() => a.kind as TypeId,
+        Ordering::Equal => unsigned(a.kind) as TypeId,
+    }
+}
+
+/// The type of two integer operands of different rank, `high` the one of greater rank:
+/// it, unless it is signed and of no more width than the unsigned `low`, when the
+/// unsigned type of its rank holds both.
+fn wider(high: Type, low: Type) -> TypeId {
+    (if high.is_signed() && !low.is_signed() && high.size <= low.size { unsigned(high.kind) } else { high.kind })
+        as TypeId
+}
+
+/// The rank of a promoted integer or floating type.
+fn rank(kind: TypeKind) -> u8 {
+    use TypeKind::*;
+    match kind {
+        Char | SChar | UChar => 2,
+        Short | UShort => 3,
+        Int | UInt => 4,
+        Long | ULong => 5,
+        LongLong | ULongLong => 6,
+        Int128 | UInt128 => 7,
+        Float => 10,
+        Double => 11,
+        LongDouble => 12,
+        Float128 | Float32x | Float64x => 13,
+        _ => 0,
+    }
+}
+
+/// The unsigned type of the same width.
+fn unsigned(kind: TypeKind) -> TypeKind {
+    use TypeKind::*;
+    match kind {
+        Char | SChar => UChar,
+        Short => UShort,
+        Int => UInt,
+        Long => ULong,
+        LongLong => ULongLong,
+        Int128 => UInt128,
+        other => other,
+    }
+}
+
+/// Whether the pointees of two pointers may be compared or assigned: compatible types
+/// without their qualifiers, or `void` on either side.
+fn pointees_agree<T: Tables>(tables: &T, a: TypeId, b: TypeId) -> bool {
+    a == TypeKind::Void as TypeId || b == TypeKind::Void as TypeId || bind::compatible(tables, a, b)
+}
+
+/// Appends the typed node of the parse node `from`: its kind, with its operands in the
+/// typed tree.
+fn put<T: Context>(pass: &Pass, tables: &mut T, from: u32, ty: TypeId, lvalue: bool, node: Expr) -> Typed_<Val> {
+    let at = tables.expr_tokens(from).start;
+    let typed = Typed { ty, lvalue, node, block: body::NO_STMT };
+    let index = tables.push_typed(from, typed).ok_or_else(|| pass.error(SemaErrorKind::OutOfStorage, at))?;
+    Ok(Val { node: index, from, ty, lvalue })
+}
+
+/// Converts the typed node `node`, of the type `from`, to `target`: a node of the kind
+/// `convert` over it, or `node` itself when its type already is the target's.
+fn convert<T: Context>(
+    pass: &Pass,
+    tables: &mut T,
+    node: u32,
+    from: TypeId,
+    target: TypeId,
+    convert: Convert,
+    at: u32,
+) -> Typed_<u32> {
+    if unqualified(tables, from) == target {
+        return Ok(node);
+    }
+    let typed = Typed { ty: target, lvalue: false, node: Expr::Convert(convert, node), block: body::NO_STMT };
+    let source = tables.typed_from(node);
+    tables.push_typed(source, typed).ok_or_else(|| pass.error(SemaErrorKind::OutOfStorage, at))
+}
+
+/// Reads the value of the expression `value`, an lvalue or of a qualified type: the
+/// node of the lvalue conversion over it, of the type without its qualifiers.
+fn read<T: Context>(pass: &Pass, tables: &mut T, value: Val, at: u32) -> Typed_<Val> {
+    let ty = unqualified(tables, value.ty);
+    let node = tables
+        .push_typed(
+            value.from,
+            Typed { ty, lvalue: false, node: Expr::Convert(Convert::Lvalue, value.node), block: body::NO_STMT },
+        )
+        .ok_or_else(|| pass.error(SemaErrorKind::OutOfStorage, at))?;
+    Ok(Val { node, from: value.from, ty, lvalue: false })
+}
+
+/// The value of the expression `from` ([`value_of`]).
+fn rvalue<T: Context>(pass: &mut Pass, tables: &mut T, from: u32) -> Typed_<Val> {
+    let value = expression(pass, tables, from)?;
+    value_of(pass, tables, value, tables.expr_tokens(from).start)
+}
+
+/// The value of the expression `from`, which must be a scalar: arithmetic or a pointer.
+fn scalar<T: Context>(pass: &mut Pass, tables: &mut T, from: u32) -> Typed_<Val> {
+    let value = rvalue(pass, tables, from)?;
+    let ty = bare(tables, value.ty);
+    if !ty.is_arithmetic() && ty.kind != TypeKind::Pointer {
+        return Err(pass.error(SemaErrorKind::NotScalar, tables.expr_tokens(from).start));
+    }
+    Ok(value)
+}
+
+/// Checks that the value `value`, the expression `from`, is of an integer type, and
+/// returns the type.
+fn integer<T: Context>(pass: &Pass, tables: &T, value: Val, from: u32) -> Typed_<TypeId> {
+    if !bare(tables, value.ty).is_integer() {
+        return Err(pass.error(SemaErrorKind::NotInteger, tables.expr_tokens(from).start));
+    }
+    Ok(value.ty)
+}
+
+/// The integer promotions of the value `value`, of an integer type: the node itself
+/// when its type needs none, else one of the promoted type over it.
+fn promote<T: Context>(pass: &Pass, tables: &mut T, value: Val) -> Typed_<Val> {
+    let target = match bare(tables, value.ty).kind {
+        TypeKind::Bool
+        | TypeKind::Char
+        | TypeKind::SChar
+        | TypeKind::UChar
+        | TypeKind::Short
+        | TypeKind::UShort
+        | TypeKind::Enum => TypeKind::Int as TypeId,
+        _ => return Ok(value),
+    };
+    let at = tables.expr_tokens(value.from).start;
+    let node = convert(pass, tables, value.node, value.ty, target, Convert::Promote, at)?;
+    Ok(Val { node, from: value.from, ty: target, lvalue: false })
+}
+
+/// The usual arithmetic conversions of two arithmetic values: their nodes, both of
+/// their common type.
+fn usual<T: Context>(pass: &Pass, tables: &mut T, left: Val, right: Val, at: u32) -> Typed_<(u32, u32, TypeId)> {
+    let left = promote(pass, tables, left)?;
+    let right = promote(pass, tables, right)?;
+    let target = common(bare(tables, left.ty), bare(tables, right.ty));
+    let left = convert(pass, tables, left.node, left.ty, target, Convert::Arithmetic, at)?;
+    let right = convert(pass, tables, right.node, right.ty, target, Convert::Arithmetic, at)?;
+    Ok((left, right, target))
+}
+
+/// The default argument promotions of a value: the integer promotions, and `float` to
+/// `double`.
+fn default_argument<T: Context>(pass: &Pass, tables: &mut T, value: Val) -> Typed_<Val> {
+    let value = promote(pass, tables, value)?;
+    if bare(tables, value.ty).kind == TypeKind::Float {
+        let at = tables.expr_tokens(value.from).start;
+        let node = convert(pass, tables, value.node, value.ty, TypeKind::Double as TypeId, Convert::Promote, at)?;
+        return Ok(Val { node, from: value.from, ty: TypeKind::Double as TypeId, lvalue: false });
+    }
+    Ok(value)
+}
+
+/// Whether the value is a null pointer constant: an integer constant expression of
+/// value zero, or such a constant cast to `void *`.
+fn is_null_pointer<T: Context>(tables: &mut T, value: &Val) -> bool {
+    let ty = bare(tables, value.ty);
+    let zero = matches!(expr::evaluate(&mut *tables, value.from), Ok(found) if found.bits == 0);
+    match tables.expr(value.from) {
+        Expr::Cast(..) => {
+            ty.kind == TypeKind::Pointer && unqualified(tables, ty.target) == TypeKind::Void as TypeId && zero
+        }
+        _ => ty.is_integer() && zero,
+    }
+}
+
+/// Converts the value `right` to the type `target` as an assignment does, when the
+/// language has the conversion; the converted node.
+fn assign<T: Context>(pass: &Pass, tables: &mut T, right: Val, target: TypeId, at: u32) -> Typed_<u32> {
+    let from = bare(tables, right.ty);
+    let to = bare(tables, target);
+    let record = |ty: Type| matches!(ty.kind, TypeKind::Struct | TypeKind::Union);
+    let pointer = from.kind == TypeKind::Pointer
+        && to.kind == TypeKind::Pointer
+        && pointees_agree(tables, unqualified(tables, from.target), unqualified(tables, to.target));
+    let allowed = from.is_arithmetic() && to.is_arithmetic()
+        || pointer
+        || from.kind == TypeKind::Pointer && to.kind == TypeKind::Bool
+        || is_null_pointer(tables, &right) && to.kind == TypeKind::Pointer
+        || record(from) && unqualified(tables, right.ty) == unqualified(tables, target);
+    if !allowed {
+        return Err(pass.error(SemaErrorKind::BadConversion, at));
+    }
+    convert(pass, tables, right.node, right.ty, unqualified(tables, target), Convert::Assign, at)
+}
+
+/// The expression `from` as a modifiable lvalue: an lvalue of an unqualified, complete
+/// type that is neither an array nor a function, and not of an object declared
+/// `register` when its address is taken.
+fn modifiable<T: Context>(pass: &mut Pass, tables: &mut T, from: u32) -> Typed_<Val> {
+    let value = expression(pass, tables, from)?;
+    let at = tables.expr_tokens(from).start;
+    let ty = tables.ty(value.ty);
+    if !value.lvalue {
+        return Err(pass.error(SemaErrorKind::NotAnLvalue, at));
+    }
+    // `volatile` and `restrict` do not keep an lvalue from being assigned to; `const`
+    // does.
+    if ty.qualifiers & types::QUAL_CONST != 0
+        || matches!(ty.kind, TypeKind::Array | TypeKind::Function)
+        || !ty.is_complete()
+    {
+        return Err(pass.error(SemaErrorKind::NotModifiable, at));
+    }
+    Ok(value)
+}
+
+/// Types the expression `from` as the parse tree gives it, bottom-up: its typed node,
+/// its type and whether it is an lvalue. Conversions the context asks for are nodes
+/// over it; this node is the expression's own.
+fn expression<T: Context>(pass: &mut Pass, tables: &mut T, from: u32) -> Typed_<Val> {
+    let at = tables.expr_tokens(from).start;
+    if pass.depth == MAX_DEPTH {
+        return Err(pass.error(SemaErrorKind::TooDeep, at));
+    }
+    pass.depth += 1;
+    let found = expression_inner(pass, tables, from, at);
+    pass.depth -= 1;
+    found
+}
+
+fn expression_inner<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, at: u32) -> Typed_<Val> {
+    let parsed = tables.expr(from);
+    match parsed {
+        Expr::Int(span) => {
+            let found = expr::integer(tables.spelling(span.start))
+                .ok_or_else(|| pass.error(SemaErrorKind::MalformedConstant, at))?;
+            put(pass, tables, from, u32::from(found.kind), false, parsed)
+        }
+        Expr::Char(span) => {
+            let found = expr::character(tables.spelling(span.start))
+                .ok_or_else(|| pass.error(SemaErrorKind::MalformedConstant, at))?;
+            put(pass, tables, from, u32::from(found.kind), false, parsed)
+        }
+        Expr::Float(span) => {
+            let found = expr::floating(tables.spelling(span.start))
+                .ok_or_else(|| pass.error(SemaErrorKind::MalformedConstant, at))?;
+            put(pass, tables, from, found.1 as TypeId, false, parsed)
+        }
+        Expr::Str(span) => {
+            // The array of the literals' characters and the terminator, of the
+            // element type the prefix gives.
+            let (mut count, mut element) = (0u32, TypeKind::Char as TypeId);
+            for literal in span.start..span.end {
+                let found = expr::string_length(tables.spelling(literal))
+                    .map_err(|found| pass.error(SemaErrorKind::String(found), tables.expr_tokens(literal).start))?;
+                count += found.0 as u32;
+                element = u32::from(found.1);
+            }
+            let under = tables.ty(element);
+            let ty = add(tables, Type::array(element, count + 1, under.size, under.align), at)?;
+            put(pass, tables, from, ty, true, parsed)
+        }
+        Expr::Ident(name) => {
+            let (ty, lvalue) = match tables.scoped(name) {
+                Some(Scoped::Typedef(_)) => return Err(pass.error(SemaErrorKind::TypeNameAsValue(name), at)),
+                Some(Scoped::Object(local)) => (local.ty, true),
+                Some(Scoped::Constant(value)) => (u32::from(value.kind), false),
+                Some(Scoped::Tag(_)) | None => match tables.symbol(name) {
+                    Some(symbol) if symbol.kind == SymbolKind::Typedef => {
+                        return Err(pass.error(SemaErrorKind::TypeNameAsValue(name), at));
+                    }
+                    Some(symbol) => {
+                        (symbol.ty, symbol.kind != SymbolKind::Function && symbol.kind != SymbolKind::Enumerator)
+                    }
+                    None => return Err(pass.error(SemaErrorKind::Unbound(name), at)),
+                },
+            };
+            let lvalue = lvalue && bare(tables, ty).kind != TypeKind::Function;
+            put(pass, tables, from, ty, lvalue, parsed)
+        }
+        Expr::Unary(op, operand) => unary(pass, tables, from, op, operand, at),
+        Expr::Binary(op, left, right) => binary(pass, tables, from, op, left, right, at),
+        Expr::Assign(kind, left, right) => assigned(pass, tables, from, kind, left, right, at),
+        Expr::Cond(condition, then, otherwise) => conditional(pass, tables, from, condition, then, otherwise, at),
+        Expr::Call(callee, args) => call(pass, tables, from, callee, args, at),
+        Expr::Index(object, index) => indexed(pass, tables, from, object, index, at),
+        Expr::Member(object, name, arrow) => member_of(pass, tables, from, object, name, arrow, at),
+        Expr::Cast(specs, declarator, operand) => {
+            let target = bind::named_type(tables, specs, declarator)
+                .ok_or_else(|| pass.error(SemaErrorKind::WrongOperand("a type"), at))?;
+            let value = rvalue(pass, tables, operand)?;
+            let from_type = bare(tables, value.ty);
+            let to = bare(tables, target);
+            // A cast to `void` takes any operand; a cast to an arithmetic or a pointer
+            // type takes a scalar, and a floating-point value never becomes a pointer
+            // nor a pointer a floating-point value.
+            let scalar = from_type.is_arithmetic() || from_type.kind == TypeKind::Pointer;
+            let converts = to.is_arithmetic() || to.kind == TypeKind::Pointer || to.kind == TypeKind::Void;
+            let floating = to.is_floating() && from_type.kind == TypeKind::Pointer
+                || to.kind == TypeKind::Pointer && from_type.is_floating();
+            if !converts || to.kind != TypeKind::Void && (!scalar || floating) {
+                return Err(pass.error(SemaErrorKind::BadConversion, at));
+            }
+            put(pass, tables, from, target, false, Expr::Cast(specs, declarator, value.node))
+        }
+        Expr::SizeofType(specs, declarator) | Expr::AlignofType(specs, declarator) => {
+            let ty = bind::named_type(tables, specs, declarator)
+                .ok_or_else(|| pass.error(SemaErrorKind::WrongOperand("a type"), at))?;
+            if tables.ty(ty).kind == TypeKind::Function
+                || tables.ty(ty).size == 0 && tables.ty(ty).kind != TypeKind::Void
+            {
+                return Err(pass.error(SemaErrorKind::WrongOperand("a complete type"), at));
+            }
+            put(pass, tables, from, TypeKind::ULong as TypeId, false, parsed)
+        }
+        Expr::SizeofExpr(operand) | Expr::AlignofExpr(operand) => {
+            // The operand is not evaluated, and keeps the type it has as written.
+            let value = expression(pass, tables, operand)?;
+            let ty = tables.ty(value.ty);
+            if ty.kind == TypeKind::Function || ty.size == 0 && ty.kind != TypeKind::Void {
+                return Err(pass.error(SemaErrorKind::WrongOperand("a complete type"), at));
+            }
+            let node = match parsed {
+                Expr::SizeofExpr(_) => Expr::SizeofExpr(value.node),
+                Expr::AlignofExpr(_) => Expr::AlignofExpr(value.node),
+                _ => parsed,
+            };
+            put(pass, tables, from, TypeKind::ULong as TypeId, false, node)
+        }
+        Expr::Offsetof(specs, declarator, designator) => {
+            let ty = bind::named_type(tables, specs, declarator)
+                .ok_or_else(|| pass.error(SemaErrorKind::WrongOperand("a type"), at))?;
+            let record = bare(tables, ty);
+            let name = tables.name(designator.start);
+            if !matches!(record.kind, TypeKind::Struct | TypeKind::Union)
+                || member(tables, unqualified(tables, ty), name).is_none()
+            {
+                return Err(pass.error(SemaErrorKind::Unbound(name), designator.start));
+            }
+            put(pass, tables, from, TypeKind::ULong as TypeId, false, parsed)
+        }
+        Expr::Compound(..) => Err(pass.error(SemaErrorKind::Unsupported("a compound literal"), at)),
+        Expr::StmtExpr(span) => {
+            let compound =
+                tables.read_block(span).map_err(|found| pass.error(SemaErrorKind::Statement(found.kind), found.at))?;
+            let Stmt::Compound { first, .. } = tables.stmt(compound) else {
+                return Err(pass.error(SemaErrorKind::Unsupported("a statement expression's block"), at));
+            };
+            tables.open_scope();
+            let found = block(pass, tables, first);
+            tables.close_scope();
+            found?;
+            // The value of the last statement, when it is an expression statement's.
+            let mut last = first;
+            while tables.next_stmt(last) != body::NO_STMT {
+                last = tables.next_stmt(last);
+            }
+            let (ty, lvalue) = match tables.stmt(last) {
+                Stmt::Expr { root, .. } => {
+                    let value = rvalue(pass, tables, root)?;
+                    tables.set_operands(compound, Operands::one(value.node));
+                    (value.ty, false)
+                }
+                _ => (TypeKind::Void as TypeId, false),
+            };
+            let index = tables
+                .push_typed(from, Typed { ty, lvalue, node: parsed, block: compound })
+                .ok_or_else(|| pass.error(SemaErrorKind::OutOfStorage, at))?;
+            Ok(Val { node: index, from, ty, lvalue })
+        }
+        Expr::VaArg(list, specs, declarator) => {
+            let value = rvalue(pass, tables, list)?;
+            let ty = bind::named_type(tables, specs, declarator)
+                .ok_or_else(|| pass.error(SemaErrorKind::WrongOperand("a type"), at))?;
+            if !tables.ty(ty).is_complete() {
+                return Err(pass.error(SemaErrorKind::WrongOperand("a complete type"), at));
+            }
+            put(pass, tables, from, ty, false, Expr::VaArg(value.node, specs, declarator))
+        }
+        Expr::Convert(..) => Err(pass.error(SemaErrorKind::Unsupported("a conversion node in a parse tree"), at)),
+    }
+}
+
+/// The pointer arithmetic `pointer` takes part in: the pointed-to type is complete or
+/// `void`, as GCC's extension has it.
+fn pointable<T: Context>(pass: &Pass, tables: &T, pointer: Val) -> Typed_<Val> {
+    let pointed = bare(tables, pointer.ty).target;
+    if !tables.ty(pointed).is_complete() && pointed != TypeKind::Void as TypeId {
+        return Err(pass.error(SemaErrorKind::IncompatibleOperands, tables.expr_tokens(pointer.from).start));
+    }
+    Ok(pointer)
+}
+
+/// Types a unary operation.
+fn unary<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, op: Unary, operand: u32, at: u32) -> Typed_<Val> {
+    match op {
+        Unary::Address => {
+            let value = expression(pass, tables, operand)?;
+            let function = !value.lvalue && tables.ty(value.ty).kind == TypeKind::Function;
+            // The member the operand is, when it is one: a bit-field has no address.
+            let bit_field = match tables.typed(value.node).node {
+                Expr::Member(base, name, arrow) => {
+                    let base = tables.typed(base).ty;
+                    let record = if arrow { bare(tables, base).target } else { base };
+                    member(tables, unqualified(tables, record), name).is_some_and(|found| found.bit_width != 0)
+                }
+                _ => false,
+            };
+            if !value.lvalue && !function {
+                return Err(pass.error(SemaErrorKind::NotAnLvalue, at));
+            }
+            if bit_field {
+                return Err(pass.error(SemaErrorKind::NotAnLvalue, at));
+            }
+            let register = match tables.expr(operand) {
+                Expr::Ident(name) => {
+                    matches!(tables.scoped(name), Some(Scoped::Object(local)) if local.storage & REGISTER != 0)
+                }
+                _ => false,
+            };
+            if register {
+                return Err(pass.error(SemaErrorKind::AddressOfRegister, at));
+            }
+            let pointer = add(tables, Type::pointer(value.ty), at)?;
+            put(pass, tables, from, pointer, false, Expr::Unary(op, value.node))
+        }
+        Unary::Deref => {
+            let pointer = rvalue(pass, tables, operand)?;
+            let pointed = bare(tables, pointer.ty);
+            if pointed.kind != TypeKind::Pointer {
+                return Err(pass.error(SemaErrorKind::WrongOperand("a pointer"), at));
+            }
+            let ty = pointed.target;
+            put(pass, tables, from, ty, bare(tables, ty).kind != TypeKind::Function, Expr::Unary(op, pointer.node))
+        }
+        Unary::Not => {
+            let value = scalar(pass, tables, operand)?;
+            put(pass, tables, from, TypeKind::Int as TypeId, false, Expr::Unary(op, value.node))
+        }
+        Unary::Plus | Unary::Minus | Unary::BitNot => {
+            let value = rvalue(pass, tables, operand)?;
+            if op == Unary::BitNot {
+                integer(pass, tables, value, operand)?;
+            } else if !bare(tables, value.ty).is_arithmetic() {
+                return Err(pass.error(SemaErrorKind::WrongOperand("an arithmetic operand"), at));
+            }
+            let value = promote(pass, tables, value)?;
+            put(pass, tables, from, value.ty, false, Expr::Unary(op, value.node))
+        }
+        Unary::PreInc | Unary::PreDec | Unary::PostInc | Unary::PostDec => {
+            let value = modifiable(pass, tables, operand)?;
+            let ty = bare(tables, value.ty);
+            if !ty.is_arithmetic() && ty.kind != TypeKind::Pointer {
+                return Err(pass.error(SemaErrorKind::NotScalar, at));
+            }
+            if ty.kind == TypeKind::Pointer {
+                pointable(pass, tables, value)?;
+            }
+            let ty = unqualified(tables, value.ty);
+            put(pass, tables, from, ty, false, Expr::Unary(op, value.node))
+        }
+    }
+}
+
+/// Types a binary operation: its operands converted as the operator takes them, and
+/// the type of its result.
+fn binary<T: Context>(
+    pass: &mut Pass,
+    tables: &mut T,
+    from: u32,
+    op: Binary,
+    left: u32,
+    right: u32,
+    at: u32,
+) -> Typed_<Val> {
+    let l = rvalue(pass, tables, left)?;
+    let r = rvalue(pass, tables, right)?;
+    let (l, r, ty) = binary_values(pass, tables, op, l, r, at)?;
+    put(pass, tables, from, ty, false, Expr::Binary(op, l, r))
+}
+
+/// The operands of the operation `op` on the values `left` and `right`, converted as
+/// the operator takes them, and the type of the result.
+fn binary_values<T: Context>(
+    pass: &mut Pass,
+    tables: &mut T,
+    op: Binary,
+    left: Val,
+    right: Val,
+    at: u32,
+) -> Typed_<(u32, u32, TypeId)> {
+    let integer_result = TypeKind::Int as TypeId;
+    let (lt, rt) = (bare(tables, left.ty), bare(tables, right.ty));
+    let pointers = lt.kind == TypeKind::Pointer && rt.kind == TypeKind::Pointer;
+    match op {
+        Binary::LogAnd | Binary::LogOr => {
+            scalar_value(pass, tables, left, at)?;
+            scalar_value(pass, tables, right, at)?;
+            Ok((left.node, right.node, integer_result))
+        }
+        Binary::Comma => Ok((left.node, right.node, right.ty)),
+        Binary::Less | Binary::Greater | Binary::LessEq | Binary::GreaterEq | Binary::Eq | Binary::NotEq => {
+            if lt.is_arithmetic() && rt.is_arithmetic() {
+                let (l, r, _) = usual(pass, tables, left, right, at)?;
+                return Ok((l, r, integer_result));
+            }
+            if pointers && pointees_agree(tables, unqualified(tables, lt.target), unqualified(tables, rt.target)) {
+                return Ok((left.node, right.node, integer_result));
+            }
+            if lt.kind == TypeKind::Pointer && is_null_pointer(tables, &right) {
+                return Ok((left.node, assign(pass, tables, right, left.ty, at)?, integer_result));
+            }
+            if rt.kind == TypeKind::Pointer && is_null_pointer(tables, &left) {
+                return Ok((assign(pass, tables, left, right.ty, at)?, right.node, integer_result));
+            }
+            Err(pass.error(SemaErrorKind::IncompatibleOperands, at))
+        }
+        Binary::Shl | Binary::Shr => {
+            integer(pass, tables, left, left.from)?;
+            integer(pass, tables, right, right.from)?;
+            let left = promote(pass, tables, left)?;
+            let right = promote(pass, tables, right)?;
+            Ok((left.node, right.node, left.ty))
+        }
+        Binary::Add | Binary::Sub if pointers && op == Binary::Sub => {
+            if !pointees_agree(tables, unqualified(tables, lt.target), unqualified(tables, rt.target)) {
+                return Err(pass.error(SemaErrorKind::IncompatibleOperands, at));
+            }
+            Ok((left.node, right.node, TypeKind::Long as TypeId))
+        }
+        Binary::Add | Binary::Sub if lt.kind == TypeKind::Pointer && rt.is_integer() => {
+            Ok((pointable(pass, tables, left)?.node, right.node, left.ty))
+        }
+        Binary::Add if rt.kind == TypeKind::Pointer && lt.is_integer() => {
+            Ok((left.node, pointable(pass, tables, right)?.node, right.ty))
+        }
+        Binary::Mul
+        | Binary::Div
+        | Binary::Add
+        | Binary::Sub
+        | Binary::Rem
+        | Binary::BitAnd
+        | Binary::BitXor
+        | Binary::BitOr => {
+            if !lt.is_arithmetic() || !rt.is_arithmetic() {
+                return Err(pass.error(SemaErrorKind::IncompatibleOperands, at));
+            }
+            let (l, r, ty) = usual(pass, tables, left, right, at)?;
+            if matches!(op, Binary::Rem | Binary::BitAnd | Binary::BitXor | Binary::BitOr)
+                && !tables.ty(ty).is_integer()
+            {
+                return Err(pass.error(SemaErrorKind::NotInteger, at));
+            }
+            Ok((l, r, ty))
+        }
+    }
+}
+
+/// Checks that the value is a scalar: arithmetic or a pointer.
+fn scalar_value<T: Context>(pass: &Pass, tables: &T, value: Val, at: u32) -> Typed_<Val> {
+    let ty = bare(tables, value.ty);
+    if !ty.is_arithmetic() && ty.kind != TypeKind::Pointer {
+        return Err(pass.error(SemaErrorKind::NotScalar, at));
+    }
+    Ok(value)
+}
+
+/// Types an assignment: the left operand as a modifiable lvalue, the right converted
+/// to the left's type as an assignment does, and the result of the left's type without
+/// its qualifiers.
+fn assigned<T: Context>(
+    pass: &mut Pass,
+    tables: &mut T,
+    from: u32,
+    kind: expr::Assign,
+    left: u32,
+    right: u32,
+    at: u32,
+) -> Typed_<Val> {
+    let l = modifiable(pass, tables, left)?;
+    let ty = unqualified(tables, l.ty);
+    let r = rvalue(pass, tables, right)?;
+    let converted = match kind {
+        expr::Assign::Plain => assign(pass, tables, r, l.ty, at)?,
+        expr::Assign::Compound(op) => {
+            // The operation on the value of the left operand and the right operand,
+            // converted back to the left's type.
+            let value = read(pass, tables, l, at)?;
+            let (a, b, result) = binary_values(pass, tables, op, value, r, at)?;
+            let computed = tables
+                .push_typed(
+                    from,
+                    Typed { ty: result, lvalue: false, node: Expr::Binary(op, a, b), block: body::NO_STMT },
+                )
+                .ok_or_else(|| pass.error(SemaErrorKind::OutOfStorage, at))?;
+            assign(pass, tables, Val { node: computed, from, ty: result, lvalue: false }, l.ty, at)?
+        }
+    };
+    put(pass, tables, from, ty, false, Expr::Assign(kind, l.node, converted))
+}
+
+/// Types a conditional expression: its arms converted to their common type.
+fn conditional<T: Context>(
+    pass: &mut Pass,
+    tables: &mut T,
+    from: u32,
+    condition: u32,
+    then: u32,
+    otherwise: u32,
+    at: u32,
+) -> Typed_<Val> {
+    let c = scalar(pass, tables, condition)?;
+    let l = rvalue(pass, tables, then)?;
+    let r = rvalue(pass, tables, otherwise)?;
+    let (lt, rt) = (bare(tables, l.ty), bare(tables, r.ty));
+    let record = |ty: Type| matches!(ty.kind, TypeKind::Struct | TypeKind::Union);
+    let (l, r, ty) = if lt.is_arithmetic() && rt.is_arithmetic() {
+        usual(pass, tables, l, r, at)?
+    } else if lt.kind == TypeKind::Pointer && rt.kind == TypeKind::Pointer {
+        if !pointees_agree(tables, unqualified(tables, lt.target), unqualified(tables, rt.target)) {
+            return Err(pass.error(SemaErrorKind::IncompatibleOperands, at));
+        }
+        // The composite type: a pointer to `void` when either points to it, else a
+        // pointer to the pointee with the qualifiers of both.
+        let target = if unqualified(tables, lt.target) == TypeKind::Void as TypeId {
+            l.ty
+        } else if unqualified(tables, rt.target) == TypeKind::Void as TypeId {
+            r.ty
+        } else {
+            let pointee = tables.ty(lt.target).qualifiers | tables.ty(rt.target).qualifiers;
+            let qualified = bind::qualified(tables, unqualified(tables, lt.target), pointee, at)
+                .map_err(|found| pass.error(SemaErrorKind::Declaration(found.kind), found.at))?;
+            add(tables, Type::pointer(qualified), at)?
+        };
+        (assign(pass, tables, l, target, at)?, assign(pass, tables, r, target, at)?, target)
+    } else if lt.kind == TypeKind::Pointer && is_null_pointer(tables, &r) {
+        (l.node, assign(pass, tables, r, l.ty, at)?, l.ty)
+    } else if rt.kind == TypeKind::Pointer && is_null_pointer(tables, &l) {
+        (assign(pass, tables, l, r.ty, at)?, r.node, r.ty)
+    } else if record(lt) && record(rt) && unqualified(tables, l.ty) == unqualified(tables, r.ty) {
+        (l.node, r.node, unqualified(tables, l.ty))
+    } else {
+        return Err(pass.error(SemaErrorKind::IncompatibleOperands, at));
+    };
+    put(pass, tables, from, ty, false, Expr::Cond(c.node, l, r))
+}
+
+/// The builtins of GCC's atomic and sync families, whose result is the type their
+/// first argument points to and whose arguments are taken as they are written: whether
+/// each stores (and returns nothing) or compares (and returns `_Bool`), and whether a
+/// memory order follows the operands.
+fn atomic(name: u64) -> Option<Atomic> {
+    use crate::pp::expand::name_hash;
+    const LOAD: Atomic = Atomic { result: AtomicResult::Pointed, order: true };
+    const STORE: Atomic = Atomic { result: AtomicResult::None, order: true };
+    const COMPARE: Atomic = Atomic { result: AtomicResult::Bool, order: true };
+    const SYNC: Atomic = Atomic { result: AtomicResult::Pointed, order: false };
+    const SYNC_BOOL: Atomic = Atomic { result: AtomicResult::Bool, order: false };
+    [
+        (&b"__atomic_load_n"[..], LOAD),
+        (&b"__atomic_store_n"[..], STORE),
+        (&b"__atomic_exchange_n"[..], LOAD),
+        (&b"__atomic_compare_exchange_n"[..], COMPARE),
+        (&b"__atomic_add_fetch"[..], LOAD),
+        (&b"__atomic_sub_fetch"[..], LOAD),
+        (&b"__atomic_and_fetch"[..], LOAD),
+        (&b"__atomic_or_fetch"[..], LOAD),
+        (&b"__atomic_xor_fetch"[..], LOAD),
+        (&b"__atomic_fetch_add"[..], LOAD),
+        (&b"__atomic_fetch_sub"[..], LOAD),
+        (&b"__atomic_fetch_and"[..], LOAD),
+        (&b"__atomic_fetch_or"[..], LOAD),
+        (&b"__atomic_fetch_xor"[..], LOAD),
+        (&b"__sync_fetch_and_add"[..], SYNC),
+        (&b"__sync_fetch_and_sub"[..], SYNC),
+        (&b"__sync_fetch_and_and"[..], SYNC),
+        (&b"__sync_fetch_and_or"[..], SYNC),
+        (&b"__sync_fetch_and_xor"[..], SYNC),
+        (&b"__sync_add_and_fetch"[..], SYNC),
+        (&b"__sync_sub_and_fetch"[..], SYNC),
+        (&b"__sync_and_and_fetch"[..], SYNC),
+        (&b"__sync_or_and_fetch"[..], SYNC),
+        (&b"__sync_xor_and_fetch"[..], SYNC),
+        (&b"__sync_lock_test_and_set"[..], SYNC),
+        (&b"__sync_val_compare_and_swap"[..], SYNC),
+        (&b"__sync_bool_compare_and_swap"[..], SYNC_BOOL),
+    ]
+    .into_iter()
+    .find(|(known, _)| name_hash(known) == name)
+    .map(|(_, found)| found)
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Atomic {
+    result: AtomicResult,
+    order: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum AtomicResult {
+    None,
+    Pointed,
+    Bool,
+}
+
+/// Types a call: the callee as a pointer to its function, the arguments converted as
+/// the prototype takes them or by the default argument promotions, and the result of
+/// the function's return type. An atomic or sync builtin's result is the type its
+/// pointer argument points to.
+fn call<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, callee: u32, args: expr::Args, at: u32) -> Typed_<Val> {
+    let callee_value = expression(pass, tables, callee)?;
+    let callee_value = value_of(pass, tables, callee_value, at)?;
+    let pointed = bare(tables, callee_value.ty);
+    if pointed.kind != TypeKind::Pointer || bare(tables, pointed.target).kind != TypeKind::Function {
+        return Err(pass.error(SemaErrorKind::BadCall("a function or a pointer to one"), at));
+    }
+    let function = unqualified(tables, pointed.target);
+    let callee_node = callee_value.node;
+    let ty = tables.ty(function);
+    let prototyped = ty.count & types::PROTOTYPED != 0;
+    let atomic = match tables.expr(callee) {
+        Expr::Ident(name) => atomic(name),
+        _ => None,
+    };
+    // An atomic builtin's pointer argument is taken as written, and the values after
+    // it are converted to the type it points to; the memory order is an `int`.
+    let pointee = match atomic {
+        Some(_) => {
+            let at = tables.arg(args.first).expr;
+            let pointer = rvalue(pass, tables, at)?;
+            if bare(tables, pointer.ty).kind != TypeKind::Pointer {
+                return Err(pass.error(SemaErrorKind::WrongOperand("a pointer"), tables.expr_tokens(at).start));
+            }
+            Some(unqualified(tables, bare(tables, pointer.ty).target))
+        }
+        None => None,
+    };
+    let (mut first, mut last) = (NO_ARG, NO_ARG);
+    let mut entry = args.first;
+    for index in 0..args.count {
+        let at = tables.arg(entry).expr;
+        let value = rvalue(pass, tables, at)?;
+        let node = if let (Some(found), Some(pointee)) = (atomic, pointee) {
+            let last_value = args.count - u32::from(found.order);
+            match index {
+                0 => value.node,
+                index if index < last_value => assign(pass, tables, value, pointee, tables.expr_tokens(at).start)?,
+                _ => assign(pass, tables, value, TypeKind::Int as TypeId, tables.expr_tokens(at).start)?,
+            }
+        } else if prototyped && index < ty.record_len {
+            let param = tables.param(ty.record + index);
+            assign(pass, tables, value, param.ty, tables.expr_tokens(at).start)?
+        } else {
+            default_argument(pass, tables, value)?.node
+        };
+        last = tables
+            .push_typed_arg(node, last)
+            .ok_or_else(|| pass.error(SemaErrorKind::OutOfStorage, tables.expr_tokens(at).start))?;
+        if first == NO_ARG {
+            first = last;
+        }
+        entry = tables.arg(entry).next;
+    }
+    if prototyped && args.count < ty.record_len {
+        return Err(pass.error(SemaErrorKind::BadCall("too few arguments"), at));
+    }
+    if atomic.is_none() && prototyped && ty.count & types::VARIADIC == 0 && args.count > ty.record_len {
+        return Err(pass.error(SemaErrorKind::BadCall("too many arguments"), at));
+    }
+    let result = match atomic.map(|found| found.result) {
+        Some(AtomicResult::None) => TypeKind::Void as TypeId,
+        Some(AtomicResult::Pointed) => pointee.unwrap_or(TypeKind::Int as TypeId),
+        Some(AtomicResult::Bool) => TypeKind::Bool as TypeId,
+        None => ty.target,
+    };
+    put(pass, tables, from, result, false, Expr::Call(callee_node, Args { first, count: args.count }))
+}
+
+/// Types `object[index]`, which is `*(object + index)`: an lvalue of the element type.
+fn indexed<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, object: u32, index: u32, at: u32) -> Typed_<Val> {
+    let l = rvalue(pass, tables, object)?;
+    let r = rvalue(pass, tables, index)?;
+    let (lt, rt) = (bare(tables, l.ty), bare(tables, r.ty));
+    let pointer = if lt.kind == TypeKind::Pointer && rt.is_integer() {
+        l
+    } else if lt.is_integer() && rt.kind == TypeKind::Pointer {
+        r
+    } else {
+        return Err(pass.error(SemaErrorKind::IncompatibleOperands, at));
+    };
+    let element = bare(tables, pointable(pass, tables, pointer)?.ty).target;
+    put(pass, tables, from, element, bare(tables, element).kind != TypeKind::Function, Expr::Index(l.node, r.node))
+}
+
+/// Types a member access through the object `object`: the member's type, qualified as
+/// the object's type is, an lvalue when the object is one.
+fn member_of<T: Context>(
+    pass: &mut Pass,
+    tables: &mut T,
+    from: u32,
+    object: u32,
+    name: u64,
+    arrow: bool,
+    at: u32,
+) -> Typed_<Val> {
+    let base = if arrow {
+        let pointer = rvalue(pass, tables, object)?;
+        let pointed = bare(tables, pointer.ty);
+        if pointed.kind != TypeKind::Pointer
+            || !matches!(bare(tables, pointed.target).kind, TypeKind::Struct | TypeKind::Union)
+        {
+            return Err(pass.error(SemaErrorKind::WrongOperand("a pointer to a structure or union"), at));
+        }
+        Val { ty: pointed.target, lvalue: true, node: pointer.node, from: object }
+    } else {
+        let value = expression(pass, tables, object)?;
+        if !matches!(bare(tables, value.ty).kind, TypeKind::Struct | TypeKind::Union) {
+            return Err(pass.error(SemaErrorKind::WrongOperand("a structure or union"), at));
+        }
+        value
+    };
+    let member = member(tables, unqualified(tables, base.ty), name)
+        .ok_or_else(|| pass.error(SemaErrorKind::Unbound(name), at))?;
+    let qualifiers = tables.ty(base.ty).qualifiers;
+    let ty = if qualifiers != 0 {
+        bind::qualified(tables, member.ty, qualifiers, at)
+            .map_err(|found| pass.error(SemaErrorKind::Declaration(found.kind), found.at))?
+    } else {
+        member.ty
+    };
+    let lvalue = base.lvalue && bare(tables, ty).kind != TypeKind::Function;
+    put(pass, tables, from, ty, lvalue, Expr::Member(base.node, name, arrow))
+}
+
+/// The decay of the array or function designator `value` to a pointer.
+fn decay<T: Context>(pass: &Pass, tables: &mut T, value: Val, at: u32) -> Typed_<Val> {
+    let (qualifiers, array) = (tables.ty(value.ty).qualifiers, tables.ty(unqualified(tables, value.ty)));
+    let element = if array.kind == TypeKind::Array { array.target } else { unqualified(tables, value.ty) };
+    // A qualified array qualifies its elements, which the pointer then points to.
+    let element = if array.kind == TypeKind::Array && qualifiers != 0 {
+        bind::qualified(tables, element, qualifiers, at)
+            .map_err(|found| pass.error(SemaErrorKind::Declaration(found.kind), found.at))?
+    } else {
+        element
+    };
+    let pointer = add(tables, Type::pointer(element), at)?;
+    let typed =
+        Typed { ty: pointer, lvalue: false, node: Expr::Convert(Convert::Decay, value.node), block: body::NO_STMT };
+    let node = tables.push_typed(value.from, typed).ok_or_else(|| pass.error(SemaErrorKind::OutOfStorage, at))?;
+    Ok(Val { node, from: value.from, ty: pointer, lvalue: false })
+}
+
+/// The value of the expression typed as `value`: an array or a function designator
+/// decays to a pointer, an lvalue is read and a qualified type loses its qualifiers.
+fn value_of<T: Context>(pass: &mut Pass, tables: &mut T, value: Val, at: u32) -> Typed_<Val> {
+    let kind = bare(tables, value.ty).kind;
+    if kind == TypeKind::Function || kind == TypeKind::Array && value.lvalue {
+        return decay(pass, tables, value, at);
+    }
+    if value.lvalue || tables.ty(value.ty).qualifiers != 0 {
+        return read(pass, tables, value, at);
+    }
+    Ok(value)
+}

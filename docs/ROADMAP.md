@@ -149,15 +149,43 @@ walk is the reference for the GPU passes.
       definition and names a symbol the unit defines, a weak reference has internal
       linkage, no definition of internal linkage is weak — and checked against the
       symbol table of GCC's object file (`tests/symbol.rs`).
-- [ ] Open in the binding pass: the device kernel that reads the declarations in
-      parallel with the typedef table, compared with the host on a T4. The initializers of objects of function bodies
-      are read with the bodies (M4): GCC names them with a number after a dot, 99 in
-      the amalgamation.
+- [ ] The device kernel that reads the declarations in parallel with the typedef table,
+      compared with the host on a T4. The contexts run on the host over the
+      amalgamation's 7,115 declarations (`tests/declare_gpu.rs`, 34 ms); the first T4
+      run with the stack limit (`results/20270101T184714Z-a2-test`) passed memcheck and
+      showed the host never uploading the per-file starts of the source slab, so the
+      device read every file's bytes from offset 0 — fixed, rerun pending.
 
 ## M4 — Parser to IR
 
-- [ ] C99 statements and expressions, GNU extensions used by the Linux kernel, inline
-      assembly, work-stealing scheduler.
+- [x] The statement grammar of C99 with the GNU extensions the amalgamation uses
+      (`hearth_abi::body`): every body of the amalgamation reads (2,544 bodies, 73,646
+      statements, 21 ms; `tests/body.rs`). Block scopes are a log the parser and the
+      typing pass share, so a block's typedefs, objects, enumerators and tags shadow the
+      outer names and vanish with the block.
+- [x] The semantic pass (`hearth_abi::sema`): every expression of a body typed, every
+      implicit conversion a node of its own (`Convert::{Lvalue, Decay, Promote,
+      Arithmetic, Assign}`), statements keeping their typed operands; block
+      declarations bound through the binding pass with their initializers typed; calls
+      checked against prototypes; GCC's builtins predeclared, the atomic and sync
+      families typed by their pointer argument. On the amalgamation: 2,544 bodies,
+      374,186 typed nodes, 52 ms, no error (`tests/sema.rs`).
+- [x] The GCC oracle for types (`tests/sema_gcc.rs`): the unit is written again with
+      `_Static_assert(__builtin_types_compatible_p(typeof(<expression>), <hearth's
+      type>), "")` after every statement and GCC judges it — 163,847 expressions of the
+      amalgamation agree, all of them. The oracle found six defects before it passed:
+      the `LL` suffix typed as `long`, `__builtin_offsetof`'s node spanning only the
+      member designator, the usual arithmetic conversions choosing unsigned for two
+      signed types of equal width, a qualified array's decay losing the element's
+      qualifiers, the conditional's composite pointer type, and the overflow builtins'
+      `_Bool` result.
+- [ ] The device body pass: one thread a body with work stealing, the typed trees
+      compared with the host's (`docs/adr/0007-function-bodies.md`).
+- [ ] Inline assembly operands read and typed (statements are kept as token ranges);
+      compound literals typed with their initializer lists; `va_arg` beyond its type;
+      VLAs.
+- [ ] The initializers of `static` objects of function bodies written as the
+      unit's are (99 in the amalgamation; the pass types them, the writer does not).
 
 ## M5 — Register allocation and x86-64 lowering
 

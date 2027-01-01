@@ -352,6 +352,7 @@ impl GpuDeclarer {
             slab.extend_from_slice(source);
         }
         self.scratch.slab.upload_prefix(&slab).map_err(gpu)?;
+        self.scratch.starts.upload_prefix(&starts).map_err(gpu)?;
         self.scratch.arena_buffer.upload_prefix(arena).map_err(gpu)?;
         let upload = started.elapsed();
 
@@ -383,10 +384,17 @@ impl GpuDeclarer {
             found: self.scratch.found.as_ptr(),
         };
         // The predefined typedefs first, then the unit's, until the names settle.
+        // The predefined names, placed as the device places them: at the first free
+        // slot from their hash.
         let mut names: Vec<u64> = vec![0; self.scratch.typedef_capacity as usize];
         for name in GCC_TYPEDEFS {
-            names[(hearth_abi::pp::expand::name_hash(name.as_bytes()) % u64::from(self.scratch.typedef_capacity))
-                as usize] = hearth_abi::pp::expand::name_hash(name.as_bytes());
+            let hash = hearth_abi::pp::expand::name_hash(name.as_bytes());
+            let mask = u64::from(self.scratch.typedef_capacity) - 1;
+            let mut slot = hash & mask;
+            while names[slot as usize] != 0 && names[slot as usize] != hash {
+                slot = (slot + 1) & mask;
+            }
+            names[slot as usize] = hash;
         }
         self.scratch.typedefs.upload(&names).map_err(gpu)?;
         let mut typedef_ns = 0u128;

@@ -15,7 +15,7 @@
 //! in type.
 //!
 //! Constant expressions are evaluated by [`expr::evaluate`] through the tables
-//! themselves, which implement [`expr::Resolver`]: names resolve to the enumerators
+//! themselves, which are [`expr::Resolver`]s: names resolve to the enumerators
 //! bound so far, and the types casts and `sizeof`s name through the same rules, in the
 //! x86-64 model's integers of 64 bits at most.
 
@@ -158,16 +158,16 @@ pub enum BindErrorKind {
 
 /// What went wrong, at a token, before the declaration is known.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Fault {
-    kind: BindErrorKind,
-    at: u32,
+pub(crate) struct Fault {
+    pub(crate) kind: BindErrorKind,
+    pub(crate) at: u32,
 }
 
 type Resolved<T> = core::result::Result<T, Fault>;
 
 /// The tables the binding pass reads and writes: the grammar's records, by index, and
 /// the types, members, parameters and names the pass builds.
-pub trait Tables: declare::Context + expr::Context {
+pub trait Tables: declare::Context + expr::Context + expr::Resolver {
     fn declaration(&self, index: u32) -> declare::Declaration;
     fn declaration_count(&self) -> u32;
     fn specifier(&self, index: u32) -> declare::Specifiers;
@@ -223,32 +223,8 @@ pub trait Tables: declare::Context + expr::Context {
     fn bind_symbol(&mut self, symbol: Symbol);
 }
 
-/// The evaluator's resolution of names and types through the tables: the enumerators
-/// bound before, and the types named as the declaration pass names them.
-impl<T: Tables> expr::Resolver for T {
-    fn constant(&mut self, name: u64) -> Option<Value> {
-        self.enumerator_value(name)
-    }
-
-    fn integer_type(&mut self, specs: u32, declarator: u32) -> Option<Option<u8>> {
-        let named = named_type(self, specs, declarator)?;
-        let ty = self.ty(named);
-        Some(match ty.kind {
-            TypeKind::Enum => Some(if ty.size == 4 { expr::INT } else { expr::LONG }),
-            kind if ty.is_integer() => Some(kind as u8),
-            _ => None,
-        })
-    }
-
-    fn type_layout(&mut self, specs: u32, declarator: u32) -> Option<(u64, u32)> {
-        let named = named_type(self, specs, declarator)?;
-        let ty = self.ty(named);
-        (ty.size != 0).then_some((ty.size, ty.align))
-    }
-}
-
 /// The type a cast, a `sizeof` or a `typeof` names by its records, when it resolves.
-pub(crate) fn named_type<T: Tables>(tables: &mut T, specs: u32, declarator: u32) -> Option<TypeId> {
+pub fn named_type<T: Tables>(tables: &mut T, specs: u32, declarator: u32) -> Option<TypeId> {
     let base = resolve_specifiers(tables, specs).ok()?;
     resolve_declarator(tables, declarator, base, Role::TypeName).ok()
 }
@@ -261,8 +237,34 @@ pub fn bind_declaration<T: Tables>(
     which: u32,
     declared: &mut impl FnMut(TypeId),
 ) -> Result<(), BindError> {
-    let fault = |Fault { kind, at }| BindError { kind, declaration: which, at };
     let declaration = tables.declaration(which);
+    bind_record(tables, declaration, which, Scope::File, &mut |_, _, ty| declared(ty))
+}
+
+/// The scope a declaration is bound in: the unit's, where its names are the unit's
+/// symbols, or a block's, where the objects are the block's alone and the enumerators,
+/// typedefs and tags go to the block's scope through the tables.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    File,
+    Block,
+}
+
+/// Binds the declaration record `declaration`, by number of position `which`, with the
+/// names bound before it. Each init-declarator's type is given to `declared` with the
+/// tables and its index as it resolves; the declarators after one that fails are given none.
+pub fn bind_record<T: Tables>(
+    tables: &mut T,
+    declaration: declare::Declaration,
+    which: u32,
+    scope: Scope,
+    declared: &mut impl FnMut(&mut T, u32, TypeId),
+) -> Result<(), BindError> {
+    let fault = |Fault { kind, at }| BindError { kind, declaration: which, at };
+    if declaration.kind == DeclarationKind::Empty {
+        // An empty declaration binds nothing.
+        return Ok(());
+    }
     if declaration.kind == DeclarationKind::Assertion {
         // The condition ends at the comma before the message, when there is one.
         let condition = declare::Span { start: declaration.assertion.start + 1, end: declaration.assertion.end - 1 };
@@ -295,7 +297,9 @@ pub fn bind_declaration<T: Tables>(
             alias: NO_NAME,
             section: NO_SECTION,
         };
-        bind_name(tables, symbol, specs.span.start).map_err(fault)?;
+        if scope == Scope::File {
+            bind_name(tables, symbol, specs.span.start).map_err(fault)?;
+        }
     }
     let is_typedef = specs.storage & declare::TYPEDEF != 0;
     let storage = specs.storage & (declare::EXTERN | declare::STATIC | declare::THREAD_LOCAL);
@@ -336,7 +340,7 @@ pub fn bind_declaration<T: Tables>(
             Some(mode) => apply_mode(tables, resolved, mode, declarator.span.start).map_err(fault)?,
             None => resolved,
         };
-        declared(ty);
+        declared(tables, at, ty);
         let function = tables.ty(ty).kind == TypeKind::Function;
         let align = if function { 0 } else { layout.align.max(tables.ty(ty).align) };
         let assembly = assembly_name(tables, declarator.attributes).map_err(fault)?;
@@ -380,7 +384,9 @@ pub fn bind_declaration<T: Tables>(
             alias: layout.alias,
             section: layout.section,
         };
-        bind_name(tables, symbol, declarator.span.start).map_err(fault)?;
+        if scope == Scope::File {
+            bind_name(tables, symbol, declarator.span.start).map_err(fault)?;
+        }
         if is_typedef {
             tables.bind_typedef(declarator.name, ty);
         }
@@ -486,7 +492,11 @@ fn bind_name<T: Tables>(tables: &mut T, symbol: Symbol, at: u32) -> Resolved<()>
 /// kind and qualifiers and, recursively, the same targets; arrays agree when a bound is
 /// unknown on either side; functions agree in their return type and, when both are
 /// prototypes, in their parameters.
-fn compatible<T: Tables>(tables: &T, a: TypeId, b: TypeId) -> bool {
+/// Whether the types `a` and `b` are compatible, as C's rules take them: the same
+/// qualified type, pointers to compatible types, arrays of compatible element types
+/// and equal or unknown bounds, the same tag, and functions of compatible return and
+/// parameter types.
+pub(crate) fn compatible<T: Tables>(tables: &T, a: TypeId, b: TypeId) -> bool {
     if a == b {
         return true;
     }
@@ -517,7 +527,7 @@ fn compatible<T: Tables>(tables: &T, a: TypeId, b: TypeId) -> bool {
 
 /// What a declarator declares, which tells whether a type may be incomplete.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Role {
+pub(crate) enum Role {
     /// An object or function declared in the unit.
     Object { external: bool },
     /// A member of a structure or union; `last` when no member follows it, as only
@@ -532,7 +542,7 @@ enum Role {
 }
 
 /// Resolves the specifier list `index` to the type it names, its qualifiers included.
-fn resolve_specifiers<T: Tables>(tables: &mut T, index: u32) -> Resolved<TypeId> {
+pub(crate) fn resolve_specifiers<T: Tables>(tables: &mut T, index: u32) -> Resolved<TypeId> {
     let specs = tables.specifier(index);
     let at = specs.span.start;
     let ty = match specs.kind {
@@ -613,7 +623,7 @@ fn add<T: Tables>(tables: &mut T, ty: Type, at: u32) -> Resolved<TypeId> {
 
 /// The type `qualifiers` qualifies; `ty` itself when there are none. A qualified
 /// type's qualifiers merge with the ones it has.
-fn qualified<T: Tables>(tables: &mut T, ty: TypeId, qualifiers: u8, at: u32) -> Resolved<TypeId> {
+pub(crate) fn qualified<T: Tables>(tables: &mut T, ty: TypeId, qualifiers: u8, at: u32) -> Resolved<TypeId> {
     if qualifiers == 0 {
         return Ok(ty);
     }
@@ -640,7 +650,7 @@ fn qualified<T: Tables>(tables: &mut T, ty: TypeId, qualifiers: u8, at: u32) -> 
 }
 
 /// The type of a qualified one: itself when it is not one.
-pub(crate) fn unqualified<T: Tables>(tables: &T, mut ty: TypeId) -> TypeId {
+pub fn unqualified<T: Tables>(tables: &T, mut ty: TypeId) -> TypeId {
     while tables.ty(ty).kind == TypeKind::Qualified {
         ty = tables.ty(ty).target;
     }
@@ -1145,7 +1155,7 @@ fn define_enum<T: Tables>(tables: &mut T, ty: TypeId, specs: &declare::Specifier
 /// `base` when there is no declarator. The declarator's layers apply from the
 /// outermost in; in each, the pointers from the left, then the suffixes from the
 /// right.
-fn resolve_declarator<T: Tables>(tables: &mut T, index: u32, base: TypeId, role: Role) -> Resolved<TypeId> {
+pub(crate) fn resolve_declarator<T: Tables>(tables: &mut T, index: u32, base: TypeId, role: Role) -> Resolved<TypeId> {
     if index == NO_NODE {
         return Ok(base);
     }

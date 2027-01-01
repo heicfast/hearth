@@ -2,8 +2,9 @@
 
 ## Status
 
-Proposed on 2027-01-02, as stage 5 begins. The declaration pass (stage 4) binds every
-external declaration; this record decides how the bodies are read.
+Accepted on 2027-01-02 and implemented on the host: the statement grammar
+(`hearth_abi::body`), the typed tree (`hearth_abi::sema`) and the `typeof` oracle, all
+over the SQLite amalgamation. The device pass, one thread a body, is not started.
 
 ## Context
 
@@ -47,10 +48,15 @@ statements open at a point are a stack the context provides.
 ### The types follow in a pass over the nodes
 
 The typed tree is a second table a function owns: for every parse node, a typed node
-with its type and whether it is an lvalue, and a conversion node wherever C converts —
-`Convert { from, to, kind }` with the kind among the integer, floating, pointer,
-`_Bool` and lvalue conversions. The pass walks the parse tree and builds the typed one
-bottom-up, resolving names through the scopes. It reports what does not type: an
+`Typed { ty, lvalue, node }` — the parse node's kind with its operands re-indexed into
+the typed tree — and a conversion node `Expr::Convert(kind, operand)` wherever C
+converts, with the kinds `Lvalue` (a read), `Decay`, `Promote`, `Arithmetic` and
+`Assign`; the node's own `ty` is the type converted to, the operand's its type before.
+The pass walks the parse tree and builds the typed one bottom-up, resolving names
+through the scopes. The statements keep their places in the statement table, each with
+its typed operands beside it (`Operands`); the arguments of a typed call, and the typed
+items of an initializer, are linked entries of their own table, as a call nested in an
+argument list appends entries of its own between the outer call's. It reports what does not type: an
 operand of the wrong kind, an assignment to something that is not an lvalue, a
 conversion that does not exist, a name that is not bound.
 

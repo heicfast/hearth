@@ -68,7 +68,27 @@ pub enum Assign {
     Compound(Binary),
 }
 
-/// A node of an expression tree; its operands are other nodes' indices in the table.
+/// A conversion C applies without writing it, which the typed tree of a body makes a
+/// node of its own (`hearth_abi::sema`): the operand is converted to the type the node
+/// carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Convert {
+    /// An lvalue read: the value of the object, of the type without its qualifiers.
+    Lvalue,
+    /// An array or a function designator to a pointer.
+    Decay,
+    /// The integer promotions, and the `float` to `double` of the default argument
+    /// promotions.
+    Promote,
+    /// An operand of an arithmetic operator to the operands' common type.
+    Arithmetic,
+    /// The right operand of an assignment, an argument or a `return` to the type it is
+    /// converted as by assignment.
+    Assign,
+}
+
+/// A node of a parse tree, and of the typed tree `hearth_abi::sema` builds from it; its
+/// operands are other nodes' indices in the tree's table.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Expr {
@@ -86,8 +106,10 @@ pub enum Expr {
     Assign(Assign, u32, u32),
     /// The condition, then the arm taken when it holds and the other.
     Cond(u32, u32, u32),
-    /// The callee and the arguments' range in the argument table.
-    Call(u32, Span),
+    /// The callee and its arguments, linked in the argument table.
+    Call(u32, Args),
+    /// A conversion of the operand in a typed tree; the grammar never reads one.
+    Convert(Convert, u32),
     /// `a[b]`: the two operands in the order written.
     Index(u32, u32),
     /// The object, the member's name, and whether it is reached through a pointer.
@@ -110,6 +132,26 @@ pub enum Expr {
     /// `__builtin_offsetof(type, member)`: the type's specifier list and abstract
     /// declarator, and the member designator's tokens.
     Offsetof(u32, u32, Span),
+}
+
+/// An entry of the argument table: an argument's expression and the entry of the next
+/// argument of the same call, or [`NO_ARG`] after the last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Arg {
+    pub expr: u32,
+    pub next: u32,
+}
+
+/// The entry after an argument list's last.
+pub const NO_ARG: u32 = u32::MAX;
+
+/// The arguments of a call: its first entry in the argument table and their number.
+/// The arguments of a call nested in another's list are entries of their own call, so
+/// the entries of one call are linked, not ranged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Args {
+    pub first: u32,
+    pub count: u32,
 }
 
 /// The most parentheses, brackets and braces an expression may be nested in.
@@ -146,11 +188,14 @@ pub enum ExprErrorKind {
 /// context, which names types, with a table of nodes and one of arguments.
 pub trait Context: DeclareContext {
     /// Appends a node and returns its index.
-    fn push_expr(&mut self, expr: Expr) -> Result<u32, ExprError>;
-    fn push_arg(&mut self, expr: u32) -> Result<(), ExprError>;
+    /// Appends a node read from the tokens `tokens` and returns its index.
+    fn push_expr(&mut self, expr: Expr, tokens: Span) -> Result<u32, ExprError>;
+    /// Appends the argument `expr` after the argument `after` of its call, [`NO_ARG`]
+    /// for the call's first, and returns its index.
+    fn push_arg(&mut self, expr: u32, after: u32) -> Result<u32, ExprError>;
     fn expr(&self, index: u32) -> Expr;
-    fn arg(&self, index: u32) -> u32;
-    /// The arguments the table holds.
+    fn arg(&self, index: u32) -> Arg;
+    /// The entries the table holds.
     fn args(&self) -> u32;
     /// The bytes of the token `at`.
     fn spelling(&self, at: u32) -> &[u8];
@@ -185,8 +230,9 @@ const ENUM: u8 = crate::types::TypeKind::Enum as u8;
 /// suffixes `u`, `l` and `ll` in either order. The type is the first of the types a
 /// constant of its form may have that holds the value: `int`, `long` and `long long`
 /// for a decimal constant; `int`, `unsigned int`, `long`, `unsigned long`, `long long`
-/// and `unsigned long long` for the others; with `u`, the unsigned ones alone, with
-/// `l`, those of at least `long`. A value no 64-bit type holds reads as none.
+/// and `unsigned long long` for the others; with `u`, the unsigned ones alone; with
+/// `l`, those of at least `long`; with `ll`, `long long` or `unsigned long long`. A
+/// value no 64-bit type holds reads as none.
 #[must_use]
 pub fn integer(spelling: &[u8]) -> Option<Integer> {
     let digits_end =
@@ -238,14 +284,18 @@ pub fn integer(spelling: &[u8]) -> Option<Integer> {
         LONG | LONG_LONG => value <= i64::MAX as u64,
         _ => true,
     };
+    // A suffix `l` asks for a type of at least `long`, `ll` for `long long` exactly.
     let candidates: &[u8] = match (unsigned, longs) {
         // A decimal constant beyond `long long` is GCC's extension: unsigned.
         (false, 0) if decimal => &[INT, LONG, LONG_LONG, ULONG_LONG],
         (false, 0) => &[INT, UINT, LONG, ULONG, LONG_LONG, ULONG_LONG],
         (true, 0) => &[UINT, ULONG, ULONG_LONG],
-        (false, _) if decimal => &[LONG, LONG_LONG],
-        (false, _) => &[LONG, ULONG, LONG_LONG, ULONG_LONG],
-        (true, _) => &[ULONG, ULONG_LONG],
+        (false, 1) if decimal => &[LONG, LONG_LONG],
+        (false, 1) => &[LONG, ULONG, LONG_LONG, ULONG_LONG],
+        (true, 1) => &[ULONG, ULONG_LONG],
+        // A value beyond `long long` has the unsigned type, as C's rule takes it.
+        (false, _) => &[LONG_LONG, ULONG_LONG],
+        (true, _) => &[ULONG_LONG],
     };
     candidates.iter().copied().find(|kind| fits(*kind)).map(|kind| Integer { value, kind })
 }
@@ -360,6 +410,8 @@ pub enum StringError {
     Wide,
     /// An escape sequence that does not read, or a literal without its closing quote.
     Malformed,
+    /// A wide string literal with a source character of several bytes.
+    MultiByte,
 }
 
 /// Reads a string literal from the `from`th byte of its content, the quotes and any
@@ -392,6 +444,38 @@ pub fn string(spelling: &[u8], from: usize, out: &mut [u8]) -> Result<usize, Str
         written += 1;
     }
     Ok(written)
+}
+
+/// The characters of the string literal `spelling`, and the `TypeKind` of its
+/// element: `char` for no prefix or `u8`, `int` for `L`, `unsigned short` for `u` and
+/// `unsigned int` for `U`. Each escape sequence is one character; a wide literal
+/// with a multi-byte source character is reported, not counted.
+pub fn string_length(spelling: &[u8]) -> Result<(u64, u8), StringError> {
+    let (body, kind) = match spelling.first() {
+        Some(b'"') => (spelling, CHAR),
+        Some(b'u') if spelling.get(1) == Some(&b'8') => (&spelling[2..], CHAR),
+        Some(b'L') => (&spelling[1..], INT),
+        Some(b'U') => (&spelling[1..], UINT),
+        Some(b'u') => (&spelling[1..], USHORT),
+        _ => return Err(StringError::Malformed),
+    };
+    if body.len() < 2 || body[0] != b'"' || body[body.len() - 1] != b'"' {
+        return Err(StringError::Malformed);
+    }
+    let end = body.len() - 1;
+    let (mut at, mut chars) = (1, 0u64);
+    while at < end {
+        if body[at] == b'\\' {
+            at += escape(body, at).ok_or(StringError::Malformed)?.1;
+        } else {
+            if kind != CHAR && body[at] >= 0x80 {
+                return Err(StringError::MultiByte);
+            }
+            at += 1;
+        }
+        chars += 1;
+    }
+    Ok((chars, kind))
 }
 
 /// A floating constant's value and its type: `f` makes `float`, `l` `long double`,
@@ -476,8 +560,8 @@ impl<'c, C: Context> ExprParser<'c, C> {
         if self.kind(at) == TokenKind::Identifier { self.context.name(at) } else { NO_NAME }
     }
 
-    fn put(&mut self, expr: Expr) -> Parsed<u32> {
-        self.context.push_expr(expr)
+    fn put(&mut self, start: u32, expr: Expr) -> Parsed<u32> {
+        self.context.push_expr(expr, Span { start, end: self.at })
     }
 
     /// Reads one expression whole, a comma expression, over the rest of the range: a
@@ -512,15 +596,17 @@ impl<'c, C: Context> ExprParser<'c, C> {
     }
 
     fn comma(&mut self) -> Parsed<u32> {
+        let start = self.at;
         let mut left = self.assignment()?;
         while self.take(TokenKind::Comma) {
             let right = self.assignment()?;
-            left = self.put(Expr::Binary(Binary::Comma, left, right))?;
+            left = self.put(start, Expr::Binary(Binary::Comma, left, right))?;
         }
         Ok(left)
     }
 
     fn assignment(&mut self) -> Parsed<u32> {
+        let start = self.at;
         let left = self.conditional()?;
         let assign = match self.here() {
             TokenKind::Assign => Some(Assign::Plain),
@@ -539,10 +625,11 @@ impl<'c, C: Context> ExprParser<'c, C> {
         let Some(assign) = assign else { return Ok(left) };
         self.at += 1;
         let right = self.assignment()?;
-        self.put(Expr::Assign(assign, left, right))
+        self.put(start, Expr::Assign(assign, left, right))
     }
 
     fn conditional(&mut self) -> Parsed<u32> {
+        let start = self.at;
         let condition = self.binary(0)?;
         if !self.take(TokenKind::Question) {
             return Ok(condition);
@@ -552,7 +639,7 @@ impl<'c, C: Context> ExprParser<'c, C> {
         self.close(TokenKind::Colon)?;
         let otherwise = self.conditional()?;
         self.leave();
-        self.put(Expr::Cond(condition, then, otherwise))
+        self.put(start, Expr::Cond(condition, then, otherwise))
     }
 
     /// A binary expression of the operators of precedence `level` and tighter, with
@@ -560,6 +647,7 @@ impl<'c, C: Context> ExprParser<'c, C> {
     /// `||`, `&&`, `|`, `^`, `&`, `==` and `!=`, the relationals, the shifts, `+` and
     /// `-`, then `*`, `/` and `%`.
     fn binary(&mut self, level: u8) -> Parsed<u32> {
+        let start = self.at;
         let mut left = self.cast()?;
         loop {
             let here = self.here();
@@ -569,7 +657,7 @@ impl<'c, C: Context> ExprParser<'c, C> {
             }
             self.at += 1;
             let right = self.binary(precedence + 1)?;
-            left = self.put(Expr::Binary(op, left, right))?;
+            left = self.put(start, Expr::Binary(op, left, right))?;
         }
     }
 
@@ -601,16 +689,17 @@ impl<'c, C: Context> ExprParser<'c, C> {
 
     /// A cast expression, a compound literal, or a unary expression.
     fn cast(&mut self) -> Parsed<u32> {
+        let start = self.at;
         if self.here() == TokenKind::LParen && self.begins_type(self.at + 1) {
             self.at += 1;
             let (specs, declarator) = self.type_name()?;
             self.close(TokenKind::RParen)?;
             if self.here() == TokenKind::LBrace {
                 let initializer = self.group(TokenKind::LBrace, TokenKind::RBrace)?;
-                return self.put(Expr::Compound(specs, declarator, initializer));
+                return self.put(start, Expr::Compound(specs, declarator, initializer));
             }
             let operand = self.cast()?;
-            return self.put(Expr::Cast(specs, declarator, operand));
+            return self.put(start, Expr::Cast(specs, declarator, operand));
         }
         self.unary()
     }
@@ -628,6 +717,7 @@ impl<'c, C: Context> ExprParser<'c, C> {
     }
 
     fn unary(&mut self) -> Parsed<u32> {
+        let start = self.at;
         let op = match self.here() {
             TokenKind::Plus => Some(Unary::Plus),
             TokenKind::Minus => Some(Unary::Minus),
@@ -644,28 +734,34 @@ impl<'c, C: Context> ExprParser<'c, C> {
         self.enter()?;
         let operand = self.cast()?;
         self.leave();
-        self.put(Expr::Unary(op, operand))
+        self.put(start, Expr::Unary(op, operand))
     }
 
     fn postfix(&mut self) -> Parsed<u32> {
+        let start = self.at;
         let mut operand = self.primary()?;
         loop {
             match self.here() {
                 TokenKind::LParen => {
                     self.at += 1;
-                    let start = self.context.args();
+                    let (mut first, mut last, mut count) = (NO_ARG, NO_ARG, 0u32);
                     while self.at < self.end && self.here() != TokenKind::RParen {
                         self.enter()?;
                         let argument = self.assignment()?;
-                        self.context.push_arg(argument)?;
+                        // The argument's entry is linked to the call's last one: a call
+                        // nested in the argument has appended entries of its own.
+                        last = self.context.push_arg(argument, last)?;
                         self.leave();
+                        if first == NO_ARG {
+                            first = last;
+                        }
+                        count += 1;
                         if !self.take(TokenKind::Comma) {
                             break;
                         }
                     }
                     self.close(TokenKind::RParen)?;
-                    let count = self.context.args() - start;
-                    operand = self.put(Expr::Call(operand, Span::of(start, count)))?;
+                    operand = self.put(start, Expr::Call(operand, Args { first, count }))?;
                 }
                 TokenKind::LBracket => {
                     self.at += 1;
@@ -673,7 +769,7 @@ impl<'c, C: Context> ExprParser<'c, C> {
                     let index = self.expression_until(&[TokenKind::RBracket])?;
                     self.close(TokenKind::RBracket)?;
                     self.leave();
-                    operand = self.put(Expr::Index(operand, index))?;
+                    operand = self.put(start, Expr::Index(operand, index))?;
                 }
                 TokenKind::Period | TokenKind::Arrow => {
                     let arrow = self.here() == TokenKind::Arrow;
@@ -682,15 +778,15 @@ impl<'c, C: Context> ExprParser<'c, C> {
                     }
                     let member = self.context.name(self.at + 1);
                     self.at += 2;
-                    operand = self.put(Expr::Member(operand, member, arrow))?;
+                    operand = self.put(start, Expr::Member(operand, member, arrow))?;
                 }
                 TokenKind::Increment => {
                     self.at += 1;
-                    operand = self.put(Expr::Unary(Unary::PostInc, operand))?;
+                    operand = self.put(start, Expr::Unary(Unary::PostInc, operand))?;
                 }
                 TokenKind::Decrement => {
                     self.at += 1;
-                    operand = self.put(Expr::Unary(Unary::PostDec, operand))?;
+                    operand = self.put(start, Expr::Unary(Unary::PostDec, operand))?;
                 }
                 _ => return Ok(operand),
             }
@@ -702,22 +798,22 @@ impl<'c, C: Context> ExprParser<'c, C> {
             return Err(self.error(ExprErrorKind::CutShort));
         }
         let here = self.here();
+        let start = self.at;
         match here {
             TokenKind::Number => {
                 let spelling = self.context.spelling(self.at);
                 let node = if is_float(spelling) { Expr::Float(self.one()) } else { Expr::Int(self.one()) };
-                self.put(node)
+                self.put(start, node)
             }
             TokenKind::CharLiteral => {
                 let tokens = self.one();
-                self.put(Expr::Char(tokens))
+                self.put(start, Expr::Char(tokens))
             }
             TokenKind::StringLiteral => {
-                let start = self.at;
                 while self.here() == TokenKind::StringLiteral {
                     self.at += 1;
                 }
-                self.put(Expr::Str(Span { start, end: self.at }))
+                self.put(start, Expr::Str(Span { start, end: self.at }))
             }
             TokenKind::Identifier => {
                 let name = self.context.name(self.at);
@@ -728,7 +824,7 @@ impl<'c, C: Context> ExprParser<'c, C> {
                 if name == VA_ARG || name == OFFSETOF {
                     return self.builtin_two(name);
                 }
-                self.put(Expr::Ident(name))
+                self.put(start, Expr::Ident(name))
             }
             TokenKind::Sizeof => {
                 self.at += 1;
@@ -741,7 +837,7 @@ impl<'c, C: Context> ExprParser<'c, C> {
                     let statements = self.group(TokenKind::LBrace, TokenKind::RBrace)?;
                     self.close(TokenKind::RParen)?;
                     self.leave();
-                    return self.put(Expr::StmtExpr(statements));
+                    return self.put(start, Expr::StmtExpr(statements));
                 }
                 let inner = self.comma()?;
                 self.close(TokenKind::RParen)?;
@@ -756,6 +852,8 @@ impl<'c, C: Context> ExprParser<'c, C> {
     /// `__builtin_offsetof(type, member)`, whose first operand is a type name; the
     /// parser stands past the identifier.
     fn builtin_two(&mut self, name: u64) -> Parsed<u32> {
+        // The identifier is taken: the node's tokens begin there.
+        let start = self.at - 1;
         self.enter()?;
         self.close(TokenKind::LParen)?;
         let found = if name == VA_ARG {
@@ -764,12 +862,12 @@ impl<'c, C: Context> ExprParser<'c, C> {
             let (specs, declarator) = self.type_name()?;
             self.close(TokenKind::RParen)?;
             self.leave();
-            self.put(Expr::VaArg(list, specs, declarator))?
+            self.put(start, Expr::VaArg(list, specs, declarator))?
         } else {
             let (specs, declarator) = self.type_name()?;
             self.close(TokenKind::Comma)?;
             // The member designator: names, `.` and `[...]` up to the parenthesis.
-            let start = self.at;
+            let designator_start = self.at;
             let mut depth = 0u32;
             while self.at < self.end && !(depth == 0 && self.here() == TokenKind::RParen) {
                 match self.here() {
@@ -779,10 +877,10 @@ impl<'c, C: Context> ExprParser<'c, C> {
                 }
                 self.at += 1;
             }
-            let designator = Span { start, end: self.at };
+            let designator = Span { start: designator_start, end: self.at };
             self.close(TokenKind::RParen)?;
             self.leave();
-            self.put(Expr::Offsetof(specs, declarator, designator))?
+            self.put(start, Expr::Offsetof(specs, declarator, designator))?
         };
         Ok(found)
     }
@@ -797,22 +895,23 @@ impl<'c, C: Context> ExprParser<'c, C> {
     /// `sizeof` or `_Alignof`, the keyword behind the parser, applied to a type in
     /// parentheses or to a unary expression.
     fn sizeof_or_alignof(&mut self, sizeof: bool) -> Parsed<u32> {
+        // The keyword is taken: the node's tokens begin there.
+        let start = self.at - 1;
         // The parenthesis is taken only when a type follows it: `sizeof(expr)` is a
         // unary expression, which reads its own parentheses.
         if self.here() == TokenKind::LParen && self.begins_type(self.at + 1) {
             self.at += 1;
             let (specs, declarator) = self.type_name()?;
             self.close(TokenKind::RParen)?;
-            return self.put(if sizeof {
-                Expr::SizeofType(specs, declarator)
-            } else {
-                Expr::AlignofType(specs, declarator)
-            });
+            return self.put(
+                start,
+                if sizeof { Expr::SizeofType(specs, declarator) } else { Expr::AlignofType(specs, declarator) },
+            );
         }
         self.enter()?;
         let operand = self.unary()?;
         self.leave();
-        self.put(if sizeof { Expr::SizeofExpr(operand) } else { Expr::AlignofExpr(operand) })
+        self.put(start, if sizeof { Expr::SizeofExpr(operand) } else { Expr::AlignofExpr(operand) })
     }
 
     /// Whether the token `at` begins a type: a type keyword, a qualifier, a typedef's
@@ -937,6 +1036,14 @@ pub trait Resolver {
     /// The size in bytes of the type a `sizeof` names, and its alignment for an
     /// `_Alignof`.
     fn type_layout(&mut self, specs: u32, declarator: u32) -> Option<(u64, u32)>;
+    /// The size in bytes of the type of the expression `root`, and its alignment, for a
+    /// `sizeof` or an `_Alignof` of an expression; [`None`] where the expression has no
+    /// type the resolver knows.
+    fn expression_size(&mut self, root: u32) -> Option<(u64, u32)>;
+    /// The offset in bytes of the member the designator `designator` names in the type
+    /// its specifier list and abstract declarator name, for an `offsetof`; [`None`]
+    /// where the type or the member is not the resolver's to know.
+    fn member_offset(&mut self, specs: u32, declarator: u32, designator: Span) -> Option<u64>;
 }
 
 /// Evaluates the expression rooted at `root` as an integer constant expression.
@@ -990,6 +1097,18 @@ pub fn evaluate<T: Context + Resolver>(context: &mut T, root: u32) -> Evaluated<
             .ok_or(EvalError::UnknownType),
         Expr::AlignofType(specs, declarator) => context
             .type_layout(specs, declarator)
+            .map(|(_, align)| Value { bits: u64::from(align), kind: ULONG })
+            .ok_or(EvalError::UnknownType),
+        Expr::Offsetof(specs, declarator, designator) => context
+            .member_offset(specs, declarator, designator)
+            .map(|offset| Value { bits: offset, kind: ULONG })
+            .ok_or(EvalError::UnknownType),
+        Expr::SizeofExpr(operand) => context
+            .expression_size(operand)
+            .map(|(size, _)| Value { bits: size, kind: ULONG })
+            .ok_or(EvalError::UnknownType),
+        Expr::AlignofExpr(operand) => context
+            .expression_size(operand)
             .map(|(_, align)| Value { bits: u64::from(align), kind: ULONG })
             .ok_or(EvalError::UnknownType),
         _ => Err(EvalError::NotConstant),
@@ -1123,7 +1242,7 @@ mod tests {
         tokens: Vec<(TokenKind, u64)>,
         typedefs: Vec<u64>,
         nodes: Vec<Expr>,
-        args: Vec<u32>,
+        args: Vec<Arg>,
         text: std::string::String,
         constants: Vec<(u64, Value)>,
     }
@@ -1260,21 +1379,25 @@ mod tests {
     }
 
     impl Context for Host {
-        fn push_expr(&mut self, expr: Expr) -> Result<u32, ExprError> {
+        fn push_expr(&mut self, expr: Expr, _: Span) -> Result<u32, ExprError> {
             self.nodes.push(expr);
             Ok(self.nodes.len() as u32 - 1)
         }
 
-        fn push_arg(&mut self, expr: u32) -> Result<(), ExprError> {
-            self.args.push(expr);
-            Ok(())
+        fn push_arg(&mut self, expr: u32, after: u32) -> Result<u32, ExprError> {
+            let index = self.args.len() as u32;
+            self.args.push(Arg { expr, next: NO_ARG });
+            if after != NO_ARG {
+                self.args[after as usize].next = index;
+            }
+            Ok(index)
         }
 
         fn expr(&self, index: u32) -> Expr {
             self.nodes[index as usize]
         }
 
-        fn arg(&self, index: u32) -> u32 {
+        fn arg(&self, index: u32) -> Arg {
             self.args[index as usize]
         }
 
@@ -1299,6 +1422,14 @@ mod tests {
         fn type_layout(&mut self, _specs: u32, _declarator: u32) -> Option<(u64, u32)> {
             Some((4, 4))
         }
+
+        fn expression_size(&mut self, _root: u32) -> Option<(u64, u32)> {
+            None
+        }
+
+        fn member_offset(&mut self, _specs: u32, _declarator: u32, _designator: Span) -> Option<u64> {
+            None
+        }
     }
 
     fn evaluate_in(host: &mut Host, root: u32) -> Evaluated<Value> {
@@ -1316,6 +1447,12 @@ mod tests {
         assert_eq!(integer(b"4294967296"), Some(Integer { value: 4_294_967_296, kind: LONG }));
         assert_eq!(integer(b"4294967296u"), Some(Integer { value: 4_294_967_296, kind: ULONG }));
         assert_eq!(integer(b"10UL"), Some(Integer { value: 10, kind: ULONG }));
+        // An `ll` suffix is `long long` whatever the value; an `l` the first of `long`
+        // and `long long` that holds the value.
+        assert_eq!(integer(b"10LL"), Some(Integer { value: 10, kind: LONG_LONG }));
+        assert_eq!(integer(b"10L"), Some(Integer { value: 10, kind: LONG }));
+        assert_eq!(integer(b"10ULL"), Some(Integer { value: 10, kind: ULONG_LONG }));
+        assert_eq!(integer(b"0xfffffffffc000000LL"), Some(Integer { value: 0xffff_ffff_fc00_0000, kind: ULONG_LONG }));
         assert_eq!(integer(b"18446744073709551615"), Some(Integer { value: u64::MAX, kind: ULONG_LONG }));
         assert_eq!(integer(b"18446744073709551616"), None);
         assert_eq!(integer(b"08"), None);
@@ -1346,7 +1483,32 @@ mod tests {
         assert_eq!(host.nodes[5], Expr::Index(3, 4));
         let Expr::Call(callee, args) = host.nodes[3] else { panic!("a call") };
         assert_eq!(host.nodes[callee as usize], Expr::Ident(name_hash(b"f")));
-        assert_eq!((args.len(), host.arg(args.start), host.arg(args.start + 1)), (2, 1, 2));
+        assert_eq!(args.count, 2);
+        assert_eq!(host.arg(args.first).expr, 1);
+        assert_eq!(host.arg(host.arg(args.first).next).expr, 2);
+        // A call nested in another's argument list keeps its own arguments.
+        let (host, root) = Host::parse("f ( x , g ( 1 , 2 ) , y )");
+        let Expr::Call(_, outer) = host.nodes[root as usize] else { panic!("a call") };
+        let Expr::Call(_, inner) = host.nodes[host.arg(host.arg(outer.first).next).expr as usize] else {
+            panic!("a nested call")
+        };
+        assert_eq!(outer.count, 3);
+        let nodes = |args: Args| -> Vec<Expr> {
+            (0..args.count)
+                .scan(args.first, |at, _| {
+                    let arg = host.arg(*at);
+                    *at = arg.next;
+                    Some(host.nodes[arg.expr as usize])
+                })
+                .collect()
+        };
+        let (outer, nested) = (nodes(outer), nodes(inner));
+        assert_eq!(outer.len(), 3);
+        assert_eq!(outer[0], Expr::Ident(name_hash(b"x")));
+        assert_eq!(outer[2], Expr::Ident(name_hash(b"y")));
+        let Expr::Call(_, inner_args) = outer[1] else { panic!("the nested call: {outer:?}") };
+        assert_eq!(inner_args, inner);
+        assert!(nested.iter().all(|node| matches!(node, Expr::Int(_))));
         let (host, root) = Host::parse("a ? b : c , d");
         assert_eq!(host.nodes[root as usize], Expr::Binary(Binary::Comma, 3, 4));
         assert_eq!(host.nodes[3], Expr::Cond(0, 1, 2));

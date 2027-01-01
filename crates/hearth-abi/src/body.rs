@@ -170,6 +170,12 @@ pub trait Context: declare::Context + expr::Context {
     fn push_declaration(&mut self, declaration: Declaration) -> Result<u32, BodyError>;
     /// The tokens the statement `at` was read from.
     fn stmt_tokens(&self, at: u32) -> declare::Span;
+    /// A block opens: the names its declarations bind are not known outside it.
+    fn open_scope(&mut self);
+    /// The block closes: the names it bound are forgotten.
+    fn close_scope(&mut self);
+    /// Every block is closed: a body begins, or begins again after an error.
+    fn clear_scopes(&mut self);
 }
 
 type Read<T> = Result<T, BodyError>;
@@ -258,6 +264,7 @@ impl<'c, C: Context> Parser<'c, C> {
             return Err(self.error(BodyErrorKind::UnexpectedToken, open));
         }
         self.enter()?;
+        self.context.open_scope();
         let mut first = NO_STMT;
         let mut last = NO_STMT;
         while self.at < self.end && self.kind(self.at) != TokenKind::RBrace {
@@ -271,6 +278,7 @@ impl<'c, C: Context> Parser<'c, C> {
         }
         self.close(TokenKind::RBrace)?;
         self.leave();
+        self.context.close_scope();
         self.context
             .push_stmt(Stmt::Compound { first, tokens: declare::Span { start: open, end: self.at } })
             .map_err(|found| self.error(found.kind, found.at))
@@ -452,12 +460,14 @@ impl<'c, C: Context> Parser<'c, C> {
         if !self.take(TokenKind::LParen) {
             return Err(self.error(BodyErrorKind::Unbalanced, self.at));
         }
-        // The initial clause: a declaration (which reads its own `;`), or an expression
-        // and `;`, or `;` alone.
+        // The initial clause: a declaration (which reads its own `;`), an expression
+        // and `;`, or `;` alone. A declaration opens the scope of the whole `for`,
+        // which its condition, step and body see.
         let init = if self.kind(self.at) == TokenKind::Semicolon {
             self.close(TokenKind::Semicolon)?;
             None
         } else if self.begins_declaration(self.at) {
+            self.context.open_scope();
             let start = self.at;
             let found = self.declaration()?;
             let declaration = self.context.push_declaration(found).map_err(|found| self.error(found.kind, found.at))?;
@@ -479,6 +489,9 @@ impl<'c, C: Context> Parser<'c, C> {
         self.enter_loop();
         let body = self.statement()?;
         self.leave_loop();
+        if matches!(init, Some(ForInit::Decl { .. })) {
+            self.context.close_scope();
+        }
         let end = self.stmt_end(body);
         self.context
             .push_stmt(Stmt::For { init, cond, step, body, tokens: declare::Span { start, end } })

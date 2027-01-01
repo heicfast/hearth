@@ -13,6 +13,7 @@ pub mod index;
 pub mod init;
 pub mod lex_state;
 pub mod pp;
+pub mod sema;
 pub mod tokenizer;
 pub mod types;
 

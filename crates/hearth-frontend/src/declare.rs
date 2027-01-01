@@ -18,6 +18,8 @@ use hearth_abi::declare::{
 };
 use hearth_abi::expr::Expr;
 use hearth_abi::pp::expand::{PpToken, SPELLING_ARENA, name_hash};
+use hearth_abi::sema::{Operands, Scoped, Typed};
+use hearth_abi::types::TypeId;
 
 use crate::index::Index;
 
@@ -109,12 +111,28 @@ pub struct Unit<'a> {
     pub symbol_at: HashMap<u64, u32>,
     /// The expression nodes read while binding, and their arguments.
     pub exprs: Vec<Expr>,
-    pub args: Vec<u32>,
+    /// The tokens each expression node was read from, by node.
+    pub expr_spans: Vec<Span>,
+    pub args: Vec<hearth_abi::expr::Arg>,
     /// The statements of the function bodies read, each with the statement after it in
     /// its block, and the declarations among them.
     pub stmts: Vec<hearth_abi::body::Stmt>,
     pub next_stmt: Vec<u32>,
     pub body_declarations: Vec<Declaration>,
+    /// The bindings of the blocks open in the body being read or typed, in order of
+    /// declaration: a name means its last entry here before the unit's own binding.
+    pub scopes: Vec<(u64, Scoped)>,
+    /// Where each open block's bindings begin in [`Unit::scopes`].
+    pub scope_marks: Vec<u32>,
+    /// The typed tree of the body being typed, its nodes' parse nodes and the arguments
+    /// of its calls.
+    pub typed: Vec<Typed>,
+    pub typed_from: Vec<u32>,
+    pub typed_args: Vec<hearth_abi::expr::Arg>,
+    /// The typed operands of each statement, by statement.
+    pub operands: Vec<Operands>,
+    /// The typed arguments of each initializer of the body being typed, by initializer.
+    pub initializer_types: Vec<hearth_abi::expr::Args>,
 }
 
 macro_rules! push {
@@ -136,7 +154,12 @@ impl hearth_abi::declare::Context for Unit<'_> {
     }
 
     fn is_typedef(&self, name: u64) -> bool {
-        self.bound.contains_key(&name)
+        match self.scopes.iter().rev().find(|(bound, _)| *bound == name) {
+            Some((_, Scoped::Typedef(_))) => true,
+            Some((_, Scoped::Tag(_))) => self.bound.contains_key(&name),
+            Some(_) => false,
+            None => self.bound.contains_key(&name),
+        }
     }
 
     fn len(&self, table: Table) -> u32 {
@@ -191,22 +214,27 @@ impl hearth_abi::declare::Context for Unit<'_> {
 }
 
 impl hearth_abi::expr::Context for Unit<'_> {
-    fn push_expr(&mut self, expr: Expr) -> Result<u32, hearth_abi::expr::ExprError> {
+    fn push_expr(&mut self, expr: Expr, tokens: Span) -> Result<u32, hearth_abi::expr::ExprError> {
         let index = self.exprs.len() as u32;
         self.exprs.push(expr);
+        self.expr_spans.push(tokens);
         Ok(index)
     }
 
-    fn push_arg(&mut self, expr: u32) -> Result<(), hearth_abi::expr::ExprError> {
-        self.args.push(expr);
-        Ok(())
+    fn push_arg(&mut self, expr: u32, after: u32) -> Result<u32, hearth_abi::expr::ExprError> {
+        let index = self.args.len() as u32;
+        self.args.push(hearth_abi::expr::Arg { expr, next: hearth_abi::expr::NO_ARG });
+        if after != hearth_abi::expr::NO_ARG {
+            self.args[after as usize].next = index;
+        }
+        Ok(index)
     }
 
     fn expr(&self, index: u32) -> Expr {
         self.exprs[index as usize]
     }
 
-    fn arg(&self, index: u32) -> u32 {
+    fn arg(&self, index: u32) -> hearth_abi::expr::Arg {
         self.args[index as usize]
     }
 
@@ -224,6 +252,7 @@ impl hearth_abi::body::Context for Unit<'_> {
         let index = self.stmts.len() as u32;
         self.stmts.push(stmt);
         self.next_stmt.push(hearth_abi::body::NO_STMT);
+        self.operands.push(Operands::NONE);
         Ok(index)
     }
 
@@ -233,16 +262,28 @@ impl hearth_abi::body::Context for Unit<'_> {
     }
 
     fn push_declaration(&mut self, declaration: Declaration) -> Result<u32, hearth_abi::body::BodyError> {
-        // A typedef the block declares is a type name to the statements after it.
-        if declaration.specs != NO_NODE
-            && self.records.specifiers[declaration.specs as usize].storage & hearth_abi::declare::TYPEDEF != 0
-        {
+        // What the block declares shadows the names outside it from here to the
+        // block's end: a typedef is a type name to the statements after it, and an
+        // object is not one, whatever a name it shares with a typedef says. The types
+        // come when the declaration is typed.
+        if declaration.specs != NO_NODE {
+            let typedef =
+                self.records.specifiers[declaration.specs as usize].storage & hearth_abi::declare::TYPEDEF != 0;
             for init in &self.records.init_declarators
                 [declaration.declarators.start as usize..declaration.declarators.end as usize]
             {
                 let name = self.records.declarators[init.declarator as usize].name;
                 if name != NO_NAME {
-                    self.bound.insert(name, u32::MAX);
+                    let scoped = if typedef {
+                        Scoped::Typedef(hearth_abi::types::NO_TYPE)
+                    } else {
+                        Scoped::Object(hearth_abi::sema::Local {
+                            ty: hearth_abi::types::NO_TYPE,
+                            storage: 0,
+                            initializer: NO_NODE,
+                        })
+                    };
+                    self.scopes.push((name, scoped));
                 }
             }
         }
@@ -254,6 +295,98 @@ impl hearth_abi::body::Context for Unit<'_> {
     fn stmt_tokens(&self, at: u32) -> Span {
         self.stmts[at as usize].tokens()
     }
+
+    fn open_scope(&mut self) {
+        self.scope_marks.push(self.scopes.len() as u32);
+    }
+
+    fn close_scope(&mut self) {
+        let mark = self.scope_marks.pop().unwrap_or(0);
+        self.scopes.truncate(mark as usize);
+    }
+
+    fn clear_scopes(&mut self) {
+        self.scopes.clear();
+        self.scope_marks.clear();
+    }
+}
+
+impl hearth_abi::sema::Context for Unit<'_> {
+    fn push_typed(&mut self, from: u32, typed: Typed) -> Option<u32> {
+        let index = self.typed.len() as u32;
+        self.typed.push(typed);
+        self.typed_from.push(from);
+        Some(index)
+    }
+
+    fn typed(&self, index: u32) -> Typed {
+        self.typed[index as usize]
+    }
+
+    fn typed_from(&self, index: u32) -> u32 {
+        self.typed_from[index as usize]
+    }
+
+    fn push_typed_arg(&mut self, node: u32, after: u32) -> Option<u32> {
+        let index = self.typed_args.len() as u32;
+        self.typed_args.push(hearth_abi::expr::Arg { expr: node, next: hearth_abi::expr::NO_ARG });
+        if after != hearth_abi::expr::NO_ARG {
+            self.typed_args[after as usize].next = index;
+        }
+        Some(index)
+    }
+
+    fn typed_arg(&self, index: u32) -> hearth_abi::expr::Arg {
+        self.typed_args[index as usize]
+    }
+
+    fn link_typed_arg(&mut self, after: u32, next: u32) {
+        self.typed_args[after as usize].next = next;
+    }
+
+    fn set_operands(&mut self, at: u32, operands: Operands) {
+        self.operands[at as usize] = operands;
+    }
+
+    fn expr_tokens(&self, index: u32) -> Span {
+        self.expr_spans[index as usize]
+    }
+
+    fn body_declaration(&self, index: u32) -> Declaration {
+        self.body_declarations[index as usize]
+    }
+
+    fn stmt(&self, index: u32) -> hearth_abi::body::Stmt {
+        self.stmts[index as usize]
+    }
+
+    fn next_stmt(&self, index: u32) -> u32 {
+        self.next_stmt[index as usize]
+    }
+
+    fn bind_scoped(&mut self, name: u64, scoped: Scoped) {
+        self.scopes.push((name, scoped));
+    }
+
+    fn scoped(&self, name: u64) -> Option<Scoped> {
+        self.scopes.iter().rev().find(|(bound, _)| *bound == name).map(|(_, scoped)| *scoped)
+    }
+
+    fn read_block(&mut self, span: Span) -> Result<u32, hearth_abi::body::BodyError> {
+        hearth_abi::body::Parser::new(self, span).function()
+    }
+
+    fn read_expression(&mut self, span: Span) -> Result<u32, hearth_abi::expr::ExprError> {
+        hearth_abi::expr::ExprParser::new(self, span).expression()
+    }
+
+    fn set_initializer_types(&mut self, initializer: u32, args: hearth_abi::expr::Args) {
+        let at = initializer as usize;
+        if self.initializer_types.len() <= at {
+            self.initializer_types.resize(at + 1, hearth_abi::expr::Args { first: hearth_abi::expr::NO_ARG, count: 0 });
+        }
+        self.initializer_types[at] = args;
+    }
 }
 
 impl<'a> Unit<'a> {
@@ -261,8 +394,19 @@ impl<'a> Unit<'a> {
     /// `{` the index placed at `body`: its statements and expressions into the unit's
     /// tables. The typedef names the body declares are the grammar's from there on.
     pub fn read_body(&mut self, body: u32, close: u32) -> Result<u32, hearth_abi::body::BodyError> {
+        hearth_abi::body::Context::clear_scopes(self);
         let mut parser = hearth_abi::body::Parser::new(self, Span { start: body, end: close + 1 });
         parser.function()
+    }
+
+    /// Types the body `body` of the function of type `function`
+    /// ([`hearth_abi::sema::type_body`]) into the unit's typed tree.
+    pub fn type_body(&mut self, function: TypeId, body: u32) -> Result<(), hearth_abi::sema::SemaError> {
+        self.typed.clear();
+        self.typed_from.clear();
+        self.typed_args.clear();
+        self.initializer_types.clear();
+        hearth_abi::sema::type_body(self, function, body)
     }
 
     /// An empty unit over the tokens, whose spellings lie in `sources` by file, or in
@@ -289,10 +433,18 @@ impl<'a> Unit<'a> {
             sections: Vec::new(),
             symbol_at: HashMap::new(),
             exprs: Vec::new(),
+            expr_spans: Vec::new(),
             args: Vec::new(),
             stmts: Vec::new(),
             next_stmt: Vec::new(),
             body_declarations: Vec::new(),
+            scopes: Vec::new(),
+            scope_marks: Vec::new(),
+            typed: Vec::new(),
+            typed_from: Vec::new(),
+            typed_args: Vec::new(),
+            operands: Vec::new(),
+            initializer_types: Vec::new(),
         };
         for token in tokens {
             let spelling = unit_spelling(tokens, sources, arena, token);

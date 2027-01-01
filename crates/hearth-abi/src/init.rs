@@ -23,7 +23,7 @@
 use crate::TokenKind;
 use crate::bind::{SymbolKind, Tables, named_type, unqualified};
 use crate::declare::{Initializer, Span};
-use crate::expr::{self, Binary, Expr, ExprParser, Resolver, Unary, Value};
+use crate::expr::{self, Binary, Expr, ExprParser, Unary, Value};
 use crate::types::{BASIC_TYPES, INCOMPLETE, Member, NO_NAME, NO_TYPE, Type, TypeId, TypeKind};
 
 /// The most aggregates an initializer may nest in.

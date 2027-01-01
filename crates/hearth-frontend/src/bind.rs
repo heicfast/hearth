@@ -2,10 +2,11 @@
 //! table a vector and every name a map; the pass over a unit; and the types of GCC's
 //! predefined typedefs that Hearth has kinds for.
 
-use hearth_abi::bind::{BindError, Symbol, Tables};
-use hearth_abi::declare::{self, NO_NAME};
+use hearth_abi::bind::{BindError, Symbol, Tables, unqualified};
+use hearth_abi::declare::{self, NO_NAME, Span};
 use hearth_abi::expr::Value;
 use hearth_abi::pp::expand::name_hash;
+use hearth_abi::sema::Scoped;
 use hearth_abi::types::{self, Enumerator, INCOMPLETE, Member, NO_TYPE, Param, Type, TypeId, TypeKind};
 
 use crate::declare::Unit;
@@ -159,28 +160,54 @@ impl Tables for Unit<'_> {
         self.enumerators[index as usize]
     }
 
+    // A body's declarations bind into its scope log while a block is open, and the
+    // lookups see the log before the unit's bindings.
     fn bind_enumerator(&mut self, name: u64, value: Value) {
-        self.constants.insert(name, value);
+        if self.scope_marks.is_empty() {
+            self.constants.insert(name, value);
+        } else {
+            self.scopes.push((name, Scoped::Constant(value)));
+        }
     }
 
     fn enumerator_value(&self, name: u64) -> Option<Value> {
-        self.constants.get(&name).copied()
+        match self.scopes.iter().rev().find(|(bound, _)| *bound == name) {
+            Some((_, Scoped::Constant(value))) => Some(*value),
+            Some(_) => None,
+            None => self.constants.get(&name).copied(),
+        }
     }
 
     fn typedef(&self, name: u64) -> Option<TypeId> {
-        self.typedef_types.get(&name).copied()
+        match self.scopes.iter().rev().find(|(bound, _)| *bound == name) {
+            Some((_, Scoped::Typedef(ty))) => Some(*ty),
+            Some(_) => None,
+            None => self.typedef_types.get(&name).copied(),
+        }
     }
 
     fn bind_typedef(&mut self, name: u64, ty: TypeId) {
-        self.typedef_types.insert(name, ty);
+        if self.scope_marks.is_empty() {
+            self.typedef_types.insert(name, ty);
+        } else {
+            self.scopes.push((name, Scoped::Typedef(ty)));
+        }
     }
 
     fn tag(&self, name: u64) -> Option<TypeId> {
-        self.tags.get(&name).copied()
+        match self.scopes.iter().rev().find(|(bound, _)| *bound == name) {
+            Some((_, Scoped::Tag(ty))) => Some(*ty),
+            Some(_) => None,
+            None => self.tags.get(&name).copied(),
+        }
     }
 
     fn bind_tag(&mut self, name: u64, ty: TypeId) {
-        self.tags.insert(name, ty);
+        if self.scope_marks.is_empty() {
+            self.tags.insert(name, ty);
+        } else {
+            self.scopes.push((name, Scoped::Tag(ty)));
+        }
     }
 
     fn symbol(&self, name: u64) -> Option<Symbol> {
@@ -200,10 +227,153 @@ impl Tables for Unit<'_> {
     }
 }
 
+/// The evaluator's resolution of names and types through the unit: the enumerators
+/// bound before, the types named as the declaration pass names them, and the types of
+/// expressions as the semantic pass types them.
+impl hearth_abi::expr::Resolver for Unit<'_> {
+    fn constant(&mut self, name: u64) -> Option<Value> {
+        self.enumerator_value(name)
+    }
+
+    fn integer_type(&mut self, specs: u32, declarator: u32) -> Option<Option<u8>> {
+        let named = hearth_abi::bind::named_type(self, specs, declarator)?;
+        let ty = self.ty(named);
+        Some(match ty.kind {
+            TypeKind::Enum => Some(if ty.size == 4 { hearth_abi::expr::INT } else { hearth_abi::expr::LONG }),
+            kind if ty.is_integer() => Some(kind as u8),
+            _ => None,
+        })
+    }
+
+    fn type_layout(&mut self, specs: u32, declarator: u32) -> Option<(u64, u32)> {
+        let named = hearth_abi::bind::named_type(self, specs, declarator)?;
+        let ty = self.ty(named);
+        (ty.size != 0).then_some((ty.size, ty.align))
+    }
+
+    fn expression_size(&mut self, root: u32) -> Option<(u64, u32)> {
+        let typed = hearth_abi::sema::type_expression(self, root).ok()?;
+        let ty = self.ty(typed);
+        (ty.size != 0).then_some((ty.size, ty.align))
+    }
+
+    fn member_offset(&mut self, specs: u32, declarator: u32, designator: Span) -> Option<u64> {
+        let mut ty = hearth_abi::bind::named_type(self, specs, declarator)?;
+        // The designator: a member's name, then `.name` and `[expression]` in turn.
+        let member = |unit: &Self, ty: TypeId, at: u32| {
+            hearth_abi::sema::member(unit, unqualified(unit, ty), unit.names[at as usize])
+        };
+        let mut found = member(self, ty, designator.start)?;
+        let mut offset = u64::from(found.offset);
+        let mut at = designator.start + 1;
+        while at < designator.end {
+            let kind = hearth_abi::TokenKind::from_raw(self.tokens[at as usize].kind);
+            match kind {
+                Some(hearth_abi::TokenKind::Period) => {
+                    ty = unqualified(self, found.ty);
+                    found = member(self, ty, at + 1)?;
+                    offset += u64::from(found.offset);
+                    at += 2;
+                }
+                Some(hearth_abi::TokenKind::LBracket) => {
+                    // The index expression, to the `]` that closes the `[`.
+                    let (mut depth, mut close) = (1u32, at + 1);
+                    while close < designator.end && depth != 0 {
+                        match hearth_abi::TokenKind::from_raw(self.tokens[close as usize].kind) {
+                            Some(hearth_abi::TokenKind::LBracket) => depth += 1,
+                            Some(hearth_abi::TokenKind::RBracket) => depth -= 1,
+                            _ => {}
+                        }
+                        if depth != 0 {
+                            close += 1;
+                        }
+                    }
+                    let span = Span { start: at + 1, end: close };
+                    let root = hearth_abi::expr::ExprParser::new(self, span).expression().ok()?;
+                    let index = hearth_abi::expr::evaluate(self, root).ok()?;
+                    ty = unqualified(self, found.ty);
+                    let array = self.ty(ty);
+                    offset += index.as_i128() as u64 * self.ty(unqualified(self, array.target)).size;
+                    at = close + 1;
+                }
+                _ => return None,
+            }
+        }
+        Some(offset)
+    }
+}
+
+/// The builtins GCC declares before a unit's first token with fixed types: the name,
+/// the return type and the parameter types.
+const BUILTINS: &[(&str, TypeKind, &[TypeKind])] = &[
+    ("__builtin_bswap16", TypeKind::UShort, &[TypeKind::UShort]),
+    ("__builtin_bswap32", TypeKind::UInt, &[TypeKind::UInt]),
+    ("__builtin_bswap64", TypeKind::ULong, &[TypeKind::ULong]),
+    ("__builtin_clz", TypeKind::Int, &[TypeKind::UInt]),
+    ("__builtin_clzl", TypeKind::Int, &[TypeKind::ULong]),
+    ("__builtin_clzll", TypeKind::Int, &[TypeKind::ULongLong]),
+    ("__builtin_ctz", TypeKind::Int, &[TypeKind::UInt]),
+    ("__builtin_ctzl", TypeKind::Int, &[TypeKind::ULong]),
+    ("__builtin_ctzll", TypeKind::Int, &[TypeKind::ULongLong]),
+    ("__builtin_popcount", TypeKind::Int, &[TypeKind::UInt]),
+    ("__builtin_popcountl", TypeKind::Int, &[TypeKind::ULong]),
+    ("__builtin_popcountll", TypeKind::Int, &[TypeKind::ULongLong]),
+    ("__builtin_ffs", TypeKind::Int, &[TypeKind::Int]),
+    ("__builtin_parity", TypeKind::Int, &[TypeKind::UInt]),
+    ("__builtin_expect", TypeKind::Long, &[TypeKind::Long, TypeKind::Long]),
+    ("__builtin_expect_with_probability", TypeKind::Long, &[TypeKind::Long, TypeKind::Long, TypeKind::Double]),
+    ("__builtin_alloca", TypeKind::Pointer, &[TypeKind::ULong]),
+    ("__builtin_alloca_with_align", TypeKind::Pointer, &[TypeKind::ULong, TypeKind::ULong]),
+    ("__builtin_frame_address", TypeKind::Pointer, &[TypeKind::UInt]),
+    ("__builtin_return_address", TypeKind::Pointer, &[TypeKind::UInt]),
+    ("__builtin_extract_return_addr", TypeKind::Pointer, &[TypeKind::Pointer]),
+    ("__builtin_object_size", TypeKind::ULong, &[TypeKind::Pointer, TypeKind::Int]),
+    ("__builtin_constant_p", TypeKind::Int, &[]),
+    ("__sync_synchronize", TypeKind::Void, &[]),
+    ("__builtin_unreachable", TypeKind::Void, &[]),
+    ("__builtin_trap", TypeKind::Void, &[]),
+    ("__builtin_abort", TypeKind::Void, &[]),
+    ("__builtin_sqrt", TypeKind::Double, &[TypeKind::Double]),
+    ("__builtin_fabs", TypeKind::Double, &[TypeKind::Double]),
+    ("__builtin_fabsf", TypeKind::Float, &[TypeKind::Float]),
+    ("__builtin_fabsl", TypeKind::LongDouble, &[TypeKind::LongDouble]),
+];
+
+/// The builtins GCC declares whose parameter types vary with their use: the name and
+/// the return type. They are bound without a prototype, so their arguments take the
+/// default argument promotions and their count is not checked.
+const GENERIC_BUILTINS: &[(&str, TypeKind)] = &[
+    ("__builtin_add_overflow", TypeKind::Bool),
+    ("__builtin_sub_overflow", TypeKind::Bool),
+    ("__builtin_mul_overflow", TypeKind::Bool),
+    ("__builtin_add_overflow_p", TypeKind::Bool),
+    ("__builtin_sub_overflow_p", TypeKind::Bool),
+    ("__builtin_mul_overflow_p", TypeKind::Bool),
+    ("__atomic_load_n", TypeKind::ULong),
+    ("__atomic_store_n", TypeKind::Void),
+    ("__atomic_exchange_n", TypeKind::ULong),
+    ("__atomic_compare_exchange_n", TypeKind::Bool),
+    ("__atomic_add_fetch", TypeKind::ULong),
+    ("__atomic_sub_fetch", TypeKind::ULong),
+    ("__atomic_fetch_add", TypeKind::ULong),
+    ("__atomic_fetch_sub", TypeKind::ULong),
+    ("__sync_fetch_and_add", TypeKind::ULong),
+    ("__sync_fetch_and_sub", TypeKind::ULong),
+    ("__sync_add_and_fetch", TypeKind::ULong),
+    ("__sync_sub_and_fetch", TypeKind::ULong),
+    ("__sync_lock_test_and_set", TypeKind::ULong),
+    ("__sync_val_compare_and_swap", TypeKind::ULong),
+    ("__sync_bool_compare_and_swap", TypeKind::Bool),
+    ("__builtin_va_start", TypeKind::Void),
+    ("__builtin_va_end", TypeKind::Void),
+    ("__builtin_va_copy", TypeKind::Void),
+];
+
 /// Binds every declaration of the unit in order of position
-/// ([`hearth_abi::bind`]), after the predefined typedefs.
+/// ([`hearth_abi::bind`]), after the predefined typedefs and builtins.
 pub fn bind(unit: &mut Unit<'_>) -> Bound {
     bind_predefined(unit);
+    bind_builtins(unit);
     let mut bound = Bound::default();
     for which in 0..unit.declaration_count() {
         let total = bound.declared.len() + unit.declaration(which).declarators.len() as usize;
@@ -222,6 +392,60 @@ pub fn bind(unit: &mut Unit<'_>) -> Bound {
         }
     }
     bound
+}
+
+/// Binds GCC's builtins as functions without a declaration: a prototype where GCC
+/// fixes the parameter types, none where they vary with the use.
+fn bind_builtins(unit: &mut Unit<'_>) {
+    let pointer = |unit: &mut Unit<'_>, target: TypeId| unit.insert_type(Type::pointer(target));
+    let bind = |unit: &mut Unit<'_>, name: &str, returns: TypeId, params: &[TypeId]| {
+        let start = unit.reserve_params(params.len() as u32).expect("the host's tables grow");
+        for (index, &ty) in params.iter().enumerate() {
+            unit.set_param(start + index as u32, Param { ty, name: NO_NAME });
+        }
+        let ty = unit.insert_type(Type {
+            kind: TypeKind::Function,
+            qualifiers: 0,
+            target: returns,
+            count: if params.is_empty() { 0 } else { types::PROTOTYPED },
+            record: start,
+            record_len: params.len() as u32,
+            size: 0,
+            align: 0,
+        });
+        unit.bind_symbol(Symbol {
+            name: name_hash(name.as_bytes()),
+            kind: hearth_abi::bind::SymbolKind::Function,
+            ty,
+            declaration: u32::MAX,
+            storage: 0,
+            definition: false,
+            body: hearth_abi::bind::NO_BODY,
+            value: 0,
+            initialized: false,
+            align: 0,
+            assembly: NO_NAME,
+            flags: 0,
+            alias: NO_NAME,
+            section: hearth_abi::bind::NO_SECTION,
+        });
+    };
+    for (name, returns, params) in BUILTINS {
+        let returns =
+            if *returns == TypeKind::Pointer { pointer(unit, TypeKind::Void as TypeId) } else { *returns as TypeId };
+        let params: Vec<TypeId> = params
+            .iter()
+            .map(
+                |&kind| {
+                    if kind == TypeKind::Pointer { pointer(unit, TypeKind::Void as TypeId) } else { kind as TypeId }
+                },
+            )
+            .collect();
+        bind(unit, name, returns, &params);
+    }
+    for (name, returns) in GENERIC_BUILTINS {
+        bind(unit, name, *returns as TypeId, &[]);
+    }
 }
 
 /// Binds the types of GCC's predefined typedefs that Hearth has kinds for:

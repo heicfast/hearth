@@ -291,6 +291,36 @@ The oracle of the pass is GCC: the host test generates a static assertion for ev
 size, offset and enumerator value bound and compiles them with the unit. On the SQLite
 amalgamation with glibc's headers all 5,825 hold.
 
+The bodies follow in two passes (`hearth_abi::body`, `hearth_abi::sema`). The statement
+grammar reads a function's tokens into a statement table: compound statements, the
+selections and loops, a `switch` with its cases, `goto` and labels, declarations among
+statements (read by the declaration grammar into its own records), expression
+statements and inline assembly kept as its tokens; every statement records the tokens
+it was read from, and a block's opening and closing tell the context so that the names
+a block declares are known only within it. The semantic pass then builds a typed tree
+beside the parse tree, bottom-up: a typed node carries its type, whether it is an
+lvalue, and the parse node's kind with its operands re-indexed into the typed tree.
+Every conversion C applies is a node of its own — the lvalue conversion (a read),
+the decay of an array or function designator to a pointer, the integer promotions,
+the usual arithmetic conversions, the conversions of an assignment, an argument or a
+`return` — so that nothing in the typed tree is implicit; the statements keep their
+places, with their typed operands beside them. The scopes of a body are a log: a name
+means its last entry, a block's end truncates the log to where the block began, and
+the tables' lookups (typedefs, tags, enumerator values) see the log before the unit's
+bindings, so the same declaration grammar resolves a block's declarations as it
+resolves the unit's. Block declarations are bound by the binding pass with a block
+scope; their initializers are typed with them. GCC's builtins are predeclared, the
+atomic and sync families typed by what their pointer argument points to. The pass
+reports what does not type: an unbound name, an assignment to something that is not a
+modifiable lvalue, a conversion the language does not have, a call that does not match
+its prototype, a `goto` to no label.
+
+The oracle of the typing pass is GCC's `typeof`: the host test writes the unit again
+with a static assertion after every statement, asking GCC whether `typeof` gives each
+expression the type Hearth typed it, and compiles the result. On the SQLite
+amalgamation all 163,847 assertions hold (expressions holding a bit-field excepted,
+as GCC's `typeof` does not take them; the layout oracle covers those members).
+
 The initializers follow (`hearth_abi::init`): each object of static storage duration
 that has one is written as its image, a frame per aggregate on a stack the writer owns
 — an array's frame carrying its element type, a structure's its members — with an
