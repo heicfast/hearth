@@ -263,6 +263,8 @@ pub struct Timing {
     /// made from the walk, and its copying to the device.
     pub plan: Duration,
     pub tables: Duration,
+    /// Laying the files out in the slab buffer before the lexing.
+    pub slab: Duration,
     /// The kernel marking where the expansion's tasks may start, with the download
     /// of its marks; zero for the lexer.
     pub marks: Duration,
@@ -616,6 +618,7 @@ impl GpuLexer {
                 decode_download: Duration::ZERO,
                 plan: Duration::ZERO,
                 tables: Duration::ZERO,
+                slab: Duration::ZERO,
                 marks: Duration::ZERO,
                 kernels,
                 download,

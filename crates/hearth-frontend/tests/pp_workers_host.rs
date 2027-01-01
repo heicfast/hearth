@@ -213,6 +213,7 @@ fn expand(unit: &Unit, range: u32) -> DeviceExpansion {
             decode_download: Duration::ZERO,
             plan: Duration::ZERO,
             tables: Duration::ZERO,
+            slab: Duration::ZERO,
             marks: Duration::ZERO,
             kernels: Duration::ZERO,
             download: Duration::ZERO,

@@ -215,9 +215,13 @@ impl GpuPreprocessor {
     /// expansion workers read them; the host receives their number, the slab and the
     /// lexing's timing. The workers take the directives and the macros from the walk.
     pub fn lex(&mut self, sources: &[&[u8]]) -> Result<(Vec<u32>, u32, Timing)> {
+        let started = Instant::now();
         self.slab.relayout(sources)?;
+        let laid_out = started.elapsed();
         let lexed = self.lexer.lex_slab_counted(&self.slab)?;
-        Ok((self.slab.starts.clone(), lexed.tokens, lexed.timing))
+        let mut timing = lexed.timing;
+        timing.slab = laid_out;
+        Ok((self.slab.starts.clone(), lexed.tokens, timing))
     }
 
     /// Lexes the files as one slab and decodes their directives, downloading the
@@ -284,6 +288,7 @@ impl GpuPreprocessor {
                 decode_download: download_started.elapsed(),
                 plan: Duration::ZERO,
                 tables: Duration::ZERO,
+                slab: Duration::ZERO,
                 marks: Duration::ZERO,
                 kernels,
                 download: download_started.elapsed(),
@@ -1083,8 +1088,11 @@ impl GpuPreprocessor {
                         op_ticks[kind] += u128::from(result.op_ticks[kind]);
                         ops[kind] += u128::from(result.ops[kind]);
                     }
-                    for (bit, count) in overflows.iter_mut().enumerate() {
-                        *count += usize::from(result.status >> bit & 1 != 0);
+                    // The flags set, one at a time: a result's status is usually zero.
+                    let mut flags = result.status;
+                    while flags != 0 {
+                        overflows[flags.trailing_zeros() as usize] += 1;
+                        flags &= flags - 1;
                     }
                 };
                 let mut heaviest: Option<(usize, u64)> = None;
@@ -1323,6 +1331,7 @@ impl GpuPreprocessor {
                 decode_download: Duration::ZERO,
                 plan: planned,
                 tables,
+                slab: lex.slab,
                 marks: marked,
                 kernels,
                 download: downloads,

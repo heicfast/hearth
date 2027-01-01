@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Fetch the CUDA components Hearth needs from NVIDIA's redistributable archives.
 
-Only the compiler (nvcc, ptxas), the runtime headers and CCCL are installed, into a
-prefix outside any system directory. No GPU or driver is required. Every archive's
+Only the compiler (nvcc, ptxas), its disassemblers, the runtime headers and CCCL are
+installed, into a prefix outside any system directory. No GPU or driver is required. Every archive's
 SHA-256 is checked against NVIDIA's manifest.
 
 Usage: python3 tools/cuda/fetch_cuda.py [--version 13.2.0] [--prefix DIR]
@@ -20,7 +20,9 @@ import urllib.request
 from pathlib import Path
 
 BASE = "https://developer.download.nvidia.com/compute/cuda/redist"
-COMPONENTS = ("cuda_nvcc", "cuda_cudart", "cuda_crt", "cuda_cccl", "libnvvm")
+# The disassemblers read the assembled kernels: which loads and stores of local
+# memory the hot paths hold, where the engine's time goes.
+COMPONENTS = ("cuda_nvcc", "cuda_cudart", "cuda_crt", "cuda_cccl", "libnvvm", "cuda_nvdisasm", "cuda_cuobjdump")
 
 
 def fetch(url: str, dest: Path) -> None:
@@ -59,8 +61,10 @@ def main() -> int:
         manifest = json.load(response)
 
     prefix = Path(args.prefix)
+    # The stamp names the components too: a component added since the last fetch
+    # is fetched, the others are extracted from the cached archives again.
     stamp = prefix / ".complete"
-    if stamp.exists() and stamp.read_text() == args.version:
+    if stamp.exists() and stamp.read_text() == f"{args.version} {' '.join(COMPONENTS)}":
         print(prefix)
         return 0
     prefix.mkdir(parents=True, exist_ok=True)
@@ -79,7 +83,7 @@ def main() -> int:
         install(path, prefix)
         path.unlink()
 
-    stamp.write_text(args.version)
+    stamp.write_text(f"{args.version} {' '.join(COMPONENTS)}")
     print(prefix)
     return 0
 
