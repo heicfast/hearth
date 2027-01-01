@@ -111,6 +111,9 @@ fn an_empty_declaration_declares_nothing() {
     assert!(shape(";").is_empty());
     let texts: Vec<String> = shape("int x; ; int y;").into_iter().map(|(text, _)| text).collect();
     assert_eq!(texts, ["int x ;", "int y ;"]);
+    // Empty declarations alone account for the whole unit.
+    assert_eq!(index::model(&tokens_of("; ;")).status, 0);
+    assert_eq!(index::model(&tokens_of("int x; ;")).status, 0);
 }
 
 #[test]

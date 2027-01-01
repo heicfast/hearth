@@ -279,6 +279,13 @@ pub extern "ptx-kernel" fn hearth_index_declarations(p: IndexParams) {
         }
         if thread_idx() == 0 {
             *p.declaration_count = placed;
+            // The tokens the closing candidates cover, the empty declarations among
+            // them: one past the last to close one.
+            let mut last = candidates;
+            while last > 0 && !candidate_closes(&p, last - 1) {
+                last -= 1;
+            }
+            *p.covered = if last > 0 { *p.candidates.add(last as usize - 1) + 1 } else { 0 };
         }
     }
 }
@@ -300,14 +307,15 @@ pub extern "ptx-kernel" fn hearth_index_braces(p: IndexParams) {
                 let declaration = *p.declarations.add(which as usize);
                 (declaration.start, declaration.end, true)
             }
-            // The thread after the last declaration's: what no declaration accounts for.
+            // The thread after the last declaration's: the tokens after the last
+            // candidate that closed one, which no declaration accounts for when there
+            // are any. What lies before the first declaration is empty declarations.
             which if which == count => {
-                let first = if count > 0 { (*p.declarations.add(0)).start } else { p.token_count };
-                let last = if count > 0 { (*p.declarations.add(count as usize - 1)).end } else { 0 };
-                if first > 0 || last < p.token_count {
+                let covered = *p.covered;
+                if covered < p.token_count {
                     atomic_or(p.status, INDEX_BAD_DECLARATION);
                 }
-                (last, p.token_count, false)
+                (covered, p.token_count, false)
             }
             _ => return,
         };

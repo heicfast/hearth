@@ -439,6 +439,15 @@ def main() -> int:
                 residency_json = WORKING / "expand-sqlite-residency.json"
                 gpu_step("expand-sqlite-residency", [bench, "--device", "0", "--trace", "--json", str(residency_json), "pp-expand", "--input", str(sqlite), "--range", "256", "--workers", "10240,32768", "--block", "32"], timeout=1800)
                 summary["expand-sqlite-residency"] = json.loads(residency_json.read_text())
+                # The kernel assembled under register limits, which set how many threads a
+                # streaming multiprocessor keeps: at the assembler's choice the kernel
+                # holds 255 registers a thread and 11 KB of local memory, and one block
+                # of 256 threads runs on a multiprocessor at a time. Under a limit more
+                # do, if the spills the limit costs do not outweigh the latency the extra
+                # threads hide; the waves are sized to fill each occupancy.
+                registers_json = WORKING / "expand-sqlite-registers.json"
+                gpu_step("expand-sqlite-registers", [bench, "--device", "0", "--trace", "--json", str(registers_json), "pp-expand", "--input", str(sqlite), "--range", "256", "--max-registers", "64,96,128", "--workers", "10240,20480,40960", "--clock", "warm"], timeout=1800)
+                summary["expand-sqlite-registers"] = json.loads(registers_json.read_text())
                 # The expansion in blocks of 32 threads in the two clock states the
                 # reference compiler is measured in below: on an idle GPU and on one
                 # kept under load, so that the two compilers are compared alike. Under

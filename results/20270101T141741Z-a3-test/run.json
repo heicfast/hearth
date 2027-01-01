@@ -1,0 +1,1474 @@
+{
+ "config": {
+  "mode": "test",
+  "inputs": [
+   "tests/data/boundary.c",
+   "tests/data/boundary_offsets.c",
+   "tests/data/comments_literals.c",
+   "tests/data/whitespace_runs.c"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "index-memcheck",
+  "commit": "161124d"
+ },
+ "steps": {
+  "host-tests": 35.4,
+  "build": 13.9,
+  "bench": 9.7,
+  "slab": 0.6,
+  "decode": 0.6,
+  "expand8": 25.4,
+  "expand64": 3.8,
+  "expand-input": 3.6,
+  "index": 8.2
+ },
+ "snapshot": {
+  "run_id": "20270101T141741Z-a3-test",
+  "commit": "161124d",
+  "sha256": "08dbd40506247c211676090e12add2a594d0a66ac0ac9d650516d7eb6921913c"
+ },
+ "gpus": [
+  "name, memory.total [MiB], compute_cap, driver_version",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04"
+ ],
+ "clocks": {
+  "bench": {
+   "rows": 37,
+   "states": {
+    "585 MHz, reasons none": 15,
+    "1590 MHz, reasons none": 15,
+    "300 MHz, reasons gpu-idle": 1,
+    "825 MHz, reasons none": 1,
+    "795 MHz, reasons none": 1,
+    "735 MHz, reasons none": 1,
+    "645 MHz, reasons none": 1,
+    "615 MHz, reasons none": 1,
+    "810 MHz, reasons none": 1
+   },
+   "power_w": [
+    9.46,
+    40.47
+   ],
+   "temperature_c": [
+    39,
+    43
+   ]
+  },
+  "slab": {
+   "rows": 3,
+   "states": {
+    "1590 MHz, reasons none": 3
+   },
+   "power_w": [
+    32.93,
+    36.47
+   ],
+   "temperature_c": [
+    43,
+    43
+   ]
+  },
+  "decode": {
+   "rows": 3,
+   "states": {
+    "1590 MHz, reasons none": 3
+   },
+   "power_w": [
+    33.23,
+    35.58
+   ],
+   "temperature_c": [
+    43,
+    43
+   ]
+  },
+  "expand8": {
+   "rows": 93,
+   "states": {
+    "300 MHz, reasons gpu-idle": 75,
+    "375 MHz, reasons gpu-idle": 4,
+    "1590 MHz, reasons none": 1,
+    "1365 MHz, reasons none": 1,
+    "1260 MHz, reasons none": 1,
+    "1170 MHz, reasons none": 1,
+    "1005 MHz, reasons none": 1,
+    "945 MHz, reasons none": 1,
+    "855 MHz, reasons none": 1,
+    "735 MHz, reasons gpu-idle": 1,
+    "705 MHz, reasons gpu-idle": 1,
+    "645 MHz, reasons gpu-idle": 1,
+    "765 MHz, reasons none": 1,
+    "735 MHz, reasons none": 1,
+    "1125 MHz, reasons none": 1,
+    "1395 MHz, reasons none": 1
+   },
+   "power_w": [
+    9.36,
+    33.13
+   ],
+   "temperature_c": [
+    41,
+    43
+   ]
+  },
+  "expand64": {
+   "rows": 14,
+   "states": {
+    "1395 MHz, reasons none": 5,
+    "375 MHz, reasons gpu-idle": 4,
+    "645 MHz, reasons none": 1,
+    "585 MHz, reasons gpu-idle": 1,
+    "585 MHz, reasons none": 1,
+    "885 MHz, reasons none": 1,
+    "825 MHz, reasons none": 1
+   },
+   "power_w": [
+    9.56,
+    30.28
+   ],
+   "temperature_c": [
+    42,
+    43
+   ]
+  },
+  "expand-input": {
+   "rows": 14,
+   "states": {
+    "375 MHz, reasons gpu-idle": 5,
+    "735 MHz, reasons none": 2,
+    "585 MHz, reasons none": 2,
+    "795 MHz, reasons none": 1,
+    "645 MHz, reasons none": 1,
+    "615 MHz, reasons none": 1,
+    "705 MHz, reasons none": 1,
+    "675 MHz, reasons none": 1
+   },
+   "power_w": [
+    13.72,
+    29.02
+   ],
+   "temperature_c": [
+    42,
+    43
+   ]
+  },
+  "index": {
+   "rows": 30,
+   "states": {
+    "300 MHz, reasons gpu-idle": 14,
+    "375 MHz, reasons gpu-idle": 7,
+    "585 MHz, reasons none": 2,
+    "615 MHz, reasons none": 2,
+    "855 MHz, reasons none": 1,
+    "825 MHz, reasons none": 1,
+    "705 MHz, reasons none": 1,
+    "675 MHz, reasons none": 1,
+    "645 MHz, reasons gpu-idle": 1
+   },
+   "power_w": [
+    9.36,
+    27.14
+   ],
+   "temperature_c": [
+    42,
+    43
+   ]
+  }
+ },
+ "stable": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+ "nightly": "rustc 1.103.0-nightly (543beefeb 2026-12-28)",
+ "slab": {
+  "schema": 1,
+  "files": [
+   {
+    "path": "tests/data/boundary.c",
+    "bytes": 4065,
+    "tokens": 397,
+    "mismatches": 0,
+    "mismatch_details": []
+   },
+   {
+    "path": "tests/data/boundary_offsets.c",
+    "bytes": 67752,
+    "tokens": 2144,
+    "mismatches": 0,
+    "mismatch_details": []
+   },
+   {
+    "path": "tests/data/comments_literals.c",
+    "bytes": 4880,
+    "tokens": 336,
+    "mismatches": 0,
+    "mismatch_details": []
+   },
+   {
+    "path": "tests/data/whitespace_runs.c",
+    "bytes": 11303,
+    "tokens": 156,
+    "mismatches": 0,
+    "mismatch_details": []
+   }
+  ],
+  "stage_differences": [],
+  "warnings": [
+   "UnterminatedComment { file: 0 }",
+   "UnterminatedComment { file: 2 }"
+  ],
+  "expected_warnings": [
+   "UnterminatedComment { file: 0 }",
+   "UnterminatedComment { file: 2 }"
+  ],
+  "single_call_ns": {
+   "upload_ns": 168928,
+   "lex_ns": 0,
+   "decode_ns": 0,
+   "decode_kernels_ns": 0,
+   "decode_download_ns": 0,
+   "plan_ns": 0,
+   "tables_ns": 0,
+   "slab_ns": 0,
+   "lexed_ns": 0,
+   "marks_ns": 0,
+   "kernels_ns": 687260,
+   "download_ns": 46472,
+   "total_ns": 903138
+  },
+  "samples_ns": [],
+  "kernels": [],
+  "ok": true
+ },
+ "decode": {
+  "schema": 1,
+  "files": [
+   {
+    "path": "tests/data/boundary.c",
+    "bytes": 4065,
+    "directives": 3
+   },
+   {
+    "path": "tests/data/boundary_offsets.c",
+    "bytes": 67752,
+    "directives": 32
+   },
+   {
+    "path": "tests/data/comments_literals.c",
+    "bytes": 4880,
+    "directives": 0
+   },
+   {
+    "path": "tests/data/whitespace_runs.c",
+    "bytes": 11303,
+    "directives": 0
+   }
+  ],
+  "directives": 35,
+  "differences": [],
+  "difference_count": 0,
+  "lex_ns": {
+   "upload_ns": 168900,
+   "lex_ns": 0,
+   "decode_ns": 0,
+   "decode_kernels_ns": 0,
+   "decode_download_ns": 0,
+   "plan_ns": 0,
+   "tables_ns": 0,
+   "slab_ns": 0,
+   "lexed_ns": 0,
+   "marks_ns": 0,
+   "kernels_ns": 687455,
+   "download_ns": 42325,
+   "total_ns": 899173
+  },
+  "decode_ns": {
+   "upload_ns": 0,
+   "lex_ns": 0,
+   "decode_ns": 0,
+   "decode_kernels_ns": 31091,
+   "decode_download_ns": 50362,
+   "plan_ns": 0,
+   "tables_ns": 0,
+   "slab_ns": 0,
+   "lexed_ns": 0,
+   "marks_ns": 0,
+   "kernels_ns": 31091,
+   "download_ns": 50405,
+   "total_ns": 99704
+  },
+  "hashes_head": [
+   307,
+   332,
+   340,
+   1133,
+   1134,
+   1135,
+   1136,
+   1137,
+   1138,
+   1139,
+   1140,
+   1141,
+   1142,
+   1143,
+   1144,
+   1145
+  ],
+  "block_counts": [
+   0,
+   3,
+   0,
+   0,
+   32,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "ok": true
+ },
+ "expand_memcheck": true,
+ "expand8": {
+  "schema": 5,
+  "path": "/tmp/hearth/tests/data/macros.c",
+  "range": 8,
+  "segments": 2,
+  "tokens": 247,
+  "walk_ns": 22016125373,
+  "variants": [
+   {
+    "max_registers": 0,
+    "workers": 10240,
+    "block": 256,
+    "packed": false,
+    "tasks": 54,
+    "rounds": 2,
+    "expanded_by_host": false,
+    "differences": [],
+    "difference_count": 0,
+    "device_ns": {
+     "upload_ns": 15329760,
+     "lex_ns": 13692953,
+     "decode_ns": 0,
+     "decode_kernels_ns": 0,
+     "decode_download_ns": 0,
+     "plan_ns": 92178,
+     "tables_ns": 1407145,
+     "slab_ns": 7387,
+     "lexed_ns": 13702133,
+     "marks_ns": 530303,
+     "kernels_ns": 119062289,
+     "download_ns": 715846,
+     "total_ns": 135681355
+    },
+    "steady_ns": {
+     "upload_ns": 4723627,
+     "lex_ns": 4592497,
+     "decode_ns": 0,
+     "decode_kernels_ns": 0,
+     "decode_download_ns": 0,
+     "plan_ns": 48670,
+     "tables_ns": 75966,
+     "slab_ns": 4486,
+     "lexed_ns": 4598040,
+     "marks_ns": 341798,
+     "kernels_ns": 91625341,
+     "download_ns": 554938,
+     "total_ns": 97274550
+    },
+    "init_ticks": 23950230,
+    "clock": {
+     "policy": "any",
+     "settled_mhz": 735,
+     "waited_ms": 0,
+     "first": [
+      735,
+      1125
+     ],
+     "steady": [
+      1125,
+      1395
+     ]
+    },
+    "expand_ticks": 4741392346,
+    "op_ticks": [
+     23723634,
+     13957065,
+     10844283,
+     48858934,
+     38191471,
+     15470572,
+     3028655,
+     4763770,
+     2329692,
+     1041246,
+     245485,
+     2708060,
+     1025377512,
+     333446599,
+     337431072,
+     215521237
+    ],
+    "ops": [
+     759,
+     242,
+     151,
+     317,
+     789,
+     380,
+     100,
+     346,
+     59,
+     4,
+     2,
+     118,
+     0,
+     0,
+     0,
+     0
+    ],
+    "retries": 0,
+    "kernel": {
+     "registers": 255,
+     "local_bytes": 11440,
+     "shared_bytes": 0,
+     "max_threads_per_block": 256,
+     "blocks_per_multiprocessor": 1
+    },
+    "overflows": {},
+    "heaviest_retried": null,
+    "waves": [
+     {
+      "tasks": 60,
+      "kept": 46,
+      "retried": 0,
+      "retried_alone": 0,
+      "retried_tokens": 0,
+      "largest_retried_tokens": 0,
+      "tokens": 218,
+      "arena_bytes": 72,
+      "kernel_ns": 116913987,
+      "reports_ns": 44283,
+      "retries_ns": 1888,
+      "host_ns": 8054,
+      "alloc_ns": 89862,
+      "gather_ns": 306846,
+      "packed_ns": 31826,
+      "expand_ticks": 4728140912,
+      "max_expand_ticks": 85264903,
+      "heaviest": {
+       "segment": 0,
+       "start": 2076,
+       "limit": 2079,
+       "expand_ticks": 85264903,
+       "tokens": 3,
+       "ops": [
+        3,
+        2,
+        2,
+        2,
+        3,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "op_ticks": [
+        124664,
+        118070,
+        130081,
+        4926,
+        124246,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        7736257,
+        0,
+        0,
+        0
+       ]
+      },
+      "unsettled": {
+       "count": 14,
+       "carried": 14,
+       "first": []
+      }
+     },
+     {
+      "tasks": 14,
+      "kept": 14,
+      "retried": 0,
+      "retried_alone": 0,
+      "retried_tokens": 0,
+      "largest_retried_tokens": 0,
+      "tokens": 49,
+      "arena_bytes": 0,
+      "kernel_ns": 2148941,
+      "reports_ns": 30503,
+      "retries_ns": 863,
+      "host_ns": 1996,
+      "alloc_ns": 10861,
+      "gather_ns": 171857,
+      "packed_ns": 15159,
+      "expand_ticks": 13251434,
+      "max_expand_ticks": 946531,
+      "heaviest": {
+       "segment": 0,
+       "start": 2098,
+       "limit": 2102,
+       "expand_ticks": 946531,
+       "tokens": 4,
+       "ops": [
+        4,
+        2,
+        2,
+        2,
+        4,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "op_ticks": [
+        146409,
+        73873,
+        105881,
+        4882,
+        171101,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        909016,
+        0,
+        0,
+        0
+       ]
+      },
+      "unsettled": {
+       "count": 0,
+       "carried": 0,
+       "first": []
+      }
+     }
+    ],
+    "note": null,
+    "ok": true
+   }
+  ],
+  "differences": [],
+  "difference_count": 0,
+  "ok": true
+ },
+ "expand64": {
+  "schema": 5,
+  "path": "/tmp/hearth/tests/data/macros.c",
+  "range": 64,
+  "segments": 2,
+  "tokens": 247,
+  "walk_ns": 2576379961,
+  "variants": [
+   {
+    "max_registers": 0,
+    "workers": 10240,
+    "block": 256,
+    "packed": false,
+    "tasks": 38,
+    "rounds": 2,
+    "expanded_by_host": false,
+    "differences": [],
+    "difference_count": 0,
+    "device_ns": {
+     "upload_ns": 1868780,
+     "lex_ns": 507617,
+     "decode_ns": 0,
+     "decode_kernels_ns": 0,
+     "decode_download_ns": 0,
+     "plan_ns": 48245,
+     "tables_ns": 1239656,
+     "slab_ns": 5796,
+     "lexed_ns": 514793,
+     "marks_ns": 67846,
+     "kernels_ns": 2421405,
+     "download_ns": 172097,
+     "total_ns": 4568083
+    },
+    "steady_ns": {
+     "upload_ns": 503539,
+     "lex_ns": 338799,
+     "decode_ns": 0,
+     "decode_kernels_ns": 0,
+     "decode_download_ns": 0,
+     "plan_ns": 73954,
+     "tables_ns": 83195,
+     "slab_ns": 5208,
+     "lexed_ns": 345419,
+     "marks_ns": 30307,
+     "kernels_ns": 2532022,
+     "download_ns": 130516,
+     "total_ns": 3215698
+    },
+    "init_ticks": 53998,
+    "clock": {
+     "policy": "any",
+     "settled_mhz": 885,
+     "waited_ms": 0,
+     "first": [
+      885,
+      885
+     ],
+     "steady": [
+      825,
+      825
+     ]
+    },
+    "expand_ticks": 69478692,
+    "op_ticks": [
+     802698,
+     418102,
+     261201,
+     787357,
+     472991,
+     276890,
+     28833,
+     63291,
+     90984,
+     47811,
+     7846,
+     77463,
+     19144921,
+     9386862,
+     7910974,
+     4925751
+    ],
+    "ops": [
+     729,
+     234,
+     143,
+     309,
+     759,
+     380,
+     100,
+     346,
+     59,
+     4,
+     2,
+     118,
+     0,
+     0,
+     0,
+     0
+    ],
+    "retries": 0,
+    "kernel": {
+     "registers": 255,
+     "local_bytes": 11440,
+     "shared_bytes": 0,
+     "max_threads_per_block": 256,
+     "blocks_per_multiprocessor": 1
+    },
+    "overflows": {},
+    "heaviest_retried": null,
+    "waves": [
+     {
+      "tasks": 39,
+      "kept": 31,
+      "retried": 0,
+      "retried_alone": 0,
+      "retried_tokens": 0,
+      "largest_retried_tokens": 0,
+      "tokens": 215,
+      "arena_bytes": 72,
+      "kernel_ns": 2383081,
+      "reports_ns": 32650,
+      "retries_ns": 1500,
+      "host_ns": 5558,
+      "alloc_ns": 45957,
+      "gather_ns": 15038,
+      "packed_ns": 20230,
+      "expand_ticks": 69317972,
+      "max_expand_ticks": 2090206,
+      "heaviest": {
+       "segment": 0,
+       "start": 2076,
+       "limit": 2079,
+       "expand_ticks": 2090206,
+       "tokens": 3,
+       "ops": [
+        3,
+        2,
+        2,
+        2,
+        3,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "op_ticks": [
+        4297,
+        2700,
+        3811,
+        118,
+        1757,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        227417,
+        0,
+        0,
+        0
+       ]
+      },
+      "unsettled": {
+       "count": 8,
+       "carried": 8,
+       "first": []
+      }
+     },
+     {
+      "tasks": 8,
+      "kept": 8,
+      "retried": 0,
+      "retried_alone": 0,
+      "retried_tokens": 0,
+      "largest_retried_tokens": 0,
+      "tokens": 34,
+      "arena_bytes": 0,
+      "kernel_ns": 38644,
+      "reports_ns": 17882,
+      "retries_ns": 744,
+      "host_ns": 1176,
+      "alloc_ns": 10616,
+      "gather_ns": 9824,
+      "packed_ns": 9781,
+      "expand_ticks": 160720,
+      "max_expand_ticks": 20090,
+      "heaviest": {
+       "segment": 0,
+       "start": 2088,
+       "limit": 2092,
+       "expand_ticks": 20090,
+       "tokens": 4,
+       "ops": [
+        4,
+        2,
+        2,
+        2,
+        4,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "op_ticks": [
+        4055,
+        2187,
+        1876,
+        320,
+        1810,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        18645,
+        0,
+        0,
+        0
+       ]
+      },
+      "unsettled": {
+       "count": 0,
+       "carried": 0,
+       "first": []
+      }
+     }
+    ],
+    "note": null,
+    "ok": true
+   }
+  ],
+  "differences": [],
+  "difference_count": 0,
+  "ok": true
+ },
+ "expand-input": {
+  "schema": 5,
+  "path": "/tmp/hearth/tests/data/boundary.c",
+  "range": 16,
+  "segments": 2,
+  "tokens": 359,
+  "walk_ns": 2471710038,
+  "variants": [
+   {
+    "max_registers": 0,
+    "workers": 10240,
+    "block": 256,
+    "packed": false,
+    "tasks": 25,
+    "rounds": 1,
+    "expanded_by_host": false,
+    "differences": [],
+    "difference_count": 0,
+    "device_ns": {
+     "upload_ns": 2772451,
+     "lex_ns": 1355958,
+     "decode_ns": 0,
+     "decode_kernels_ns": 0,
+     "decode_download_ns": 0,
+     "plan_ns": 44380,
+     "tables_ns": 1297451,
+     "slab_ns": 6125,
+     "lexed_ns": 1363302,
+     "marks_ns": 58481,
+     "kernels_ns": 469839,
+     "download_ns": 103435,
+     "total_ns": 3435967
+    },
+    "steady_ns": {
+     "upload_ns": 1325656,
+     "lex_ns": 1178273,
+     "decode_ns": 0,
+     "decode_kernels_ns": 0,
+     "decode_download_ns": 0,
+     "plan_ns": 65989,
+     "tables_ns": 75820,
+     "slab_ns": 4033,
+     "lexed_ns": 1183180,
+     "marks_ns": 32359,
+     "kernels_ns": 480763,
+     "download_ns": 71255,
+     "total_ns": 1923247
+    },
+    "init_ticks": 26875,
+    "clock": {
+     "policy": "any",
+     "settled_mhz": 735,
+     "waited_ms": 0,
+     "first": [
+      735,
+      705
+     ],
+     "steady": [
+      705,
+      705
+     ]
+    },
+    "expand_ticks": 8267725,
+    "op_ticks": [
+     320460,
+     190242,
+     116796,
+     13462,
+     168293,
+     16847,
+     820,
+     4719,
+     6282,
+     9832,
+     0,
+     2778,
+     3423855,
+     212182,
+     106110,
+     91296
+    ],
+    "ops": [
+     388,
+     104,
+     98,
+     103,
+     385,
+     25,
+     4,
+     31,
+     6,
+     1,
+     0,
+     4,
+     0,
+     0,
+     0,
+     0
+    ],
+    "retries": 0,
+    "kernel": {
+     "registers": 255,
+     "local_bytes": 11440,
+     "shared_bytes": 0,
+     "max_threads_per_block": 256,
+     "blocks_per_multiprocessor": 1
+    },
+    "overflows": {},
+    "heaviest_retried": null,
+    "waves": [
+     {
+      "tasks": 25,
+      "kept": 25,
+      "retried": 0,
+      "retried_alone": 0,
+      "retried_tokens": 0,
+      "largest_retried_tokens": 0,
+      "tokens": 359,
+      "arena_bytes": 6,
+      "kernel_ns": 469964,
+      "reports_ns": 23859,
+      "retries_ns": 1678,
+      "host_ns": 2728,
+      "alloc_ns": 39309,
+      "gather_ns": 13976,
+      "packed_ns": 20942,
+      "expand_ticks": 8267725,
+      "max_expand_ticks": 330709,
+      "heaviest": {
+       "segment": 0,
+       "start": 1794,
+       "limit": 1808,
+       "expand_ticks": 330709,
+       "tokens": 14,
+       "ops": [
+        14,
+        9,
+        9,
+        9,
+        14,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "op_ticks": [
+        11848,
+        21068,
+        11090,
+        762,
+        6157,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        134919,
+        0,
+        0,
+        0
+       ]
+      },
+      "unsettled": {
+       "count": 0,
+       "carried": 0,
+       "first": []
+      }
+     }
+    ],
+    "note": null,
+    "ok": true
+   }
+  ],
+  "differences": [],
+  "difference_count": 0,
+  "ok": true
+ },
+ "index_memcheck": true,
+ "index": {
+  "schema": 1,
+  "path": "/tmp/hearth/tests/data/macros.c",
+  "tokens": 247,
+  "declarations": 23,
+  "functions": 0,
+  "model_ns": 8053,
+  "kernels": [
+   "hearth_index_scan",
+   "hearth_index_blocks",
+   "hearth_index_place",
+   "hearth_index_candidate_blocks",
+   "hearth_index_candidates",
+   "hearth_index_starts",
+   "hearth_index_declarations",
+   "hearth_index_braces"
+  ],
+  "clock": {
+   "policy": "any",
+   "settled_mhz": 585,
+   "waited_ms": 0,
+   "first": [
+    615,
+    615
+   ],
+   "steady": [
+    585,
+    585
+   ]
+  },
+  "ok": true,
+  "differences": [],
+  "calls": [
+   {
+    "upload_ns": 202253,
+    "kernel_ns": [
+     341302,
+     123348,
+     146689,
+     152488,
+     134722,
+     178554,
+     567758,
+     2620092
+    ],
+    "download_ns": 59539,
+    "total_ns": 4568956
+   },
+   {
+    "upload_ns": 51775,
+    "kernel_ns": [
+     228991,
+     121633,
+     146414,
+     116855,
+     123926,
+     181284,
+     557255,
+     2621870
+    ],
+    "download_ns": 60165,
+    "total_ns": 4242933
+   },
+   {
+    "upload_ns": 13681,
+    "kernel_ns": [
+     146473,
+     112506,
+     141630,
+     112871,
+     120148,
+     187195,
+     553337,
+     2611754
+    ],
+    "download_ns": 57477,
+    "total_ns": 4087760
+   },
+   {
+    "upload_ns": 13185,
+    "kernel_ns": [
+     153955,
+     115317,
+     140643,
+     113469,
+     123824,
+     179456,
+     571397,
+     2611836
+    ],
+    "download_ns": 57316,
+    "total_ns": 4111041
+   },
+   {
+    "upload_ns": 13858,
+    "kernel_ns": [
+     144067,
+     111875,
+     138873,
+     127539,
+     139487,
+     175505,
+     555285,
+     2610527
+    ],
+    "download_ns": 57247,
+    "total_ns": 4105624
+   },
+   {
+    "upload_ns": 14155,
+    "kernel_ns": [
+     132653,
+     111173,
+     153083,
+     113593,
+     121309,
+     173956,
+     550490,
+     2608180
+    ],
+    "download_ns": 57524,
+    "total_ns": 4069465
+   },
+   {
+    "upload_ns": 13719,
+    "kernel_ns": [
+     133634,
+     110607,
+     140038,
+     114460,
+     121387,
+     174007,
+     580867,
+     2614689
+    ],
+    "download_ns": 57355,
+    "total_ns": 4093106
+   },
+   {
+    "upload_ns": 12761,
+    "kernel_ns": [
+     130751,
+     115929,
+     140388,
+     110798,
+     120860,
+     173312,
+     559873,
+     2612240
+    ],
+    "download_ns": 55375,
+    "total_ns": 4063908
+   },
+   {
+    "upload_ns": 13564,
+    "kernel_ns": [
+     126706,
+     119535,
+     137268,
+     112260,
+     119644,
+     173460,
+     559650,
+     2610038
+    ],
+    "download_ns": 54971,
+    "total_ns": 4058531
+   },
+   {
+    "upload_ns": 13644,
+    "kernel_ns": [
+     126084,
+     109471,
+     138523,
+     111406,
+     126027,
+     175847,
+     554319,
+     2601409
+    ],
+    "download_ns": 54549,
+    "total_ns": 4041296
+   },
+   {
+    "upload_ns": 13562,
+    "kernel_ns": [
+     131124,
+     108217,
+     136536,
+     111449,
+     119409,
+     171977,
+     559507,
+     2600521
+    ],
+    "download_ns": 53677,
+    "total_ns": 4035923
+   },
+   {
+    "upload_ns": 12746,
+    "kernel_ns": [
+     132537,
+     106271,
+     137482,
+     110910,
+     123915,
+     172410,
+     552954,
+     2614363
+    ],
+    "download_ns": 60922,
+    "total_ns": 4053720
+   },
+   {
+    "upload_ns": 12403,
+    "kernel_ns": [
+     122801,
+     107625,
+     136505,
+     109318,
+     119883,
+     171069,
+     551457,
+     2611525
+    ],
+    "download_ns": 54288,
+    "total_ns": 4031478
+   },
+   {
+    "upload_ns": 11950,
+    "kernel_ns": [
+     124514,
+     106222,
+     134825,
+     113312,
+     120995,
+     173041,
+     552961,
+     2600863
+    ],
+    "download_ns": 54178,
+    "total_ns": 4022330
+   },
+   {
+    "upload_ns": 12951,
+    "kernel_ns": [
+     122105,
+     106728,
+     137206,
+     110646,
+     120440,
+     172996,
+     552515,
+     2600347
+    ],
+    "download_ns": 53957,
+    "total_ns": 4019368
+   },
+   {
+    "upload_ns": 12807,
+    "kernel_ns": [
+     122176,
+     106422,
+     136941,
+     123907,
+     120187,
+     171562,
+     551422,
+     2605210
+    ],
+    "download_ns": 53459,
+    "total_ns": 4033205
+   },
+   {
+    "upload_ns": 12800,
+    "kernel_ns": [
+     122143,
+     105940,
+     134645,
+     115699,
+     118666,
+     171348,
+     553320,
+     2604918
+    ],
+    "download_ns": 54513,
+    "total_ns": 4023381
+   },
+   {
+    "upload_ns": 13039,
+    "kernel_ns": [
+     120958,
+     106622,
+     141145,
+     110901,
+     118452,
+     171650,
+     564115,
+     2602530
+    ],
+    "download_ns": 54109,
+    "total_ns": 4032869
+   },
+   {
+    "upload_ns": 12290,
+    "kernel_ns": [
+     125951,
+     107062,
+     138951,
+     111451,
+     121819,
+     181018,
+     557681,
+     2601436
+    ],
+    "download_ns": 53851,
+    "total_ns": 4040832
+   },
+   {
+    "upload_ns": 39965,
+    "kernel_ns": [
+     199823,
+     134975,
+     144848,
+     116590,
+     170246,
+     192395,
+     560475,
+     2608314
+    ],
+    "download_ns": 61158,
+    "total_ns": 4262720
+   }
+  ]
+ },
+ "comparison": null,
+ "overflow_reported": true,
+ "bench_clock_mhz": [
+  {
+   "path": "tests/data/boundary.c:1",
+   "per_sample": [
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590
+   ]
+  },
+  {
+   "path": "tests/data/boundary_offsets.c:1",
+   "per_sample": [
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590
+   ]
+  },
+  {
+   "path": "tests/data/comments_literals.c:1",
+   "per_sample": [
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590
+   ]
+  },
+  {
+   "path": "tests/data/whitespace_runs.c:1",
+   "per_sample": [
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590
+   ]
+  }
+ ],
+ "verification_mismatches": [
+  0,
+  0,
+  0,
+  0
+ ],
+ "ok": true,
+ "wall_seconds": 504.1
+}

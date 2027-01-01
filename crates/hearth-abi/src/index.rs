@@ -114,6 +114,10 @@ pub struct IndexParams {
     /// are written.
     pub declarations: *mut Declaration,
     pub declaration_count: *mut u32,
+    /// One past the last token of the last candidate that closed a declaration, the
+    /// empty ones included; zero before the kernels. The tokens from here to the end
+    /// of the unit lie outside every declaration.
+    pub covered: *mut u32,
     /// Per block of tokens: the nesting before the block, then the candidates before it.
     pub block_depth: *mut u32,
     pub block_candidates: *mut u32,

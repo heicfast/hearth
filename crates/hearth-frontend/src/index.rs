@@ -261,6 +261,7 @@ struct Scratch {
     starts: DeviceBuffer<u32>,
     declarations: DeviceBuffer<Declaration>,
     declaration_count: DeviceBuffer<u32>,
+    covered: DeviceBuffer<u32>,
     block_depth: DeviceBuffer<u32>,
     block_candidates: DeviceBuffer<u32>,
     status: DeviceBuffer<u32>,
@@ -278,6 +279,7 @@ impl Scratch {
             starts: one(1)?,
             declarations: context.alloc::<Declaration>(1)?,
             declaration_count: one(1)?,
+            covered: one(1)?,
             block_depth: one(1)?,
             block_candidates: one(1)?,
             status: one(1)?,
@@ -363,6 +365,7 @@ impl GpuIndexer {
         }
         self.tokens.upload_prefix(tokens).map_err(gpu)?;
         self.scratch.status.upload(&[0]).map_err(gpu)?;
+        self.scratch.covered.upload(&[0]).map_err(gpu)?;
         let upload = started.elapsed();
         let blocks = count.div_ceil(BLOCK).max(1);
         let params = IndexParams {
@@ -375,6 +378,7 @@ impl GpuIndexer {
             starts: self.scratch.starts.as_ptr(),
             declarations: self.scratch.declarations.as_ptr(),
             declaration_count: self.scratch.declaration_count.as_ptr(),
+            covered: self.scratch.covered.as_ptr(),
             block_depth: self.scratch.block_depth.as_ptr(),
             block_candidates: self.scratch.block_candidates.as_ptr(),
             status: self.scratch.status.as_ptr(),

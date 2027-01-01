@@ -203,8 +203,8 @@ struct WaveReport {
     unsettled: Option<UnsettledReport>,
 }
 
-impl From<&Wave> for WaveReport {
-    fn from(wave: &Wave) -> Self {
+impl WaveReport {
+    fn of(wave: &Wave, quoted: &Quoted) -> Self {
         Self {
             tasks: wave.tasks,
             kept: wave.kept,
@@ -231,6 +231,7 @@ impl From<&Wave> for WaveReport {
                 tokens: heaviest.output,
                 ops: heaviest.ops.to_vec(),
                 op_ticks: heaviest.op_ticks.to_vec(),
+                text: quoted.around(heaviest.task.start, heaviest.task.limit),
             }),
             unsettled: wave.unsettled.map(|unsettled| UnsettledReport {
                 count: unsettled.count,
@@ -414,6 +415,62 @@ struct HeavyReport {
     ops: Vec<u32>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     op_ticks: Vec<u64>,
+    /// The slab's tokens from a few before the task's range to a few after it, the
+    /// range's own in brackets.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    text: String,
+}
+
+/// What the device's expansion of a unit is compared with, and what quotes its tasks.
+struct Expected {
+    /// The host walk's expansion, token by token as the comparison sees them.
+    shapes: Vec<Shape>,
+    /// The unit's files, to read the device's spellings from.
+    slabs: Vec<Vec<u8>>,
+    quoted: Quoted,
+}
+
+/// The slab's tokens, for the report to quote a task's range of them.
+struct Quoted {
+    bytes: Vec<u8>,
+    tokens: Vec<hearth_abi::Token>,
+}
+
+impl Quoted {
+    fn new(slab: &Slab, sources: &[&[u8]]) -> Self {
+        let tokens = sources
+            .iter()
+            .zip(&slab.starts)
+            .flat_map(|(source, &start)| {
+                reference::lex(source)
+                    .into_iter()
+                    .map(move |token| hearth_abi::Token { off: token.off + start, ..token })
+            })
+            .collect();
+        Self { bytes: slab.bytes.clone(), tokens }
+    }
+
+    /// The spellings of the tokens around `start..limit`, six on either side, the
+    /// range's own in brackets.
+    fn around(&self, start: u32, limit: u32) -> String {
+        let (count, context) = (self.tokens.len(), 6usize);
+        let spell = |at: usize| {
+            std::str::from_utf8(
+                &self.bytes[self.tokens[at].off as usize..(self.tokens[at].off + self.tokens[at].len) as usize],
+            )
+            .unwrap_or("?")
+            .to_string()
+        };
+        let from = start.saturating_sub(context as u32) as usize;
+        let to = (limit as usize + context).min(count);
+        let mut parts: Vec<String> =
+            self.tokens[from..start as usize].iter().enumerate().map(|(at, _)| spell(from + at)).collect();
+        parts.push("[".to_string());
+        parts.extend((start as usize..limit as usize).filter(|&at| at < count).map(spell));
+        parts.push("]".to_string());
+        parts.extend((limit as usize..to).map(spell));
+        parts.join(" ")
+    }
 }
 
 #[derive(Serialize)]
@@ -1351,8 +1408,7 @@ struct Clocking {
 fn variant(
     preprocessor: &mut GpuPreprocessor,
     walk: &hearth_frontend::pp::HostContext,
-    expected: &[Shape],
-    slabs: &[Vec<u8>],
+    expected: &Expected,
     range: u32,
     setting: Setting,
     clocking: &mut Clocking,
@@ -1396,7 +1452,7 @@ fn variant(
         max_threads_per_block: device.kernel.max_threads_per_block,
         blocks_per_multiprocessor: device.kernel_blocks_per_multiprocessor,
     };
-    let (found, difference_count) = differences(&device, expected, slabs);
+    let (found, difference_count) = differences(&device, &expected.shapes, &expected.slabs);
     preprocessor.recycle(&mut device);
     // Again, with the device's arrays allocated: what a later translation unit costs.
     let before_steady = sm_clock(&clocking.bus_id);
@@ -1414,7 +1470,7 @@ fn variant(
         }
     };
     let after_steady = sm_clock(&clocking.bus_id);
-    let (found_again, again_count) = differences(&again, expected, slabs);
+    let (found_again, again_count) = differences(&again, &expected.shapes, &expected.slabs);
     preprocessor.recycle(&mut again);
     let differences: Vec<String> = found.into_iter().chain(found_again).take(16).collect();
     Ok(Variant {
@@ -1451,8 +1507,9 @@ fn variant(
             tokens,
             ops: Vec::new(),
             op_ticks: Vec::new(),
+            text: expected.quoted.around(task.start, task.limit),
         }),
-        waves: device.waves.iter().map(WaveReport::from).collect(),
+        waves: device.waves.iter().map(|wave| WaveReport::of(wave, &expected.quoted)).collect(),
         note: None,
         ok: difference_count == 0,
     })
@@ -1480,7 +1537,11 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
         .map_err(|error| format!("host walk failed: {error}"))?;
     let walk_ns = nanos(walking.elapsed());
     let slabs: Vec<Vec<u8>> = walk.file_sources().iter().map(|s| s.to_vec()).collect();
-    let expected = walk_shapes(&expansion.output, walk.arena(), &slabs);
+    let expected = Expected {
+        shapes: walk_shapes(&expansion.output, walk.arena(), &slabs),
+        slabs,
+        quoted: Quoted::new(&Slab::new(&walk.file_sources())?, &walk.file_sources()),
+    };
     let waves: Vec<usize> =
         if workers.is_empty() { vec![WORKERS] } else { workers.iter().map(|wave| (*wave).max(1)).collect() };
     let blocks: Vec<u32> = if block.is_empty() { vec![BLOCK] } else { block.to_vec() };
@@ -1521,7 +1582,6 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
                         &mut preprocessor,
                         &walk,
                         &expected,
-                        &slabs,
                         *range,
                         Setting { max_registers: *registers, workers: *wave, block: *block, layout: *layout },
                         &mut clocking,
@@ -1548,7 +1608,7 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
         path: main.display().to_string(),
         range: *range,
         segments: walk.segments().len(),
-        tokens: expected.len(),
+        tokens: expected.shapes.len(),
         walk_ns,
         ok: variants.iter().all(|variant| variant.ok),
         difference_count,
