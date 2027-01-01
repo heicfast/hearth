@@ -176,3 +176,50 @@ The host a session runs on differs too: the same host walk took 13 s in one sess
 and 21 s in the next, and the phases of transfers and launches moved with it (the
 decoding of the directives, 7 ms and 18 ms). Times compare within a run; across runs
 the clock readings and the walk's time go with them.
+
+## At a sustained clock
+
+The bench's load is the lexing kernels alone, run over the slab uploaded once: the
+first attempt loaded the GPU with expansions and stopped at 585 MHz, the second lexed
+the slab anew at every step, uploading the source each time, and stopped at 585 MHz too.
+From `20270101T112723Z-a2-bench` on, the clock reads 1590 MHz before and after every
+timed expansion.
+
+| Run | Change | Steady, 10,240 tasks | Kernels | The rest |
+| --- | --- | ---: | ---: | --- |
+| `20270101T112723Z-a2-bench` | before | 61.4 ms | 18.3 ms | lexing 7.0, the directive pass's downloads 7.0, the outputs' download 13.2, transfers and host 16 |
+| `20270101T113949Z-a2-bench` | the expansion lexes; the directive pass stands apart | 69.7 ms | 18.4 ms | 15 ms between the lexing and the kernels: the slab laid out anew and cloned for every expansion |
+| `20270101T115239Z-a2-bench` | the substitution's state by value; the slab and the output buffers kept from one expansion to the next; their room taken once | 51.5 ms | 16.6 ms | lexing 6.9, the outputs' download 14.7, transfers and host 13 |
+
+With 32,768 tasks in a wave, nearly every task of the amalgamation runs in the first
+wave: 14.0 ms of kernels and 50.5 ms in all (`20270101T115239Z-a2-bench`), against
+50.5 to 61.4 for the earlier settings.
+
+The reference compiler in the same session (`20270101T115239Z-a2-bench`), on the
+amalgamation:
+
+| Clock state | Reference: upload, PP, lexing the result, download | Hearth, the whole expansion |
+| --- | --- | ---: |
+| Idle GPU, 375 MHz rising | 3.36 + 143.75 + 1.50 + 3.41 = 152 ms | 82.5 ms at 585 MHz |
+| Sustained, 1590 MHz | 2.80 + 49.25 + 1.10 + 2.43 = 55.6 ms | 50.5 ms |
+
+The reference's preprocessing kernel alone is 49.25 ms at 1590 MHz: a little faster than
+Hearth's whole expansion. Its preprocessed output is 2.58 MB against Hearth's 688,156
+tokens; the two are not compared token for token, and the reference's lexing of its own
+output is not Hearth's lexing of the raw file.
+
+Three findings of these runs:
+
+- **Faulting pages in is a cost on the session's host.** Laying the unit's 8.7 MB slab
+  out into fresh pages took 10 to 16 ms, and an output buffer growing into fresh pages
+  took up to 14 ms in one wave. The slab and the output buffers are kept from one
+  expansion to the next now, and the buffers take their room once, after the first wave.
+- **The per-operation readings are not barriers.** The lookup of a macro read 40 K ticks
+  a call in one build and 2 K in the next with the lookup unchanged: the compiler moves
+  a load across the clock readings, and the reading takes in whatever it moved. The
+  counts are sound, the totals are sound, and a single operation's ticks are an
+  impression.
+- **The build script of `hearth-gpu` watched only the device crate.** The ABI crate is
+  compiled into the kernel, and an edit to it left the kernel as it was while every gate
+  passed; the Kaggle runs build from a clean checkout and were not affected. The script
+  watches both now.

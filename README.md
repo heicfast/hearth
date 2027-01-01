@@ -1,8 +1,9 @@
 # Hearth
 
 Hearth is a C compiler whose pipeline runs on NVIDIA GPUs, written in Rust. It is
-pre-alpha software: the first pipeline stage, the lexer, exists and is verified against
-a reference implementation on real hardware. Nothing is compiled to object code yet.
+pre-alpha software: the lexer and the preprocessor's expansion run on the GPU and are
+verified against host reference implementations on real hardware. Nothing is compiled
+to object code yet.
 
 The kernels are Rust compiled to PTX by rustc; the host side is stable Rust that loads
 the CUDA driver at run time. The design and its constraints are recorded in
@@ -12,8 +13,10 @@ the CUDA driver at run time. The design and its constraints are recorded in
 
 | Stage | State |
 |---|---|
-| Lexical scan and tokenization on the GPU | implemented; token stream verified identical to the host reference lexer on the boundary corpus on an NVIDIA T4 (first run 2027-01-01); throughput measurement and the comparison with the reference project are open |
-| Preprocessing, parsing, code generation, ELF emission | not started; see `docs/ROADMAP.md` |
+| Lexical scan and tokenization on the GPU | implemented; token stream verified identical to the host reference lexer on the boundary corpus on an NVIDIA T4 (first run 2027-01-01) |
+| Preprocessor, directive decoding on the GPU | implemented; equal to the host's decoding on every corpus input on a T4 |
+| Preprocessor, macro expansion on the GPU | implemented over a host walk; the SQLite amalgamation (688,156 output tokens) expands identically to the host walk on a T4, 0 differences in every run since `20270101T084710Z`. Against the reference compiler in one session on a T4 (`results/20270101T115239Z-a2-bench`): 82.5 ms against 152 ms started on an idle GPU, and 50.5 ms against 55.6 ms at a sustained clock, each including its transfers; the reference's preprocessing kernel alone takes 49.3 ms there. The host walk that prepares the expansion is not yet on the GPU |
+| Parsing, semantic analysis, code generation, ELF emission | not started; see `docs/ROADMAP.md` |
 
 ## Requirements
 

@@ -71,13 +71,18 @@ walk is the reference for the GPU passes.
 - [x] The stage measured on a T4 on the SQLite amalgamation and compared with the
       reference's preprocessing in the same session: 0 differences at task ranges 64,
       256 and 1024 in every run named in `docs/review/2027-01-01-pass-c-cost.md`.
-      Steady 243 ms against the reference's 80.75 ms (`20270101T082336Z-a2-bench`):
-      kernels 155 ms, upload 39 ms, download 43 ms. The main wave lasts as long as the
-      heaviest task; tasks are now cut where expansions begin (the kernel
-      `hearth_pp_cuts`), which on the host makes the heaviest task 2,219 operations
-      instead of about 10,000; its device runs are the next entries in the review.
+      Steady 243 ms against the reference's 80.75 ms (`20270101T082336Z-a2-bench`).
+      Tasks are cut where expansions begin (the kernel `hearth_pp_cuts`), the
+      per-wave judgement settles in two rounds, the substitution's state is held in
+      registers, and both compilers are timed in a named clock state
+      (`--clock`): at a sustained 1590 MHz, 50.5 ms against the reference's 55.6 ms
+      including its transfers, its preprocessing kernel alone 49.3 ms; from an idle
+      GPU, 82.5 against 152 ms (`20270101T115239Z-a2-bench`). The runs and what each
+      changed are in the review record.
 - [ ] The engine's own traffic per operation: nine tenths of the expanding ticks lie
-      outside the timed context operations, in the kernel's 23 KB stack frame.
+      outside the timed context operations, in the kernel's 11 KB stack frame. The
+      engine now times its scan and its substitution steps apart; the next run
+      says which holds them.
 - [ ] The skeleton walk (pass B) on the device, its segments and events compared with
       the host walk's.
 - [ ] `__COUNTER__` units expanded in order by the host when a worker reports
