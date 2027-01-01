@@ -112,7 +112,7 @@ pub fn model_slab(slab: &Slab) -> StageModel {
     // and the effect up to each safe point.
     let mut effects = vec![lex_state::LineStart::Keep; chunks];
     let mut at_safe = vec![lex_state::LineStart::Keep; chunks];
-    let starts_file = |c: u32| starts.contains(&(c * LEX_CHUNK));
+    let starts_file = |c: u32| starts.binary_search(&(c * LEX_CHUNK)).is_ok();
     for c in 0..chunks as u32 {
         let start = c * LEX_CHUNK;
         let end = (start + LEX_CHUNK).min(len);
@@ -169,19 +169,14 @@ pub fn model_slab(slab: &Slab) -> StageModel {
 
     // The region starts as the kernels find them: the latest safe point among the
     // earlier chunks, but never before the chunk's own file.
-    let chunk_region_start: Vec<u32> = (0..chunks as u32)
-        .map(|c| {
-            if chunk_safe[c as usize] == LEX_NO_SAFE_POINT {
-                return LEX_NO_SAFE_POINT;
-            }
-            let latest = (0..c)
-                .filter(|&k| chunk_safe[k as usize] != LEX_NO_SAFE_POINT)
-                .map(|k| chunk_safe[k as usize] + 1)
-                .max()
-                .unwrap_or(0);
-            latest.max(starts[slab.file_of(c * LEX_CHUNK)])
-        })
-        .collect();
+    let mut chunk_region_start = vec![LEX_NO_SAFE_POINT; chunks];
+    let mut latest = 0;
+    for (c, &safe) in chunk_safe.iter().enumerate() {
+        if safe != LEX_NO_SAFE_POINT {
+            chunk_region_start[c] = latest.max(starts[slab.file_of(c as u32 * LEX_CHUNK)]);
+            latest = latest.max(safe + 1);
+        }
+    }
     // Regions are disjoint and in source order, as are the tokens: one pass with a
     // moving cursor assigns every token to the region that owns it.
     let mut cursor = 0;
