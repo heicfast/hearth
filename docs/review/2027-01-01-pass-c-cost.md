@@ -22,6 +22,8 @@ every context operation by kind.
 | `20270101T061137Z-a2-bench` | batched retries, linear settling, waves of 10,240 | 407 ms | | 75 ms | 114 ms |
 | `20270101T065347Z-a2-bench` | scan and substitution state in registers, one hash per name | 326 ms | 319 ms | 66 ms | 87 ms |
 | `20270101T070724Z-a2-bench` | a finished nested run's scratch dropped, not copied around | 281 ms | 275 ms | 93 ms | 34 ms |
+| `20270101T074148Z-a2-bench` | sorted hide sets, every operation counted | 307 ms | 254 ms | 88 ms | 33 ms |
+| `20270101T082336Z-a2-bench` | the file found last kept; the table's probe a mask | 251 ms | 243 ms | 85 ms | 31 ms |
 
 Steady call: the second expansion with the device's arrays already allocated.
 
@@ -85,6 +87,59 @@ and could not see it; the comparison on the GPU did.
 
 At 275 ms steady against 80.75 ms: the main wave (93 ms) and the tail rounds of
 passed-over tasks (78 ms over six waves) are each one heavy task's time, and the two
-retries 34 ms. The skeleton walk of pass B would cut tasks where no invocation is in
-progress, and the tail with it. The engine's remaining traffic per token is being
-counted by kind before more is changed.
+retries 34 ms.
+
+## What the operations cost, and what lies between them
+
+Every context operation of a worker is timed by kind (`WorkerResult::op_ticks`). Over
+the amalgamation the timed operations are a tenth of the expanding ticks; the rest is
+the engine's own work between them. The runs below separate what that rest is not.
+
+| Run | Question | Answer |
+| --- | --- | --- |
+| `20270101T074148Z-a2-bench` | Do the clock readings themselves cost? | Two readings back to back differ by 6 ticks, 12 with a product between |
+| `20270101T083659Z-a2-bench` | Do the readings change what they measure? | Four dependent global loads take 5,466 ticks, 5,447 with a reading between every two; local loads 7,117 and 6,379 |
+| `20270101T080132Z-a2-bench` | Do threads on a multiprocessor slow each other? | Blocks of 32 threads beat blocks of 256 at every wave size (kernels 163 against 135 ms): 6,665 tasks make 26 blocks of 256, leaving 14 of 40 multiprocessors idle. Cutting the threads on a multiprocessor from 256 to 32 shortened the heaviest task by about a third |
+| `20270101T082336Z-a2-bench` | Does the workers' storage layout matter? | Worker by worker against interleaved: 228 against 234 ms steady, the heaviest task 103 against 102 M ticks |
+
+So a dependent load costs about 1,400 ticks from global memory and 1,800 from local,
+and a worker nearly alone spends thousands of ticks an operation: the engine's stack
+frame. `ptxas -v` reports the expanding kernel's frame as 22,960 bytes with no spill
+stores or loads of its own: the frame is LLVM's, for an engine inlined whole, and
+`ptxas` inlines every function into the entry kernel, so the cold paths marked out of
+line in Rust are not out of line on the device.
+
+The heaviest task of the main wave (`20270101T091047Z-a2-bench`, the slowest worker
+each wave now reports) is one invocation of `math.h`'s `__MATHDECL_VEC`: 14 source
+tokens, 38 output tokens, 1,560 operations, 124 M ticks, of which the operations'
+timed parts are 7 M. A wave lasts as long as that task.
+
+## Tasks cut where expansions begin
+
+A task cut every `range` tokens holds whatever falls in it, so heavy invocations
+shared tasks with their neighbours and their neighbours' runs were passed over. The
+kernel `hearth_pp_cuts` now marks every token naming a macro in force, and tasks are
+cut there too. On the host the amalgamation's heaviest task then holds 2,219
+operations instead of about 10,000, with the same expansion.
+
+The first device run of it (`20270101T084710Z-a2-bench`, 0 differences) planned
+30,045 tasks against the host model's 37,355 and settled in 68 rounds. Two defects,
+both found from the run's records and fixed:
+
+- After a segment's first unsettled task the settling rule stopped judging the
+  segment, so every invocation with a macro name in its arguments took a round. The
+  rule now judges the rest of the segment as if the re-run stopped at its limit: two
+  rounds on the host.
+- The kernel searched the segments by their starts for a token's segment, but the
+  walk lists them in the order it reaches them. Many tokens took another segment's
+  table position and lost their marks. The kernel now searches the segments' indices
+  in token order, and the test's header holds a use, which puts its segment first.
+
+With 37,000 tasks the engine's zeroing of its frames and runs at every start was a
+third of the kernel's ticks (99 G of 163 G); they are written when pushed instead
+(`20270101T091047Z-a2-bench`: 0.9 G).
+
+What remains: the heaviest invocation's time, which is the engine's own traffic per
+operation; the upload (25–57 ms) and the download (43–120 ms) of a call; and the
+skeleton walk of pass B, which would replace the host walk that produces the segments
+and the macro table.

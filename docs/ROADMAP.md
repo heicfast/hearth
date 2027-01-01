@@ -66,12 +66,22 @@ walk is the reference for the GPU passes.
       input, with compute-sanitizer's memcheck clean (`results/20270101T030113Z-a1-test`:
       9.0 ms for 247 tokens in two waves, 4.2 ms for 359 tokens in one). The worker is
       checked on the host under Miri against the walk (`pp_workers_host`).
+- [x] `__has_include` answered on the device from the walk's table of answers, sorted
+      by includer and operand (`results/20270101T071057Z-a1-test`).
+- [x] The stage measured on a T4 on the SQLite amalgamation and compared with the
+      reference's preprocessing in the same session: 0 differences at task ranges 64,
+      256 and 1024 in every run named in `docs/review/2027-01-01-pass-c-cost.md`.
+      Steady 243 ms against the reference's 80.75 ms (`20270101T082336Z-a2-bench`):
+      kernels 155 ms, upload 39 ms, download 43 ms. The main wave lasts as long as the
+      heaviest task; tasks are now cut where expansions begin (the kernel
+      `hearth_pp_cuts`), which on the host makes the heaviest task 2,219 operations
+      instead of about 10,000; its device runs are the next entries in the review.
+- [ ] The engine's own traffic per operation: nine tenths of the expanding ticks lie
+      outside the timed context operations, in the kernel's 23 KB stack frame.
 - [ ] The skeleton walk (pass B) on the device, its segments and events compared with
       the host walk's.
 - [ ] `__COUNTER__` units expanded in order by the host when a worker reports
-      `Sequential`; `__has_include` resolved on the device.
-- [ ] The stage measured on a T4 on the SQLite amalgamation and compared with the
-      reference's preprocessing in the same session.
+      `Sequential`.
 
 ## M3 — Structural index and declaration pass
 
