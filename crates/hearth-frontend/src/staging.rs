@@ -84,7 +84,7 @@ impl Staging<u8> {
     /// Lays `parts` out in page-locked memory, each at its offset in a buffer of
     /// `total` bytes whose other bytes are `fill`, and uploads the whole into the
     /// start of `to`: a slab of files is written once on the host and crosses to the
-    /// device at the page-locked speed.
+    /// device at the page-locked speed. The parts are in order of their offsets.
     pub fn upload_parts(
         &self,
         context: &Arc<Context>,
@@ -98,10 +98,13 @@ impl Staging<u8> {
         // SAFETY: every byte is written below before any is read: the fill over the
         // whole, then every part over its range.
         let whole = unsafe { whole.assume_init_mut() };
-        whole.fill(fill);
+        let mut end = 0;
         for &(part, at) in parts {
+            whole[end..at].fill(fill);
             whole[at..at + part.len()].copy_from_slice(part);
+            end = at + part.len();
         }
+        whole[end..].fill(fill);
         let copied = to.upload_prefix(whole);
         put_back(&self.slot, buffer);
         copied
