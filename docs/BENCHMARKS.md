@@ -210,3 +210,39 @@ rejecting an unterminated PTX image (`20261231T201442Z`), a deadlocked warp shuf
 (`20261231T205332Z`), and the progressive localization of two scan defects through the
 per-stage comparison (`20261231T205831Z` onward). They are kept as the record of how the
 GPU budget was spent; none of their timings is citable.
+
+### 2027-01-01 — The expansion at a sustained clock, against the reference compiler
+
+`hearth-bench pp-expand` brings the GPU to a named clock state before it times an
+expansion (`--clock cold`, `warm` or the default `any`): the expansion itself leaves the
+GPU idle for more of its time than not, and a T4 raises its clock only under sustained
+work, so the state is reached with the lexing kernels alone. Every variant's record
+carries the clock read before and after each timed call (`clock` in the variant, by the
+device's PCI name). The notebook runs the reference compiler in the cold and the warm
+state as well (`run.json`: `comparison`), loading the GPU with Hearth's lexing before
+the warm run.
+
+`results/20270101T115239Z-a2-bench`, one session, the SQLite amalgamation, 0 differences
+in every variant:
+
+| Compiler and clock state | Upload | Preprocessing | Lexing the result | Download | Whole |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Reference, idle GPU at 375 MHz, rising while it runs | 3.36 ms | 143.75 ms | 1.50 ms | 3.41 ms | 152 ms |
+| Hearth, idle GPU at 585 MHz | | 82.5 ms | | | 82.5 ms |
+| Reference, sustained at 1590 MHz | 2.80 ms | 49.25 ms | 1.10 ms | 2.43 ms | 55.6 ms |
+| Hearth, sustained at 1590 MHz | | 50.5 ms | | | 50.5 ms |
+
+Hearth's figure is the whole expansion from the walk's output: the lexing of the unit on
+the device (7 ms), the marks (0.7), the kernels (14 to 17 by wave size), the download of
+the outputs (14) and the host's work and transfers (14). The reference's preprocessing
+kernel alone is 49.25 ms. The two preprocessors are not compared token for token: the
+reference's output is 2.58 MB of text that its lexer reads again, Hearth's is 688,156
+tokens checked against the host walk. The session's host was faster than the one of
+`20270101T110326Z-a2-bench`, where the same work took 133 ms from an idle GPU: times
+compare within a run.
+
+The phases of the expansion before the kernels are timed apart in the record from
+`20270101T124015Z-a2-bench` on (`slab`, `lex`, `plan`, `tables` in `steady_ns`), and the
+kernel's own work between its operations by phase (`op_ticks` at indices `OP_SCAN` and
+`OP_STEP`): the scan over a run's frames is 55% of a task's ticks, the steps of a
+substitution 34%, the timed operations a tenth.
