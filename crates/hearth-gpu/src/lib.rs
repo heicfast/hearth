@@ -40,6 +40,9 @@ pub const TARGET_SM: &str = env!("HEARTH_DEVICE_SM");
 /// Driver library soname on Linux x86-64.
 const DRIVER_SONAME: &str = "libcuda.so.1";
 
+/// `CU_LIMIT_STACK_SIZE`: the per-thread stack size, in bytes.
+const LIMIT_STACK_SIZE: u32 = 0x00;
+
 pub struct Driver {
     api: api::Api,
     _library: Library,
@@ -237,6 +240,21 @@ impl Context {
 
     pub fn synchronize(&self) -> Result<()> {
         self.enter("cuCtxSynchronize", |api| (api.ctx_synchronize(), ()))
+    }
+
+    /// The stack each thread of a kernel may use for calls, in bytes. The driver's
+    /// default is small: a kernel whose functions call one another sets it to what
+    /// its call depth needs.
+    pub fn stack_size(&self) -> Result<usize> {
+        self.enter("cuCtxGetLimit", |api| {
+            let mut bytes = 0usize;
+            (api.ctx_get_limit(&mut bytes, LIMIT_STACK_SIZE), bytes)
+        })
+    }
+
+    /// Sets the per-thread stack for calls, in bytes.
+    pub fn set_stack_size(&self, bytes: usize) -> Result<()> {
+        self.enter("cuCtxSetLimit", |api| (api.ctx_set_limit(LIMIT_STACK_SIZE, bytes), ()))
     }
 
     /// Records an event, runs `work`, records a second event and returns the driver's

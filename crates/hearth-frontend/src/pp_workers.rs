@@ -188,6 +188,12 @@ impl Default for WorkerCapacity {
 /// many, in the order the host lists them.
 pub const WORKERS: usize = 256;
 
+/// The stack each thread of the expansion kernel gets for its calls. The engine is
+/// iterative: its depth is the chain from the kernel's entry through a substitution to
+/// a worker method and the paste's lexer, a few frames of at most a kilobyte each. The
+/// driver's default of one kilobyte did not hold the first call.
+pub const WORKER_STACK: usize = 16 * 1024;
+
 /// What became of one task's run.
 #[derive(Debug, Clone)]
 pub struct Run {

@@ -14,7 +14,8 @@ use hearth_gpu::{Context, DeviceBuffer, Function, Module};
 
 use crate::lex::{Error, GpuLexer, Slab, Timing};
 use crate::pp_workers::{
-    ExpandError, MAX_ROUNDS, NO_TOKEN, Run, TaskOutput, WORKERS, WorkerCapacity, accepted, unsettled, worker_data,
+    ExpandError, MAX_ROUNDS, NO_TOKEN, Run, TaskOutput, WORKER_STACK, WORKERS, WorkerCapacity, accepted, unsettled,
+    worker_data,
 };
 
 /// Entry names of the directive pass, in launch order.
@@ -123,6 +124,7 @@ pub struct Decoded {
 
 impl GpuPreprocessor {
     pub fn new(context: &Arc<Context>, module: &Arc<Module>) -> Result<Self> {
+        context.set_stack_size(WORKER_STACK)?;
         Ok(Self {
             context: Arc::clone(context),
             kernels: Kernels::load(module)?,

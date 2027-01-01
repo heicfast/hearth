@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "path": "/tmp/hearth/tests/data/macros.c",
+  "range": 8,
+  "segments": 2,
+  "tasks": 0,
+  "rounds": 0,
+  "tokens": 0,
+  "differences": [
+    "cuCtxSynchronize failed: CUDA_ERROR_LAUNCH_FAILED (719)"
+  ],
+  "difference_count": 1,
+  "device_ns": {
+    "upload_ns": 0,
+    "kernels_ns": 0,
+    "download_ns": 0,
+    "total_ns": 0
+  },
+  "walk_ns": 77,
+  "ok": false
+}

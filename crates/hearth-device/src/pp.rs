@@ -422,34 +422,41 @@ impl<'a> Speller<'a> {
 impl Iterator for Speller<'_> {
     type Item = u8;
 
+    /// The spelling without spliced line endings. The loop replaces recursion: a
+    /// thread's stack on the device is small, and the number of splices in a token is
+    /// the input's to choose.
     fn next(&mut self) -> Option<u8> {
         let end = self.token.off + self.token.len;
-        if self.next >= end {
-            return None;
-        }
-        unsafe {
-            if self.token.file == SPELLING_ARENA {
-                let byte = if self.next < self.context.p.shared_len {
-                    *self.context.p.shared.add(self.next as usize)
-                } else {
-                    *self.context.arena().add((self.next - self.context.p.shared_len) as usize)
-                };
+        loop {
+            if self.next >= end {
+                return None;
+            }
+            unsafe {
+                if self.token.file == SPELLING_ARENA {
+                    let byte = if self.next < self.context.p.shared_len {
+                        *self.context.p.shared.add(self.next as usize)
+                    } else {
+                        *self.context.arena().add((self.next - self.context.p.shared_len) as usize)
+                    };
+                    self.next += 1;
+                    return Some(byte);
+                }
+                let mut src = DeviceSource::new(self.context.p.src);
+                let i = self.base + self.next;
+                let byte = src.byte(i);
+                if byte == b'\\' {
+                    if self.next + 1 < end && src.byte(i + 1) == b'\n' {
+                        self.next += 2;
+                        continue;
+                    }
+                    if self.next + 2 < end && src.byte(i + 1) == b'\r' && src.byte(i + 2) == b'\n' {
+                        self.next += 3;
+                        continue;
+                    }
+                }
                 self.next += 1;
                 return Some(byte);
             }
-            let mut src = DeviceSource::new(self.context.p.src);
-            let i = self.base + self.next;
-            let byte = src.byte(i);
-            if byte == b'\\' && self.next + 1 < end && src.byte(i + 1) == b'\n' {
-                self.next += 2;
-                return self.next();
-            }
-            if byte == b'\\' && self.next + 2 < end && src.byte(i + 1) == b'\r' && src.byte(i + 2) == b'\n' {
-                self.next += 3;
-                return self.next();
-            }
-            self.next += 1;
-            Some(byte)
         }
     }
 }

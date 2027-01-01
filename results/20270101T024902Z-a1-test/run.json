@@ -1,0 +1,212 @@
+{
+ "config": {
+  "mode": "test",
+  "inputs": [
+   "tests/data/boundary.c",
+   "tests/data/boundary_offsets.c",
+   "tests/data/comments_literals.c",
+   "tests/data/whitespace_runs.c"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "pass-c-sanitizer",
+  "commit": "7d3594b"
+ },
+ "steps": {
+  "host-tests": 31.9,
+  "build": 9.9,
+  "bench": 9.0,
+  "slab": 0.9,
+  "decode": 0.6
+ },
+ "snapshot": {
+  "run_id": "20270101T024902Z-a1-test",
+  "commit": "7d3594b",
+  "sha256": "2b9fa51778737d5517715d967c4b6b3623851aa509373123c93f519b7165b605"
+ },
+ "gpus": [
+  "name, memory.total [MiB], compute_cap, driver_version",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04"
+ ],
+ "clocks": {
+  "bench": {
+   "rows": 35,
+   "states": {
+    "1590 MHz, reasons none": 16,
+    "585 MHz, reasons none": 13,
+    "300 MHz, reasons gpu-idle": 1,
+    "780 MHz, reasons none": 1,
+    "750 MHz, reasons none": 1,
+    "660 MHz, reasons none": 1,
+    "630 MHz, reasons none": 1,
+    "945 MHz, reasons none": 1
+   },
+   "power_w": [
+    9.46,
+    41.85
+   ],
+   "temperature_c": [
+    39,
+    43
+   ]
+  },
+  "slab": {
+   "rows": 3,
+   "states": {
+    "1590 MHz, reasons none": 3
+   },
+   "power_w": [
+    35.28,
+    36.49
+   ],
+   "temperature_c": [
+    43,
+    43
+   ]
+  },
+  "decode": {
+   "rows": 3,
+   "states": {
+    "1590 MHz, reasons none": 3
+   },
+   "power_w": [
+    34.12,
+    38.44
+   ],
+   "temperature_c": [
+    43,
+    44
+   ]
+  }
+ },
+ "stable": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+ "nightly": "rustc 1.103.0-nightly (543beefeb 2026-12-28)",
+ "slab": {
+  "schema": 1,
+  "files": [
+   {
+    "path": "tests/data/boundary.c",
+    "bytes": 4065,
+    "tokens": 397,
+    "mismatches": 0,
+    "mismatch_details": []
+   },
+   {
+    "path": "tests/data/boundary_offsets.c",
+    "bytes": 67752,
+    "tokens": 2144,
+    "mismatches": 0,
+    "mismatch_details": []
+   },
+   {
+    "path": "tests/data/comments_literals.c",
+    "bytes": 4880,
+    "tokens": 336,
+    "mismatches": 0,
+    "mismatch_details": []
+   },
+   {
+    "path": "tests/data/whitespace_runs.c",
+    "bytes": 11303,
+    "tokens": 156,
+    "mismatches": 0,
+    "mismatch_details": []
+   }
+  ],
+  "stage_differences": [],
+  "warnings": [
+   "UnterminatedComment { file: 0 }",
+   "UnterminatedComment { file: 2 }"
+  ],
+  "expected_warnings": [
+   "UnterminatedComment { file: 0 }",
+   "UnterminatedComment { file: 2 }"
+  ],
+  "single_call_ns": {
+   "upload_ns": 193520,
+   "kernels_ns": 690037,
+   "download_ns": 42856,
+   "total_ns": 926695
+  },
+  "samples_ns": [],
+  "kernels": [],
+  "ok": true
+ },
+ "decode": {
+  "schema": 1,
+  "files": [
+   {
+    "path": "tests/data/boundary.c",
+    "bytes": 4065,
+    "directives": 3
+   },
+   {
+    "path": "tests/data/boundary_offsets.c",
+    "bytes": 67752,
+    "directives": 32
+   },
+   {
+    "path": "tests/data/comments_literals.c",
+    "bytes": 4880,
+    "directives": 0
+   },
+   {
+    "path": "tests/data/whitespace_runs.c",
+    "bytes": 11303,
+    "directives": 0
+   }
+  ],
+  "directives": 35,
+  "differences": [],
+  "difference_count": 0,
+  "lex_ns": {
+   "upload_ns": 913247,
+   "kernels_ns": 43920,
+   "download_ns": 44100,
+   "total_ns": 1032186
+  },
+  "decode_ns": {
+   "upload_ns": 0,
+   "kernels_ns": 43920,
+   "download_ns": 44100,
+   "total_ns": 1032949
+  },
+  "hashes_head": [
+   307,
+   332,
+   340,
+   1133,
+   1134,
+   1135,
+   1136,
+   1137,
+   1138,
+   1139,
+   1140,
+   1141,
+   1142,
+   1143,
+   1144,
+   1145
+  ],
+  "block_counts": [
+   0,
+   3,
+   0,
+   0,
+   32,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "ok": true
+ },
+ "ok": false,
+ "error": "Traceback (most recent call last):\n  File \"/kaggle/src/script.py\", line 343, in main\n    gpu_step(name, command, timeout=900)\n    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/kaggle/src/script.py\", line 280, in gpu_step\n    run(name, command, SOURCE, build_env, timeout=timeout)\n    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/kaggle/src/script.py\", line 137, in run\n    raise RuntimeError(f\"{name} failed:\\n{output[-8000:]}\")\nRuntimeError: expand8 failed:\nth-bench\n=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x228f97] in hearth-bench\n=========         Host Frame: main [0x161e74] in hearth-bench\n========= \n========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to \"unspecified launch failure\" on CUDA API call to cuMemFree_v2.\n=========     Saved host backtrace up to driver entry point at error\n=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBuffermENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x17a8e7] in hearth-bench\n=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueINtNtB4_6option6OptionNtNtCs4WPrlin96cy_15hearth_frontend6pp_gpu13WorkerScratchEECs8HwsTeWXar4_12hearth_bench [0x143fd0] in hearth-bench\n=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x14eca5] in hearth-bench\n=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x16e832] in hearth-bench\n=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13518333811571671218 [0x1708f8] in hearth-bench\n=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x228f97] in hearth-bench\n=========         Host Frame: main [0x161e74] in hearth-bench\n========= \n========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to \"unspecified launch failure\" on CUDA API call to cuMemFree_v2.\n=========     Saved host backtrace up to driver entry point at error\n=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBuffermENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x17a8e7] in hearth-bench\n=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueINtNtB4_6option6OptionNtNtCs4WPrlin96cy_15hearth_frontend6pp_gpu13WorkerScratchEECs8HwsTeWXar4_12hearth_bench [0x143ff1] in hearth-bench\n=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x14eca5] in hearth-bench\n=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x16e832] in hearth-bench\n=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13518333811571671218 [0x1708f8] in hearth-bench\n=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x228f97] in hearth-bench\n=========         Host Frame: main [0x161e74] in hearth-bench\n========= \n========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to \"unspecified launch failure\" on CUDA API call to cuMemFree_v2.\n=========     Saved host backtrace up to driver entry point at error\n=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBuffermENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x17a8e7] in hearth-bench\n=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueINtNtB4_6option6OptionNtNtCs4WPrlin96cy_15hearth_frontend6pp_gpu13WorkerScratchEECs8HwsTeWXar4_12hearth_bench [0x144012] in hearth-bench\n=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x14eca5] in hearth-bench\n=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x16e832] in hearth-bench\n=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13518333811571671218 [0x1708f8] in hearth-bench\n=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x228f97] in hearth-bench\n=========         Host Frame: main [0x161e74] in hearth-bench\n========= \n========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to \"unspecified launch failure\" on CUDA API call to cuMemFree_v2.\n=========     Saved host backtrace up to driver entry point at error\n=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBuffermENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x17a8e7] in hearth-bench\n=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueINtNtB4_6option6OptionNtNtCs4WPrlin96cy_15hearth_frontend6pp_gpu13WorkerScratchEECs8HwsTeWXar4_12hearth_bench [0x144033] in hearth-bench\n=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x14eca5] in hearth-bench\n=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x16e832] in hearth-bench\n=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13518333811571671218 [0x1708f8] in hearth-bench\n=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x228f97] in hearth-bench\n=========         Host Frame: main [0x161e74] in hearth-bench\n========= \n========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to \"unspecified launch failure\" on CUDA API call to cuMemFree_v2.\n=========     Saved host backtrace up to driver entry point at error\n=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBuffermENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x17a8e7] in hearth-bench\n=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueINtNtB4_6option6OptionNtNtCs4WPrlin96cy_15hearth_frontend6pp_gpu13WorkerScratchEECs8HwsTeWXar4_12hearth_bench [0x144054] in hearth-bench\n=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x14eca5] in hearth-bench\n=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x16e832] in hearth-bench\n=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13518333811571671218 [0x1708f8] in hearth-bench\n=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x228f97] in hearth-bench\n=========         Host Frame: main [0x161e74] in hearth-bench\n========= \n========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to \"unspecified launch failure\" on CUDA API call to cuModuleUnload.\n=========     Saved host backtrace up to driver entry point at error\n=========         Host Frame: _RNvXsh_CscJVCaRBfu9p_10hearth_gpuNtB5_6ModuleNtNtNtCs94eATGASGt5_4core3ops4drop4Drop4drop [0x1b412f] in hearth-bench\n=========         Host Frame: _RNvMsn_NtNtCshFfFXSTVTi9_5alloc3rcs3arcINtB5_3ArcNtCscJVCaRBfu9p_10hearth_gpu6ModuleE9drop_slowCs4WPrlin96cy_15hearth_frontend [0x1aa5d4] in hearth-bench\n=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x14ecd2] in hearth-bench\n=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x16e832] in hearth-bench\n=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13518333811571671218 [0x1708f8] in hearth-bench\n=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x228f97] in hearth-bench\n=========         Host Frame: main [0x161e74] in hearth-bench\n========= \n{\n  \"schema\": 1,\n  \"path\": \"/tmp/hearth/tests/data/macros.c\",\n  \"range\": 8,\n  \"segments\": 2,\n  \"tasks\": 0,\n  \"rounds\": 0,\n  \"tokens\": 0,\n  \"differences\": [\n    \"cuCtxSynchronize failed: CUDA_ERROR_LAUNCH_FAILED (719)\"\n  ],\n  \"difference_count\": 1,\n  \"device_ns\": {\n    \"upload_ns\": 0,\n    \"kernels_ns\": 0,\n    \"download_ns\": 0,\n    \"total_ns\": 0\n  },\n  \"walk_ns\": 77,\n  \"ok\": false\n}\n========= Target application returned an error\n========= ERROR SUMMARY: 62 errors\n\n",
+ "wall_seconds": 239.3
+}

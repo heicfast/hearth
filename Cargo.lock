@@ -122,10 +122,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-device"
+version = "0.1.0"
+dependencies = [
+ "hearth-abi",
+]
+
+[[package]]
 name = "hearth-frontend"
 version = "0.1.0"
 dependencies = [
  "hearth-abi",
+ "hearth-device",
  "hearth-gpu",
  "thiserror",
 ]

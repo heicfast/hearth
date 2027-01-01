@@ -30,6 +30,8 @@ pub struct Api {
     primary_ctx_release: unsafe extern "C" fn(DeviceHandle) -> ResultCode,
     ctx_set_current: unsafe extern "C" fn(Handle) -> ResultCode,
     ctx_synchronize: unsafe extern "C" fn() -> ResultCode,
+    ctx_set_limit: unsafe extern "C" fn(c_uint, usize) -> ResultCode,
+    ctx_get_limit: unsafe extern "C" fn(*mut usize, c_uint) -> ResultCode,
     module_load_data: unsafe extern "C" fn(*mut Handle, *const c_void, c_uint, *mut c_uint, *mut Handle) -> ResultCode,
     module_unload: unsafe extern "C" fn(Handle) -> ResultCode,
     module_get_function: unsafe extern "C" fn(*mut Handle, Handle, *const c_char) -> ResultCode,
@@ -101,6 +103,8 @@ wrap! {
     primary_ctx_release(device: DeviceHandle) -> ResultCode = primary_ctx_release;
     ctx_set_current(context: Handle) -> ResultCode = ctx_set_current;
     ctx_synchronize() -> ResultCode = ctx_synchronize;
+    ctx_set_limit(limit: c_uint, bytes: usize) -> ResultCode = ctx_set_limit;
+    ctx_get_limit(bytes: *mut usize, limit: c_uint) -> ResultCode = ctx_get_limit;
     module_unload(module: Handle) -> ResultCode = module_unload;
     module_get_function(function: *mut Handle, module: Handle, name: *const c_char) -> ResultCode = module_get_function;
     mem_alloc(address: *mut DevicePtr, bytes: usize) -> ResultCode = mem_alloc;
@@ -142,6 +146,8 @@ impl Api {
             primary_ctx_release = b"cuDevicePrimaryCtxRelease_v2\0",
             ctx_set_current = b"cuCtxSetCurrent\0",
             ctx_synchronize = b"cuCtxSynchronize\0",
+            ctx_set_limit = b"cuCtxSetLimit\0",
+            ctx_get_limit = b"cuCtxGetLimit\0",
             module_load_data = b"cuModuleLoadDataEx\0",
             module_unload = b"cuModuleUnload\0",
             module_get_function = b"cuModuleGetFunction\0",
