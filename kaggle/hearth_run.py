@@ -200,8 +200,42 @@ def find_baseline() -> Path | None:
     return None
 
 
-def compare(env: dict, inputs: list[Path]) -> dict:
-    """Runs the reference compiler and Hearth on the same files in this session.
+def sm_clock() -> int | None:
+    """The SM clock of GPU 0 in MHz, as `nvidia-smi` reports it; None without an answer."""
+    result = subprocess.run(["nvidia-smi", "--query-gpu=clocks.sm", "--format=csv,noheader,nounits", "--id", "0"], capture_output=True, text=True, timeout=60)
+    try:
+        return int(result.stdout.strip().splitlines()[0])
+    except (ValueError, IndexError):
+        return None
+
+
+def settle_clock(load: list[str] | None, env: dict) -> dict:
+    """Brings GPU 0 to a settled clock state and returns the readings that ended it.
+
+    Under `load`, a command run again and again, the clock rises until it stops;
+    left idle, it falls until it stops. Either way the state is taken as reached
+    after two readings in a row that agree, but not before `least` seconds; the
+    budget bounds the wait. Without any reading nothing is done and the state is
+    left as it is.
+    """
+    readings = [sm_clock()]
+    started = time.time()
+    (least, budget) = (2.5, 30) if load is None else (2.5, 12)
+    while readings[-1] is not None and time.time() - started < budget:
+        if load is None:
+            time.sleep(0.25)
+        else:
+            run("clock-load", load, SOURCE, env, check=False, timeout=600)
+        readings.append(sm_clock())
+        if len(readings) >= 3 and readings[-1] == readings[-2] == readings[-3] and time.time() - started >= least:
+            break
+    return {"load": load is not None, "seconds": round(time.time() - started, 1), "readings_mhz": readings}
+
+
+def compare(env: dict, inputs: list[Path], state: str) -> dict:
+    """Runs the reference compiler on the files in the clock state `state`: "cold",
+    a GPU left idle until its clock stopped falling, or "warm", one kept under
+    Hearth's lexing until its clock stopped rising.
 
     The reference lexes the output of its own preprocessor; Hearth lexes the raw
     file. Its profile reports the preprocessed size, so the difference is on record.
@@ -210,13 +244,24 @@ def compare(env: dict, inputs: list[Path]) -> dict:
     if gpucc is None:
         return {"available": False}
     # The binary itself is not part of the results; its checksum is.
-    record: dict = {"available": True, "baseline_sha256": hashlib.sha256(gpucc.read_bytes()).hexdigest(), "inputs": []}
+    record: dict = {"available": True, "state": state, "baseline_sha256": hashlib.sha256(gpucc.read_bytes()).hexdigest(), "inputs": []}
+    bench = str(SOURCE / "target/release/hearth-bench")
     for path in inputs:
+        if state == "warm":
+            load = [bench, "--device", "0", "lex", "--input", str(path), "--iterations", "150", "--warmup-ms", "3000"]
+            record["settle"] = settle_clock(load, env)
+        elif state == "cold":
+            record["settle"] = settle_clock(None, env)
+        else:
+            raise ValueError(f"unknown clock state {state!r}")
         entry: dict = {"path": str(path), "bytes": path.stat().st_size, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
-        result = subprocess.run([str(gpucc), "--profile", str(path)], cwd=WORKING, env={**os.environ, **env}, capture_output=True, text=True, timeout=900)
-        (WORKING / f"gpucc-{path.name}.log").write_text(result.stdout + result.stderr)
+        monitor = f"gpucc-{state}"
+        with clock_monitor(monitor):
+            result = subprocess.run([str(gpucc), "--profile", str(path)], cwd=WORKING, env={**os.environ, **env}, capture_output=True, text=True, timeout=900)
+        (WORKING / f"{monitor}-{path.name}.log").write_text(result.stdout + result.stderr)
         entry["gpucc_exit"] = result.returncode
         entry["gpucc_profile"] = [line.strip() for line in result.stdout.splitlines() if "DFA=" in line or "[gpucc profile]" in line]
+        entry["clocks"] = clock_summary(clock_rows(monitor))
         record["inputs"].append(entry)
     return record
 
@@ -374,9 +419,19 @@ def main() -> int:
                 residency_json = WORKING / "expand-sqlite-residency.json"
                 gpu_step("expand-sqlite-residency", [bench, "--device", "0", "--trace", "--json", str(residency_json), "pp-expand", "--input", str(sqlite), "--range", "256", "--workers", "10240,32768", "--block", "32"], timeout=1800)
                 summary["expand-sqlite-residency"] = json.loads(residency_json.read_text())
+                # The expansion in blocks of 32 threads in the two clock states the
+                # reference compiler is measured in below: on an idle GPU and on one
+                # kept under load, so that the two compilers are compared alike.
+                for state in ("cold", "warm"):
+                    clock_json = WORKING / f"expand-sqlite-{state}.json"
+                    gpu_step(f"expand-sqlite-{state}", [bench, "--device", "0", "--trace", "--json", str(clock_json), "pp-expand", "--input", str(sqlite), "--range", "256", "--workers", "10240", "--block", "32", "--clock", state], timeout=1800)
+                    summary[f"expand-sqlite-{state}"] = json.loads(clock_json.read_text())
         comparison = None
         if find_baseline() is not None:
-            comparison = compare(build_env, [SQLITE, SOURCE / "tests/data/realistic.c"])
+            # The reference compiler on an idle GPU and then on one just under load: a
+            # GPU raises its clock while it is busy, and a compiler's kernels take the
+            # clock they find. Hearth's own expansions are timed in both states below.
+            comparison = {state: compare(build_env, [SQLITE, SOURCE / "tests/data/realistic.c"], state) for state in ("cold", "warm")}
         summary["comparison"] = comparison
         # A token buffer that is too small must produce an error, never a truncated
         # token stream.

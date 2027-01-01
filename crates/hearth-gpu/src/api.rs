@@ -26,6 +26,7 @@ pub struct Api {
     device_get: unsafe extern "C" fn(*mut DeviceHandle, c_int) -> ResultCode,
     device_get_name: unsafe extern "C" fn(*mut c_char, c_int, DeviceHandle) -> ResultCode,
     device_get_attribute: unsafe extern "C" fn(*mut c_int, c_int, DeviceHandle) -> ResultCode,
+    device_get_pci_bus_id: unsafe extern "C" fn(*mut c_char, c_int, DeviceHandle) -> ResultCode,
     primary_ctx_retain: unsafe extern "C" fn(*mut Handle, DeviceHandle) -> ResultCode,
     primary_ctx_release: unsafe extern "C" fn(DeviceHandle) -> ResultCode,
     ctx_set_current: unsafe extern "C" fn(Handle) -> ResultCode,
@@ -109,6 +110,7 @@ wrap! {
     device_get(device: *mut DeviceHandle, ordinal: c_int) -> ResultCode = device_get;
     device_get_name(name: *mut c_char, len: c_int, device: DeviceHandle) -> ResultCode = device_get_name;
     device_get_attribute(value: *mut c_int, attribute: c_int, device: DeviceHandle) -> ResultCode = device_get_attribute;
+    device_get_pci_bus_id(bus_id: *mut c_char, len: c_int, device: DeviceHandle) -> ResultCode = device_get_pci_bus_id;
     primary_ctx_retain(context: *mut Handle, device: DeviceHandle) -> ResultCode = primary_ctx_retain;
     primary_ctx_release(device: DeviceHandle) -> ResultCode = primary_ctx_release;
     ctx_set_current(context: Handle) -> ResultCode = ctx_set_current;
@@ -155,6 +157,7 @@ impl Api {
             device_get = b"cuDeviceGet\0",
             device_get_name = b"cuDeviceGetName\0",
             device_get_attribute = b"cuDeviceGetAttribute\0",
+            device_get_pci_bus_id = b"cuDeviceGetPCIBusId\0",
             primary_ctx_retain = b"cuDevicePrimaryCtxRetain\0",
             primary_ctx_release = b"cuDevicePrimaryCtxRelease_v2\0",
             ctx_set_current = b"cuCtxSetCurrent\0",

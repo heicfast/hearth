@@ -127,6 +127,19 @@ impl Device {
         String::from_utf8(buffer[..end].to_vec()).map_err(|_| Error::InvalidText)
     }
 
+    /// The device's location on the PCI bus, as `0000:00:04.0`: the name that the
+    /// driver's management tools, `nvidia-smi` among them, know a device by. The
+    /// ordinal of a device is not that name: the two number the devices differently.
+    pub fn pci_bus_id(&self) -> Result<String> {
+        let mut buffer = [0u8; 32];
+        self.driver.api.check(
+            "cuDeviceGetPCIBusId",
+            self.driver.api.device_get_pci_bus_id(buffer.as_mut_ptr().cast(), buffer.len() as i32, self.raw),
+        )?;
+        let end = buffer.iter().position(|&b| b == 0).unwrap_or(buffer.len());
+        String::from_utf8(buffer[..end].to_vec()).map_err(|_| Error::InvalidText)
+    }
+
     pub fn compute_capability(&self) -> Result<(u32, u32)> {
         Ok((
             self.attribute(api::DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR)?,

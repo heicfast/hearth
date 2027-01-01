@@ -133,6 +133,12 @@ enum Command {
         /// worker's contiguous, or interleaved with the others'.
         #[arg(long, value_delimiter = ',')]
         layout: Vec<LayoutArg>,
+        /// The clock state the expansions are timed in. A GPU raises its clock from
+        /// idle towards its boost clock while it is busy, over seconds; an expansion
+        /// started on an idle GPU runs its kernels at a fraction of the clock of one
+        /// started under load. Each expansion's clock readings are on record.
+        #[arg(long, default_value = "any")]
+        clock: ClockArg,
     },
     /// Describe the GPU and the kernel module without running anything.
     Info,
@@ -239,6 +245,85 @@ impl From<LayoutArg> for hearth_frontend::Layout {
     }
 }
 
+/// The clock state a variant's timed expansions start in; see `PpExpand::clock`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum ClockArg {
+    /// Whatever the GPU's clock is when the expansion starts.
+    Any,
+    /// The GPU loaded with the same expansion until its clock stops rising: the
+    /// state of a later unit of a build.
+    Warm,
+    /// The GPU left idle until its clock stops falling: the state of a first unit
+    /// after a quiet period.
+    Cold,
+}
+
+/// The clock readings around a variant's timed expansions, in MHz.
+#[derive(Serialize)]
+struct ClockReport {
+    /// The policy the variant asked for.
+    policy: &'static str,
+    /// The clock the GPU was left at before the first expansion, and how long the
+    /// GPU was loaded or left idle to get there.
+    settled_mhz: Option<u32>,
+    waited_ms: u128,
+    /// The clock read before and after each timed expansion. None where the
+    /// driver's management interface does not report a clock.
+    first: [Option<u32>; 2],
+    steady: [Option<u32>; 2],
+}
+
+/// The GPU's clock in MHz, as `nvidia-smi` reports it for the device at `bus_id`;
+/// none where that tool is absent or names no such device.
+fn sm_clock(bus_id: &str) -> Option<u32> {
+    let output = std::process::Command::new("nvidia-smi")
+        .args(["--query-gpu=clocks.sm", "--format=csv,noheader,nounits", "--id", bus_id])
+        .output()
+        .ok()?;
+    let text = String::from_utf8(output.stdout).ok()?;
+    text.lines().next()?.trim().parse().ok()
+}
+
+/// Brings the GPU to the clock state `policy` asks for, reading the clock after
+/// every step, and returns the last reading and the time taken. A reading is only
+/// taken as settled after two steps that did not change it; without any reading
+/// the policy cannot be pursued and nothing is done.
+fn settle_clock(
+    preprocessor: &mut GpuPreprocessor,
+    walk: &hearth_frontend::pp::HostContext,
+    range: u32,
+    bus_id: &str,
+    policy: ClockArg,
+) -> (Option<u32>, u128) {
+    let started = Instant::now();
+    let mut reading = sm_clock(bus_id);
+    if policy == ClockArg::Any || reading.is_none() {
+        return (reading, 0);
+    }
+    let (budget, least) = match policy {
+        ClockArg::Warm => (Duration::from_secs(12), Duration::from_millis(2500)),
+        ClockArg::Cold => (Duration::from_secs(30), Duration::from_millis(2500)),
+        ClockArg::Any => return (reading, 0),
+    };
+    let mut flat = 0;
+    while started.elapsed() < budget {
+        match policy {
+            ClockArg::Warm => {
+                let _ = preprocessor.expand(walk, range);
+            }
+            ClockArg::Cold => std::thread::sleep(Duration::from_millis(250)),
+            ClockArg::Any => {}
+        }
+        let Some(now) = sm_clock(bus_id) else { break };
+        flat = if now == reading.unwrap_or(u32::MAX) { flat + 1 } else { 0 };
+        reading = Some(now);
+        if flat >= 2 && started.elapsed() >= least {
+            break;
+        }
+    }
+    (reading, nanos(started.elapsed()) / 1_000_000)
+}
+
 /// The tasks a round leaves unsettled.
 #[derive(Serialize)]
 struct UnsettledReport {
@@ -281,6 +366,9 @@ struct Variant {
     /// The workers' clock ticks over every task run: setting up the engines, and
     /// expanding.
     init_ticks: u128,
+    /// The GPU's clock around the two timed expansions, and the state it was
+    /// brought to before them.
+    clock: ClockReport,
     expand_ticks: u128,
     /// Of those expanding ticks, the ticks spent in each kind of context operation
     /// and how many of each ran: reading input tokens, hashing names, looking macros
@@ -377,7 +465,7 @@ fn differences(device: &DeviceExpansion, expected: &[Shape], slabs: &[Vec<u8>]) 
 }
 
 /// The record of an expansion that did not complete.
-fn failed_variant(differences: Vec<String>, setting: Setting) -> Variant {
+fn failed_variant(differences: Vec<String>, setting: Setting, clock: ClockReport) -> Variant {
     let Setting { max_registers, workers, block, layout } = setting;
     Variant {
         max_registers,
@@ -407,6 +495,7 @@ fn failed_variant(differences: Vec<String>, setting: Setting) -> Variant {
             total_ns: 0,
         },
         init_ticks: 0,
+        clock,
         expand_ticks: 0,
         op_ticks: [0; OP_KINDS],
         ops: [0; OP_KINDS],
@@ -1139,6 +1228,14 @@ fn pp_decode(cli: &Cli) -> Result<DecodeReport, Box<dyn std::error::Error>> {
     })
 }
 
+/// Where the GPU's clock is read for a variant: the device, by its PCI name, and
+/// the state it is brought to first.
+#[derive(Debug, Clone)]
+struct Clocking {
+    bus_id: String,
+    policy: ClockArg,
+}
+
 /// Expands the unit once with `preprocessor` and records the outcome.
 fn variant(
     preprocessor: &mut GpuPreprocessor,
@@ -1147,12 +1244,25 @@ fn variant(
     slabs: &[Vec<u8>],
     range: u32,
     setting: Setting,
+    clocking: &Clocking,
 ) -> Result<Variant, Box<dyn std::error::Error>> {
     let Setting { max_registers, workers, block, layout } = setting;
+    let (settled_mhz, waited_ms) = settle_clock(preprocessor, walk, range, &clocking.bus_id, clocking.policy);
+    let before = sm_clock(&clocking.bus_id);
     let device = match preprocessor.expand(walk, range) {
         Ok(device) => device,
-        Err(error) => return Ok(failed_variant(vec![format!("{error}")], setting)),
+        Err(error) => {
+            let clock = ClockReport {
+                policy: clock_policy_name(clocking.policy),
+                settled_mhz,
+                waited_ms,
+                first: [before, sm_clock(&clocking.bus_id)],
+                steady: [None, None],
+            };
+            return Ok(failed_variant(vec![format!("{error}")], setting, clock));
+        }
     };
+    let after = sm_clock(&clocking.bus_id);
     let kernel = KernelReport {
         registers: device.kernel.registers,
         local_bytes: device.kernel.local_bytes,
@@ -1162,12 +1272,21 @@ fn variant(
     };
     let (found, difference_count) = differences(&device, expected, slabs);
     // Again, with the device's arrays allocated: what a later translation unit costs.
+    let before_steady = sm_clock(&clocking.bus_id);
     let again = match preprocessor.expand(walk, range) {
         Ok(again) => again,
         Err(error) => {
-            return Ok(failed_variant(vec![format!("expanding again: {error}")], setting));
+            let clock = ClockReport {
+                policy: clock_policy_name(clocking.policy),
+                settled_mhz,
+                waited_ms,
+                first: [before, after],
+                steady: [before_steady, sm_clock(&clocking.bus_id)],
+            };
+            return Ok(failed_variant(vec![format!("expanding again: {error}")], setting, clock));
         }
     };
+    let after_steady = sm_clock(&clocking.bus_id);
     let (found_again, again_count) = differences(&again, expected, slabs);
     let differences: Vec<String> = found.into_iter().chain(found_again).take(16).collect();
     Ok(Variant {
@@ -1182,6 +1301,13 @@ fn variant(
         device_ns: single_call(device.timing),
         steady_ns: single_call(again.timing),
         init_ticks: device.init_ticks,
+        clock: ClockReport {
+            policy: clock_policy_name(clocking.policy),
+            settled_mhz,
+            waited_ms,
+            first: [before, after],
+            steady: [before_steady, after_steady],
+        },
         expand_ticks: device.expand_ticks,
         op_ticks: device.op_ticks,
         ops: device.ops,
@@ -1202,10 +1328,18 @@ fn variant(
     })
 }
 
+fn clock_policy_name(policy: ClockArg) -> &'static str {
+    match policy {
+        ClockArg::Any => "any",
+        ClockArg::Warm => "warm",
+        ClockArg::Cold => "cold",
+    }
+}
+
 /// Expands a unit on the GPU after a host walk, once per setting, and compares each
 /// expansion with the host's.
 fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
-    let Command::PpExpand { inputs, range, max_registers, workers, block, layout } = &cli.command else {
+    let Command::PpExpand { inputs, range, max_registers, workers, block, layout, clock } = &cli.command else {
         return Err("not a pp-expand command".into());
     };
     let main = inputs.canonicalize()?;
@@ -1237,6 +1371,7 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
             hearth_gpu::open_device_with_image(cli.device, &image)?
         };
         let mut preprocessor = GpuPreprocessor::new(&context, &module)?;
+        let clocking = Clocking { bus_id: context.device().pci_bus_id()?, policy: *clock };
         for wave in &waves {
             preprocessor.set_wave(*wave);
             for block in &blocks {
@@ -1250,6 +1385,7 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
                         &slabs,
                         *range,
                         Setting { max_registers: *registers, workers: *wave, block: *block, layout: *layout },
+                        &clocking,
                     )?);
                 }
             }
@@ -1269,7 +1405,7 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
         .collect();
     let difference_count: usize = variants.iter().map(|variant| variant.difference_count).sum();
     Ok(ExpandReport {
-        schema: 4,
+        schema: 5,
         path: main.display().to_string(),
         range: *range,
         segments: walk.segments().len(),
