@@ -213,6 +213,30 @@ impl hearth_abi::tokenizer::Source for DeviceSource {
     }
 }
 
+/// Source text the kernel itself wrote during this launch, read coherently: the
+/// read-only path of [`DeviceSource`] may serve bytes cached before the writes.
+#[derive(Clone, Copy)]
+pub struct CoherentSource {
+    ptr: *const u8,
+}
+
+impl CoherentSource {
+    /// # Safety
+    ///
+    /// `ptr` must address the whole input.
+    #[inline(always)]
+    pub unsafe fn new(ptr: *const u8) -> Self {
+        Self { ptr }
+    }
+}
+
+impl hearth_abi::tokenizer::Source for CoherentSource {
+    #[inline(always)]
+    unsafe fn byte(&mut self, index: u32) -> u8 {
+        unsafe { self.ptr.add(index as usize).read() }
+    }
+}
+
 /// # Safety
 ///
 /// `address` must point to readable, 4-byte-aligned global memory that is not written

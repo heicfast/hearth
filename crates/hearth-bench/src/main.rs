@@ -804,7 +804,7 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
         }
     };
     let slabs: Vec<Vec<u8>> = walk.file_sources().iter().map(|s| s.to_vec()).collect();
-    let expected = walk_shapes(&expansion.output, walk.arena(), walk.shared_len(), &slabs);
+    let expected = walk_shapes(&expansion.output, walk.arena(), &slabs);
     let actual = device_shapes(&device, &slabs);
     for (index, (a, e)) in actual.iter().zip(&expected).enumerate() {
         if a != e && differences.len() < 16 {

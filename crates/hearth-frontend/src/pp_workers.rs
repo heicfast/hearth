@@ -1,0 +1,278 @@
+//! The expansion workers of pass C as the host sees them, without a device: the
+//! workers' view of a unit built from the walk, the rule that settles which task's run
+//! stands, and the errors. The GPU driver (`pp_gpu.rs`) and the host build of the worker
+//! share them, so that the latter is checked under Miri against the walk's expansion.
+
+use hearth_abi::Token;
+use hearth_abi::pp::expand::{NO_HIDE, PpToken, name_hash};
+use hearth_abi::pp::worker::{EventKind, EventRecord, NameEntry, SegmentRecord, Span, Task, name_slot};
+
+/// The expansion workers' view of the unit, built from the host walk's records.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct WorkerData {
+    /// The spellings every worker reads: the builtins' names, then the file names
+    /// and the names of `#line` mappings.
+    pub shared: Vec<u8>,
+    pub file_names: Vec<Span>,
+    pub segments: Vec<SegmentRecord>,
+    pub events: Vec<EventRecord>,
+    /// The name table: `name_slots` entries with the slot of each name found by
+    /// [`name_slot`] and linear probing.
+    pub names: Vec<NameEntry>,
+    /// The parameter names of every `#define`, as tokens; an event's `parameters`
+    /// range lies after the unit's tokens.
+    pub params: Vec<Token>,
+    pub supported: Vec<u64>,
+    /// One task per range of `range_len` tokens of every segment.
+    pub tasks: Vec<Task>,
+    pub base_file: Span,
+    pub counter_name: u64,
+    pub has_include_name: u64,
+}
+
+/// Builds the workers' data from the walk: `unit_tokens` is the number of tokens the
+/// lexer produced for the unit's files in the walk's order, which is the index space
+/// of the device; the walk's own indices count each file's parameter names too and
+/// are moved into it.
+pub fn worker_data(
+    walk: &crate::pp::HostContext,
+    unit_tokens: u32,
+    range_len: u32,
+    file_starts: &[u32],
+) -> std::result::Result<WorkerData, ExpandError> {
+    let mut data = WorkerData { shared: walk.arena()[..walk.shared_len() as usize].to_vec(), ..WorkerData::default() };
+    let mut push = |bytes: &[u8]| {
+        let span = Span { off: data.shared.len() as u32, len: bytes.len() as u32 };
+        data.shared.extend_from_slice(bytes);
+        span
+    };
+    data.file_names = walk.file_names().iter().map(|name| push(name.as_bytes())).collect();
+    data.base_file = push(walk.base_file_name().as_bytes());
+    data.segments = walk
+        .segments()
+        .iter()
+        .map(|segment| {
+            let (line_from, line_to, name) = match &segment.line_map {
+                Some(map) => {
+                    (map.from, map.to, map.name.as_ref().map_or(Span { off: 0, len: 0 }, |name| push(name.as_bytes())))
+                }
+                None => (u32::MAX, 0, Span { off: 0, len: 0 }),
+            };
+            SegmentRecord {
+                tokens: [segment.tokens.start(), segment.tokens.start() + segment.tokens.len()],
+                file: segment.file as u32,
+                position: segment.position,
+                depth: segment.depth,
+                line_from,
+                line_to,
+                name: [name.off, name.len],
+            }
+        })
+        .collect();
+    // The walk's token indices include every earlier file's parameter names.
+    let param_counts = walk.file_param_counts();
+    let mut params_before = Vec::with_capacity(param_counts.len());
+    let mut running = 0u32;
+    for count in &param_counts {
+        running += *count;
+        params_before.push(running);
+    }
+    let to_unit = |index: u32| {
+        let file = walk.file_starts_of(index);
+        index - file.checked_sub(1).map_or(0, |previous| params_before[previous])
+    };
+    for event in walk.events() {
+        let mut record = EventRecord {
+            name: event.name,
+            position: event.position,
+            kind: EventKind::Undef as u8,
+            function_like: 0,
+            variadic: hearth_abi::pp::directive::VARIADIC_NONE,
+            builtin: 0,
+            name_token: NO_TOKEN,
+            parameters: [0; 2],
+            body: [0; 2],
+        };
+        if event.name == 0 {
+            return Err(ExpandError::ZeroNameHash);
+        }
+        match event.kind {
+            crate::pp::EventKind::Undef => {}
+            crate::pp::EventKind::Define(macro_) => {
+                // The walk's tokens count from their own file's start; the device's
+                // slab holds every file, so the names move by the file's start there.
+                let file = walk.file_starts_of(macro_.parameters.start());
+                let first = data.params.len() as u32;
+                data.params.extend(
+                    walk.tokens()[macro_.parameters.start() as usize
+                        ..(macro_.parameters.start() + macro_.parameters.len()) as usize]
+                        .iter()
+                        .map(|&token| Token { off: token.off + file_starts[file], ..token }),
+                );
+                record.kind = EventKind::Define as u8;
+                record.function_like = u8::from(macro_.function_like);
+                record.variadic = macro_.variadic.map_or(hearth_abi::pp::directive::VARIADIC_NONE, |index| index as u8);
+                record.name_token = macro_.name;
+                record.parameters = [unit_tokens + first, unit_tokens + first + macro_.parameters.len()];
+                record.body = [to_unit(macro_.body.start()), to_unit(macro_.body.start() + macro_.body.len())];
+            }
+            crate::pp::EventKind::Builtin(macro_) => {
+                record.kind = EventKind::Builtin as u8;
+                record.function_like = u8::from(macro_.function_like);
+                record.builtin = macro_.builtin.map_or(0, |builtin| builtin.code());
+                record.name_token = macro_.name;
+            }
+        }
+        data.events.push(record);
+    }
+    data.supported = walk.supported().to_vec();
+    // The workers find a name's events through the table, so the events are grouped
+    // by name, each group in position order.
+    let mut order: Vec<(u64, u32)> =
+        data.events.iter().enumerate().map(|(index, event)| (event.name, index as u32)).collect();
+    order.sort_unstable();
+    let grouped: Vec<EventRecord> = order.iter().map(|(_, index)| data.events[*index as usize]).collect();
+    data.events = grouped;
+    let mut groups: Vec<NameEntry> = Vec::new();
+    for (index, (name, _)) in order.iter().enumerate() {
+        match groups.last_mut() {
+            Some(last) if last.name == *name => last.count += 1,
+            _ => groups.push(NameEntry { name: *name, first: index as u32, count: 1 }),
+        }
+    }
+    let name_slots = ((2 * groups.len()).max(1).next_power_of_two()) as u32;
+    data.names = vec![NameEntry { name: 0, first: 0, count: 0 }; name_slots as usize];
+    for group in groups {
+        let mut slot = name_slot(group.name, name_slots);
+        while data.names[slot as usize].name != 0 {
+            slot = (slot + 1) % name_slots;
+        }
+        data.names[slot as usize] = group;
+    }
+    data.tasks = Vec::new();
+    for (segment, record) in data.segments.iter().enumerate() {
+        let (start, end) = (record.tokens[0], record.tokens[1]);
+        let mut start = start;
+        while start < end {
+            let limit = (start / range_len + 1) * range_len;
+            data.tasks.push(Task { segment: segment as u32, start, limit: limit.min(end) });
+            start = limit.min(end);
+        }
+    }
+    data.counter_name = name_hash(b"__COUNTER__");
+    data.has_include_name = name_hash(b"__has_include");
+    Ok(data)
+}
+
+/// A token of no spelling, for fields an event does not use and for the download
+/// buffers of the workers' output.
+pub const NO_TOKEN: PpToken = PpToken { off: 0, len: 0, line: 0, kind: 0, file: 0, hide: NO_HIDE, space: false };
+
+/// Storage of one worker, in tokens and bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WorkerCapacity {
+    pub work: u32,
+    pub output: u32,
+    pub arguments: u32,
+    pub hides: u32,
+    pub arena: u32,
+}
+
+impl Default for WorkerCapacity {
+    fn default() -> Self {
+        Self { work: 8192, output: 16384, arguments: 8192, hides: 8192, arena: 64 * 1024 }
+    }
+}
+
+/// The workers whose storage the device holds at once: the tasks run in waves of that
+/// many, in the order the host lists them.
+pub const WORKERS: usize = 256;
+
+/// What became of one task's run.
+#[derive(Debug, Clone)]
+pub struct Run {
+    /// The start the task was run from: its own, or where the task before it
+    /// stopped reading.
+    start: u32,
+    consumed: u32,
+    tokens: Vec<PpToken>,
+    arena: Vec<u8>,
+}
+
+impl Run {
+    /// The run of a task that started at `start` and read through `consumed`.
+    pub fn new(start: u32, consumed: u32, tokens: Vec<PpToken>, arena: Vec<u8>) -> Self {
+        Self { start, consumed, tokens, arena }
+    }
+}
+
+/// One accepted task's output with the spellings its tokens refer to.
+#[derive(Debug, Clone)]
+pub struct TaskOutput {
+    pub tokens: Vec<PpToken>,
+    /// The worker's arena: a token of the spelling arena with an offset at or past
+    /// the shared spellings' length reads from here.
+    pub arena: Vec<u8>,
+}
+
+/// Why the device workers did not finish a unit.
+#[derive(Debug, thiserror::Error)]
+pub enum ExpandError {
+    #[error("the worker of task {task} (segment {segment}, tokens {start}..{limit}) stopped with status {status:#x}")]
+    WorkerStopped { task: usize, segment: u32, start: u32, limit: u32, status: u32 },
+    #[error("the tasks did not settle after {rounds} waves")]
+    NotSettled { rounds: usize },
+    #[error("a task's range has no tokens")]
+    EmptyRange,
+    /// The name table marks free slots by a zero hash, so a name hashing to zero
+    /// would vanish from it; the lookup is changed rather than the unit.
+    #[error("a macro name hashed to zero, which the name table reserves for free slots")]
+    ZeroNameHash,
+    #[error(transparent)]
+    Lex(#[from] crate::lex::Error),
+    #[error(transparent)]
+    Gpu(#[from] hearth_gpu::Error),
+}
+
+/// Waves after which the tasks are declared unsettled. A unit settles in as many waves
+/// as a chain of invocations crosses task boundaries, far below this for any range.
+pub const MAX_ROUNDS: usize = 1000;
+
+/// The tasks whose run does not stand after a wave, each with the start it must be
+/// run from, with their runs dropped. A task's run stands when it started where the
+/// accepted task before it stopped reading; a task the reading passed over entirely
+/// produces nothing; and the tasks after the first unsettled one of a segment wait
+/// for its run.
+pub fn unsettled(data: &WorkerData, runs: &mut [Option<Run>]) -> Vec<(usize, Task)> {
+    let mut pending = Vec::new();
+    for (segment, record) in data.segments.iter().enumerate() {
+        let mut expected = record.tokens[0];
+        for (index, task) in data.tasks.iter().enumerate().filter(|(_, task)| task.segment as usize == segment) {
+            if expected >= task.limit {
+                runs[index] = None;
+                continue;
+            }
+            match &runs[index] {
+                Some(run) if run.start == expected => expected = run.consumed,
+                _ => {
+                    runs[index] = None;
+                    pending.push((index, Task { start: expected, ..*task }));
+                    break;
+                }
+            }
+        }
+    }
+    pending
+}
+
+/// The accepted tasks' outputs, segment by segment, in order.
+pub fn accepted(data: &WorkerData, runs: &[Option<Run>]) -> Vec<Vec<TaskOutput>> {
+    let mut segments = vec![Vec::new(); data.segments.len()];
+    for (index, run) in runs.iter().enumerate() {
+        if let Some(run) = run {
+            segments[data.tasks[index].segment as usize]
+                .push(TaskOutput { tokens: run.tokens.clone(), arena: run.arena.clone() });
+        }
+    }
+    segments
+}

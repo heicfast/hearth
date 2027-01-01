@@ -2,13 +2,20 @@
 name = "hearth-device"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.103"
+# The host build (feature `host`) compiles on the workspace's stable toolchain; the
+# PTX build needs the nightly pinned in rust-toolchain.toml for its unstable features.
+rust-version = "1.101"
 license = "MIT"
 publish = false
 description = "GPU kernels and SIMT primitives for Hearth (nvptx64-nvidia-cuda)"
 
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# Compiles the expansion worker for the host, one thread at a time, so that tests run
+# it under Miri; the device build never enables it.
+host = []
 
 [dependencies]
 hearth-abi = { path = "../hearth-abi" }

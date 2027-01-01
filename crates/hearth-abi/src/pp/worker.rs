@@ -143,6 +143,25 @@ pub enum WorkerStatus {
     Failed = 128,
 }
 
+impl WorkerStatus {
+    /// Every flag, in bit order.
+    pub const ALL: [Self; 8] = [
+        Self::Pending,
+        Self::WorkOverflow,
+        Self::OutputOverflow,
+        Self::ArgumentsOverflow,
+        Self::HidesOverflow,
+        Self::ArenaOverflow,
+        Self::Sequential,
+        Self::Failed,
+    ];
+
+    /// The flags set in the status word of a [`WorkerResult`].
+    pub fn flags(status: u32) -> impl Iterator<Item = Self> {
+        WorkerStatus::ALL.into_iter().filter(move |flag| status & *flag as u32 != 0)
+    }
+}
+
 /// The unit and the storage of the expansion workers.
 #[derive(Clone, Copy)]
 #[repr(C)]

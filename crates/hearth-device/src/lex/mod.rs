@@ -9,12 +9,13 @@ mod state;
 
 use crate::lex::scan::ScanItem as _;
 use crate::simt::{DeviceSource, block_idx, thread_idx};
-use hearth_abi::tokenizer::Source as _;
 use hearth_abi::lex_state::LineStart;
-use hearth_abi::{lex_state, tokenizer};
+use hearth_abi::tokenizer::Source as _;
 use hearth_abi::{
-    LEX_BLOCK, LEX_CHUNK, LEX_NO_SAFE_POINT, LEX_STATUS_BAD_LENGTH, LEX_STATUS_TOKEN_OVERFLOW, LexParams, Token, TokenKind,
+    LEX_BLOCK, LEX_CHUNK, LEX_NO_SAFE_POINT, LEX_STATUS_BAD_LENGTH, LEX_STATUS_TOKEN_OVERFLOW, LexParams, Token,
+    TokenKind,
 };
+use hearth_abi::{lex_state, tokenizer};
 
 /// The index of the file whose bytes include `offset`.
 ///
@@ -200,7 +201,8 @@ pub extern "ptx-kernel" fn hearth_lex_safe_blocks(p: LexParams) {
             let b = base + thread_idx();
             let block_max = if b < blocks { scan::Max(*p.block_safe_max.add(b as usize)) } else { scan::Max(0) };
             let prefix = scan::block_scan(block_max);
-            let block_effect = if b < blocks { LineStart::from_code(*p.block_first.add(b as usize)) } else { LineStart::Keep };
+            let block_effect =
+                if b < blocks { LineStart::from_code(*p.block_first.add(b as usize)) } else { LineStart::Keep };
             let effect_prefix = scan::block_scan(block_effect);
             if b < blocks {
                 *p.block_safe_prefix.add(b as usize) = scan::Max::combine(running, prefix.exclusive).0;
@@ -340,8 +342,10 @@ pub extern "ptx-kernel" fn hearth_lex_scan_counts(p: LexParams) {
             if f < p.file_count {
                 let end = if f + 1 < p.file_count { *p.file_starts.add(f as usize + 1) } else { p.len };
                 let last = (end - 1) / LEX_CHUNK;
-                let function =
-                    state::then(*p.block_func_prefix.add((last / LEX_BLOCK) as usize), *p.chunk_func_prefix.add(last as usize));
+                let function = state::then(
+                    *p.block_func_prefix.add((last / LEX_BLOCK) as usize),
+                    *p.chunk_func_prefix.add(last as usize),
+                );
                 *p.file_exit.add(f as usize) = state::apply(function, state::NORMAL);
             }
             base += LEX_BLOCK;
@@ -407,7 +411,9 @@ pub extern "ptx-kernel" fn hearth_lex_emit_tokens(p: LexParams) {
 pub extern "ptx-kernel" fn hearth_probe_bounds(p: LexParams) {
     unsafe {
         let c = block_idx() * LEX_BLOCK + thread_idx();
-        if c < p.chunk_count && let Some((start, end)) = region_bounds(p, c) {
+        if c < p.chunk_count
+            && let Some((start, end)) = region_bounds(p, c)
+        {
             core::hint::black_box((start, end));
         }
     }
@@ -422,7 +428,9 @@ pub extern "ptx-kernel" fn hearth_probe_bounds(p: LexParams) {
 pub extern "ptx-kernel" fn hearth_probe_walk_count(p: LexParams) {
     unsafe {
         let c = block_idx() * LEX_BLOCK + thread_idx();
-        if c < p.chunk_count && let Some((start, end)) = region_bounds(p, c) {
+        if c < p.chunk_count
+            && let Some((start, end)) = region_bounds(p, c)
+        {
             let mut sink = |_: Token| {};
             let src = DeviceSource::new(p.src);
             core::hint::black_box(tokenizer::walk_region(src, p.len, start, end, 0, false, &mut sink));
@@ -441,7 +449,9 @@ pub extern "ptx-kernel" fn hearth_probe_walk_count(p: LexParams) {
 pub extern "ptx-kernel" fn hearth_probe_walk_emit(p: LexParams) {
     unsafe {
         let c = block_idx() * LEX_BLOCK + thread_idx();
-        if c < p.chunk_count && let Some((start, end)) = region_bounds(p, c) {
+        if c < p.chunk_count
+            && let Some((start, end)) = region_bounds(p, c)
+        {
             let (line, starts_line) = region_start(p, start);
             let out = p.tokens.add((c * 16) as usize);
             let mut written = 0u32;
@@ -464,7 +474,9 @@ pub extern "ptx-kernel" fn hearth_probe_walk_emit(p: LexParams) {
 pub extern "ptx-kernel" fn hearth_probe_store(p: LexParams) {
     unsafe {
         let c = block_idx() * LEX_BLOCK + thread_idx();
-        if c < p.chunk_count && let Some((start, end)) = region_bounds(p, c) {
+        if c < p.chunk_count
+            && let Some((start, end)) = region_bounds(p, c)
+        {
             let out = p.tokens.add((c * 16) as usize);
             let count = *p.chunk_tokens.add(c as usize);
             for k in 0..count.min(16) {

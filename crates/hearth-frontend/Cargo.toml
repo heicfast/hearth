@@ -12,3 +12,7 @@ description = "Front-end stages of Hearth and their reference implementations"
 hearth-abi.workspace = true
 hearth-gpu.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+# The expansion worker compiled for the host, for the test that runs it under Miri.
+hearth-device = { path = "../hearth-device", features = ["host"] }

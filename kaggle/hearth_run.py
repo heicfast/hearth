@@ -232,6 +232,19 @@ def slab_ok(report: dict) -> bool:
     return bool(files) and all(m == 0 for m in mismatches) and not report["stage_differences"] and report["warnings"] == report["expected_warnings"]
 
 
+def find_compute_sanitizer() -> str | None:
+    """The CUDA memory checker, from the fetched toolkit or the image's, if either has it."""
+    candidates = [CUDA_PREFIX / "bin" / "compute-sanitizer", Path("/usr/local/cuda/bin/compute-sanitizer")]
+    for candidate in candidates:
+        try:
+            if candidate.is_file():
+                return str(candidate)
+        except OSError:
+            continue
+    found = shutil.which("compute-sanitizer")
+    return found
+
+
 def expand_ok(report: dict) -> bool:
     """Whether the GPU's expansion of a unit matched the host walk's token for token,
     every worker having finished. A report without these keys is malformed and raises."""

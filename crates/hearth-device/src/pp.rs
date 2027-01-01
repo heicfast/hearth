@@ -8,17 +8,23 @@
 //! matters is decided by the walk that follows, which reaches it only in an active
 //! region.
 
+#[cfg(not(feature = "host"))]
 use crate::lex::scan;
-use crate::simt::{DeviceSource, block_idx, thread_idx};
-use hearth_abi::pp::directive::{DefineError, DirectiveKind, DirectiveRecord, VARIADIC_NONE, decode_define, directive_kind};
+use crate::simt::{CoherentSource, DeviceSource, block_idx, thread_idx};
+#[cfg(not(feature = "host"))]
+use hearth_abi::pp::MAX_PARAMS;
+use hearth_abi::pp::directive::VARIADIC_NONE;
+#[cfg(not(feature = "host"))]
+use hearth_abi::pp::directive::{DefineError, DirectiveKind, DirectiveRecord, decode_define, directive_kind};
+use hearth_abi::pp::expand::NameHasher;
 use hearth_abi::pp::expand::{Builtin, Context, Expander, Macro, NO_HIDE, PpError, PpToken, SPELLING_ARENA, TokenList};
 use hearth_abi::pp::worker::{EventKind, SegmentRecord, Span, WorkerParams, WorkerResult, WorkerStatus, name_slot};
-use hearth_abi::pp::{MAX_PARAMS, PpParams, expr};
-use hearth_abi::pp::expand::NameHasher;
+use hearth_abi::pp::{PpParams, expr};
 use hearth_abi::tokenizer;
 use hearth_abi::tokenizer::Source as _;
 use hearth_abi::{FLAG_STARTS_LINE, Token, TokenKind};
 
+#[cfg(not(feature = "host"))]
 /// Marks the directives among the unit's tokens: one thread per token.
 ///
 /// # Safety
@@ -44,6 +50,7 @@ pub extern "ptx-kernel" fn hearth_pp_mark_directives(p: PpParams) {
     }
 }
 
+#[cfg(not(feature = "host"))]
 /// Turns the blocks' directive counts into a prefix, and the per-block marks into the
 /// list of directives in source order.
 ///
@@ -77,6 +84,7 @@ pub extern "ptx-kernel" fn hearth_pp_scan_dir_blocks(p: PpParams) {
     }
 }
 
+#[cfg(not(feature = "host"))]
 /// The token at `index`: one of the unit's tokens, or a parameter name slot after
 /// them.
 ///
@@ -85,10 +93,15 @@ pub extern "ptx-kernel" fn hearth_pp_scan_dir_blocks(p: PpParams) {
 /// `index` must be below `token_count` plus the capacity of `dir_params`.
 unsafe fn token_at(p: PpParams, index: u32) -> Token {
     unsafe {
-        if index < p.token_count { *p.tokens.add(index as usize) } else { *p.dir_params.add((index - p.token_count) as usize) }
+        if index < p.token_count {
+            *p.tokens.add(index as usize)
+        } else {
+            *p.dir_params.add((index - p.token_count) as usize)
+        }
     }
 }
 
+#[cfg(not(feature = "host"))]
 /// The [`hearth_abi::pp::expand::name_hash`] of the spelling of the token at `index`,
 /// read from the source without spliced line endings.
 unsafe fn token_name(p: PpParams, token: Token) -> u64 {
@@ -114,6 +127,7 @@ unsafe fn token_name(p: PpParams, token: Token) -> u64 {
     }
 }
 
+#[cfg(not(feature = "host"))]
 /// Whether nothing but a line splice lies between the end of token `a` and the start
 /// of token `b`.
 ///
@@ -129,13 +143,16 @@ unsafe fn adjacent(p: PpParams, a: u32, b: u32) -> bool {
             0 => true,
             2 => src.byte(a.off + a.len) == b'\\' && src.byte(a.off + a.len + 1) == b'\n',
             3 => {
-                src.byte(a.off + a.len) == b'\\' && src.byte(a.off + a.len + 1) == b'\r' && src.byte(a.off + a.len + 2) == b'\n'
+                src.byte(a.off + a.len) == b'\\'
+                    && src.byte(a.off + a.len + 1) == b'\r'
+                    && src.byte(a.off + a.len + 2) == b'\n'
             }
             _ => false,
         }
     }
 }
 
+#[cfg(not(feature = "host"))]
 /// Decodes every directive: one thread per directive.
 ///
 /// # Safety
@@ -291,7 +308,8 @@ impl<'a> WorkerContext<'a> {
             let mut src = DeviceSource::new(self.p.src);
             let space = token.flags & FLAG_STARTS_LINE != 0
                 || (token.off > start && hearth_abi::lex_state::is_space(src.byte(token.off - 1)));
-            let line = if token.line >= self.line_from { token.line - self.line_from + self.line_to } else { token.line };
+            let line =
+                if token.line >= self.line_from { token.line - self.line_from + self.line_to } else { token.line };
             PpToken {
                 off: token.off - start,
                 len: token.len,
@@ -322,7 +340,13 @@ impl<'a> WorkerContext<'a> {
 
     /// Appends `bytes` to the worker's arena and returns them as a token of `kind`
     /// placed at `at`.
-    fn append(&mut self, bytes: impl Iterator<Item = u8>, len: usize, kind: TokenKind, at: PpToken) -> Result<PpToken, PpError> {
+    fn append(
+        &mut self,
+        bytes: impl Iterator<Item = u8>,
+        len: usize,
+        kind: TokenKind,
+        at: PpToken,
+    ) -> Result<PpToken, PpError> {
         if self.arena_len as usize + len > self.p.arena_capacity as usize {
             return self.overflow(WorkerStatus::ArenaOverflow);
         }
@@ -341,7 +365,7 @@ impl<'a> WorkerContext<'a> {
             kind: kind as u16,
             file: SPELLING_ARENA,
             hide: NO_HIDE,
-            space: false,
+            space: at.space,
         })
     }
 
@@ -528,7 +552,7 @@ impl Context for WorkerContext<'_> {
         let mut lexed = [Token::EMPTY; 2];
         let mut count = 0;
         unsafe {
-            let source = DeviceSource::new(arena);
+            let source = CoherentSource::new(arena);
             let found = tokenizer::walk_region(
                 source,
                 self.p.arena_capacity + 16,
@@ -554,7 +578,7 @@ impl Context for WorkerContext<'_> {
                 kind: kind as u16,
                 file: SPELLING_ARENA,
                 hide: NO_HIDE,
-                space: false,
+                space: left.space,
             })
         }
     }
@@ -602,7 +626,7 @@ impl Context for WorkerContext<'_> {
             kind: TokenKind::StringLiteral as u16,
             file: SPELLING_ARENA,
             hide: NO_HIDE,
-            space: false,
+            space: at.space,
         })
     }
 
@@ -688,7 +712,8 @@ impl Context for WorkerContext<'_> {
         let mut result = NO_HIDE;
         let mut node = a;
         while node != NO_HIDE {
-            let (parent, name) = unsafe { (*self.hides().add(2 * node as usize), *self.hides().add(2 * node as usize + 1)) };
+            let (parent, name) =
+                unsafe { (*self.hides().add(2 * node as usize), *self.hides().add(2 * node as usize + 1)) };
             if self.hide_has(b, name) {
                 result = self.hide_add(result, name)?;
             }
@@ -701,7 +726,8 @@ impl Context for WorkerContext<'_> {
         let mut result = a;
         let mut node = b;
         while node != NO_HIDE {
-            let (parent, name) = unsafe { (*self.hides().add(2 * node as usize), *self.hides().add(2 * node as usize + 1)) };
+            let (parent, name) =
+                unsafe { (*self.hides().add(2 * node as usize), *self.hides().add(2 * node as usize + 1)) };
             if !self.hide_has(result, name) {
                 result = self.hide_add(result, name)?;
             }
@@ -726,10 +752,11 @@ impl Context for WorkerContext<'_> {
                     TokenList::Generated { start, .. } => self.generated(start),
                     TokenList::Input { start, .. } => self.input(start),
                 };
-                let found = name.is_name() && unsafe {
-                    let hash = self.name_of(name);
-                    (0..self.p.supported_count).any(|k| *self.p.supported.add(k as usize) == hash)
-                };
+                let found = name.is_name()
+                    && unsafe {
+                        let hash = self.name_of(name);
+                        (0..self.p.supported_count).any(|k| *self.p.supported.add(k as usize) == hash)
+                    };
                 self.decimal(u64::from(found), at)
             }
         }
@@ -746,8 +773,25 @@ impl Context for WorkerContext<'_> {
 ///
 /// See [`WorkerParams`]. Every per-worker array must hold `task_count` workers'
 /// strides, and the arenas sixteen bytes of slack more each.
+#[cfg(not(feature = "host"))]
 #[unsafe(no_mangle)]
 pub extern "ptx-kernel" fn hearth_pp_expand(p: WorkerParams) {
+    unsafe { expand_tasks(&p) }
+}
+
+/// The host build's entry point, for tests that run the worker thread by thread.
+///
+/// # Safety
+///
+/// As for the device's `hearth_pp_expand`, with arrays for every thread of the task
+/// list.
+#[cfg(feature = "host")]
+pub unsafe fn hearth_pp_expand(p: &WorkerParams) {
+    unsafe { expand_tasks(p) }
+}
+
+/// The worker of the calling thread, or nothing when the thread has no task.
+unsafe fn expand_tasks(p: &WorkerParams) {
     unsafe {
         let w = block_idx() * PpParams::BLOCK + thread_idx();
         if w >= p.task_count {
@@ -756,13 +800,14 @@ pub extern "ptx-kernel" fn hearth_pp_expand(p: WorkerParams) {
         *p.results.add(w as usize) = WorkerResult::PENDING;
         let task = *p.tasks.add(w as usize);
         let segment = *p.segments.add(task.segment as usize);
-        let mut context = WorkerContext::new(&p, w as usize, &segment);
+        let mut context = WorkerContext::new(p, w as usize, &segment);
         let expanded = Expander::new(&mut context).expand_range(task.start, task.limit, segment.tokens[1]);
         let (consumed, status) = match expanded {
             Ok(consumed) if context.status == 0 => (consumed, 0),
             Ok(consumed) => (consumed, context.status),
             Err(_) => (task.start, context.status | WorkerStatus::Failed as u32),
         };
-        *p.results.add(w as usize) = WorkerResult { consumed, output: context.output_len, arena: context.arena_len, status };
+        *p.results.add(w as usize) =
+            WorkerResult { consumed, output: context.output_len, arena: context.arena_len, status };
     }
 }

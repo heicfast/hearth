@@ -4,17 +4,23 @@
 //! `abi_ptx` for kernel entry points, `asm_experimental_arch` for inline PTX,
 //! `stdarch_nvptx` for the thread-index and barrier intrinsics.
 
-#![no_std]
-#![feature(abi_ptx)]
-#![feature(asm_experimental_arch)]
-#![feature(stdarch_nvptx)]
+#![cfg_attr(not(feature = "host"), no_std)]
+#![cfg_attr(not(feature = "host"), feature(abi_ptx))]
+#![cfg_attr(not(feature = "host"), feature(asm_experimental_arch))]
+#![cfg_attr(not(feature = "host"), feature(stdarch_nvptx))]
 
+#[cfg(not(feature = "host"))]
 pub mod lex;
 pub mod pp;
+#[cfg(not(feature = "host"))]
+pub mod simt;
+#[cfg(feature = "host")]
+#[path = "simt_host.rs"]
 pub mod simt;
 
 /// Kernels cannot unwind; a panic aborts the kernel with a device trap so that the host
 /// observes an error instead of a hang.
+#[cfg(not(feature = "host"))]
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     unsafe { core::arch::nvptx::trap() }
