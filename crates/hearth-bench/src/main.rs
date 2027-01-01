@@ -11,8 +11,8 @@ use clap::{Parser, Subcommand};
 use hearth_abi::pp::worker::{OP_KINDS, WorkerStatus};
 use hearth_frontend::BenchRun;
 use hearth_frontend::{
-    BLOCK, DeviceExpansion, GpuLexer, GpuPreprocessor, Shape, Slab, Tokens, WORKERS, Wave, compare_decode,
-    compare_stages, device_shapes, first_mismatch, model_slab, model_stages, reference, reference_of_slab, walk_shapes,
+    BLOCK, DeviceExpansion, GpuLexer, GpuPreprocessor, Shape, Slab, WORKERS, Wave, compare_decode, compare_stages,
+    device_shapes, first_mismatch, model_slab, model_stages, reference, reference_of_slab, walk_shapes,
 };
 use serde::Serialize;
 
@@ -476,6 +476,8 @@ fn failed_variant(differences: Vec<String>, setting: Setting, clock: ClockReport
             decode_ns: 0,
             decode_kernels_ns: 0,
             decode_download_ns: 0,
+            plan_ns: 0,
+            tables_ns: 0,
             marks_ns: 0,
             kernels_ns: 0,
             download_ns: 0,
@@ -487,6 +489,8 @@ fn failed_variant(differences: Vec<String>, setting: Setting, clock: ClockReport
             decode_ns: 0,
             decode_kernels_ns: 0,
             decode_download_ns: 0,
+            plan_ns: 0,
+            tables_ns: 0,
             marks_ns: 0,
             kernels_ns: 0,
             download_ns: 0,
@@ -712,6 +716,10 @@ struct SingleCall {
     /// Of the decoding: its kernels and its downloads.
     decode_kernels_ns: u128,
     decode_download_ns: u128,
+    /// Of the upload, after the lexing and the decoding: the host's worker data
+    /// made from the walk, and its copying to the device.
+    plan_ns: u128,
+    tables_ns: u128,
     marks_ns: u128,
     kernels_ns: u128,
     download_ns: u128,
@@ -738,6 +746,8 @@ fn single_call(timing: hearth_frontend::Timing) -> SingleCall {
         decode_ns: nanos(timing.decode),
         decode_kernels_ns: nanos(timing.decode_kernels),
         decode_download_ns: nanos(timing.decode_download),
+        plan_ns: nanos(timing.plan),
+        tables_ns: nanos(timing.tables),
         marks_ns: nanos(timing.marks),
         kernels_ns: nanos(timing.kernels),
         download_ns: nanos(timing.download),
@@ -926,6 +936,8 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
                     decode_ns: nanos(single.timing.decode),
                     decode_kernels_ns: nanos(single.timing.decode_kernels),
                     decode_download_ns: nanos(single.timing.decode_download),
+                    plan_ns: nanos(single.timing.plan),
+                    tables_ns: nanos(single.timing.tables),
                     marks_ns: nanos(single.timing.marks),
                     kernels_ns: nanos(single.timing.kernels),
                     download_ns: nanos(single.timing.download),
@@ -1172,6 +1184,8 @@ fn slab(cli: &Cli) -> Result<SlabReport, Box<dyn std::error::Error>> {
         decode_ns: nanos(output.timing.decode),
         decode_kernels_ns: nanos(output.timing.decode_kernels),
         decode_download_ns: nanos(output.timing.decode_download),
+        plan_ns: nanos(output.timing.plan),
+        tables_ns: nanos(output.timing.tables),
         marks_ns: nanos(output.timing.marks),
         kernels_ns: nanos(output.timing.kernels),
         download_ns: nanos(output.timing.download),
@@ -1206,7 +1220,7 @@ fn pp_decode(cli: &Cli) -> Result<DecodeReport, Box<dyn std::error::Error>> {
     let borrowed = sources.iter().map(Vec::as_slice).collect::<Vec<_>>();
     let (context, module) = hearth_gpu::open_device(cli.device)?;
     let mut preprocessor = GpuPreprocessor::new(&context, &module)?;
-    let decoded = preprocessor.decode(&borrowed, Tokens::Host)?;
+    let decoded = preprocessor.decode(&borrowed)?;
     let differences =
         compare_decode(&decoded, &borrowed).map_err(|error| format!("host decoding failed: {error:?}"))?;
     let mut files = Vec::new();

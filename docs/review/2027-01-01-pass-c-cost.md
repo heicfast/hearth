@@ -143,3 +143,36 @@ What remains: the heaviest invocation's time, which is the engine's own traffic 
 operation; the upload (25–57 ms) and the download (43–120 ms) of a call; and the
 skeleton walk of pass B, which would replace the host walk that produces the segments
 and the macro table.
+
+## The clock the kernels ran at
+
+The clock monitor beside every GPU step records the SM clock every 200 ms. Its rows
+for the expansion steps show the same shape in every run: the GPU idles at 300 MHz
+while the host walks the unit, and the clock rises from 585 MHz while the expansions
+run, reaching 825 to 945 MHz by the end of the step. A whole step's GPU work lasts
+under two seconds, and the T4 takes several seconds of sustained work to reach its
+1590 MHz. So the steady times above were measured on a GPU whose clock was rising,
+and the earlier, slower runs were measured partly at 1590 MHz: the table's
+progression mixes clock states.
+
+The bench now brings the GPU to a named state before it times an expansion
+(`--clock`): loaded until its clock stops rising, idle until it stops falling, or
+neither; and it reads the clock before and after every timed expansion, by the
+device's PCI name, which is the name `nvidia-smi` knows it by. The notebook measures
+the reference compiler in the cold and the warm state as well.
+
+| Run | Measurement | Result |
+| --- | --- | --- |
+| `20270101T110326Z-a2-bench` | Reference compiler, amalgamation, from an idle GPU | PP 142.44 ms; its clock rose from 300 to 1230 MHz while it ran |
+| `20270101T110326Z-a2-bench` | Reference compiler, amalgamation, at 1590 MHz | PP 49.15 ms |
+| `20270101T110326Z-a2-bench` | Hearth, 10,240 tasks in blocks of 32, from an idle GPU (585 MHz) | 133.0 ms, 0 differences |
+| `20270101T111529Z-a2-bench` | Reference compiler, cold and warm | 120.58 and 48.93 ms |
+| `20270101T111529Z-a2-bench` | Hearth loaded with expansions until the clock stopped | 585 MHz: an expansion leaves the GPU idle for most of its time, and the GPU raises its clock only under sustained work |
+| `20270101T111529Z-a2-bench` | Hearth, the kernel at 255 registers, storage interleaved against contiguous | 73.7 G against 73.1 G ticks: the layout makes no difference to the kernel |
+| `20270101T111529Z-a2-bench` | Hearth, the kernel held to 128 registers | Two blocks resident instead of one, and 9% more ticks (79.9 G): the spills cost more than the second block hides, as before |
+| `20270101T111529Z-a2-bench` | Hearth, a wave of 32,768 tasks against 10,240 | Kernels 23.8 against 40.6 ms: nearly every task runs in one wave, so the heavy tasks share one wave instead of spreading over two |
+
+The host a session runs on differs too: the same host walk took 13 s in one session
+and 21 s in the next, and the phases of transfers and launches moved with it (the
+decoding of the directives, 7 ms and 18 ms). Times compare within a run; across runs
+the clock readings and the walk's time go with them.

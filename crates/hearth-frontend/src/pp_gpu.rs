@@ -132,16 +132,6 @@ struct Launch {
     strides: u32,
 }
 
-/// Whether the host receives the unit's tokens after the lexing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Tokens {
-    /// The tokens are downloaded with the pass's records.
-    Host,
-    /// The tokens stay on the device, where the later passes read them; the host
-    /// receives their number.
-    Device,
-}
-
 /// The directive pass over one slab.
 #[derive(Debug)]
 pub struct Decoded {
@@ -202,21 +192,22 @@ impl GpuPreprocessor {
         Ok(())
     }
 
-    /// Lexes the files as one slab and decodes their directives.
-    pub fn decode(&mut self, sources: &[&[u8]], tokens: Tokens) -> Result<Decoded> {
+    /// Lexes the files as one slab, leaving the tokens on the device where the
+    /// expansion workers read them; the host receives their number, the slab and the
+    /// lexing's timing. The workers take the directives and the macros from the walk.
+    pub fn lex(&mut self, sources: &[&[u8]]) -> Result<(Slab, u32, Timing)> {
         let slab = Slab::new(sources)?;
-        // The tokens on the host, or their number; the slab; the lexing's timing.
-        let (host_tokens, count, slab, lex) = match tokens {
-            Tokens::Host => {
-                let lexed = self.lexer.lex_slab(&slab)?;
-                let count = lexed.tokens.len() as u32;
-                (lexed.tokens, count, lexed.slab, lexed.timing)
-            }
-            Tokens::Device => {
-                let lexed = self.lexer.lex_slab_counted(&slab)?;
-                (Vec::new(), lexed.tokens, lexed.slab, lexed.timing)
-            }
-        };
+        let lexed = self.lexer.lex_slab_counted(&slab)?;
+        Ok((lexed.slab, lexed.tokens, lexed.timing))
+    }
+
+    /// Lexes the files as one slab and decodes their directives, downloading the
+    /// tokens with the pass's records.
+    pub fn decode(&mut self, sources: &[&[u8]]) -> Result<Decoded> {
+        let slab = Slab::new(sources)?;
+        let lexed = self.lexer.lex_slab(&slab)?;
+        let count = lexed.tokens.len() as u32;
+        let crate::LexOutput { tokens: host_tokens, slab, timing: lex, .. } = lexed;
         let tokens = count as usize;
         self.scratch.ensure(&self.context, tokens as u32)?;
         let blocks = (tokens as u32).div_ceil(BLOCK).max(1);
@@ -272,6 +263,8 @@ impl GpuPreprocessor {
                 decode: Duration::ZERO,
                 decode_kernels: kernels,
                 decode_download: download_started.elapsed(),
+                plan: Duration::ZERO,
+                tables: Duration::ZERO,
                 marks: Duration::ZERO,
                 kernels,
                 download: download_started.elapsed(),
@@ -912,13 +905,16 @@ impl GpuPreprocessor {
         }
         let started = Instant::now();
         let sources = walk.file_sources();
-        let decoded = self.decode(&sources, Tokens::Device)?;
-        let data = worker_data(walk, decoded.token_count, &decoded.slab.starts)?;
+        let (slab, token_count, lex) = self.lex(&sources)?;
+        let planning = Instant::now();
+        let data = worker_data(walk, token_count, &slab.starts)?;
+        let planned = planning.elapsed();
         let context = Arc::clone(&self.context);
         let scratch = match &mut self.workers {
             Some(scratch) => scratch,
             slot @ None => slot.insert(WorkerScratch::new(&context, WorkerCapacity::default())?),
         };
+        let tabling = Instant::now();
         let params = {
             scratch.shared.upload(&context, &data.shared)?;
             scratch.file_names.upload(&context, &data.file_names)?;
@@ -935,7 +931,7 @@ impl GpuPreprocessor {
             hearth_abi::pp::worker::WorkerParams {
                 src: self.lexer.device_source(),
                 tokens: self.lexer.device_tokens(),
-                token_count: decoded.token_count,
+                token_count,
                 params: scratch.params.as_ptr(),
                 params_count: data.params.len() as u32,
                 param_hashes: scratch.param_hashes.as_ptr(),
@@ -973,6 +969,7 @@ impl GpuPreprocessor {
                 has_include_name: data.has_include_name,
             }
         };
+        let tables = tabling.elapsed();
         let uploaded = started.elapsed();
         let marked = Instant::now();
         let cuts = scratch.mark_cuts(
@@ -980,7 +977,7 @@ impl GpuPreprocessor {
             &self.kernels.cuts,
             self.lexer.device_source(),
             self.lexer.device_tokens(),
-            decoded.token_count,
+            token_count,
             &data,
         )?;
         let marked = marked.elapsed();
@@ -1185,8 +1182,8 @@ impl GpuPreprocessor {
                 let tokens_from = outputs.len();
                 let spellings_from = spellings.len();
                 if token_total + arena_total > 0 {
-                    outputs.reserve_exact(token_total as usize);
-                    spellings.reserve_exact(arena_total as usize);
+                    outputs.reserve(token_total as usize);
+                    spellings.reserve(arena_total as usize);
                     scratch.token_offsets.upload(&context, &token_offsets)?;
                     scratch.arena_offsets.upload(&context, &arena_offsets)?;
                     scratch.packed_tokens.ensure(&context, token_total as usize)?;
@@ -1289,10 +1286,12 @@ impl GpuPreprocessor {
             rounds,
             timing: Timing {
                 upload: uploaded,
-                lex: decoded.lex.total,
-                decode: decoded.decode.total,
-                decode_kernels: decoded.decode.kernels,
-                decode_download: decoded.decode.download,
+                lex: lex.total,
+                decode: Duration::ZERO,
+                decode_kernels: Duration::ZERO,
+                decode_download: Duration::ZERO,
+                plan: planned,
+                tables,
                 marks: marked,
                 kernels,
                 download: downloads,

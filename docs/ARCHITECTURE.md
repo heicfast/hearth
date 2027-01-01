@@ -133,6 +133,11 @@ and the Kaggle test mode runs it.
 
 ## Stage 2: preprocessor, pass C — expansion workers
 
+The expansion's driver lexes the unit, leaving the tokens on the device, and takes the
+directives and the macro table from the walk. The directive pass above is the device's
+decoding of the same, measured by its own command; it replaces the walk's in pass B,
+and until then it is not part of an expansion's time.
+
 Every segment of active text between directives is cut into tasks: before every token
 that the kernel `hearth_pp_cuts` marks, and every `range` tokens. A mark is a token that
 names a macro in force in its segment, a function-like one only when `(` follows it
@@ -201,6 +206,19 @@ the layout of the storage changes nothing. `hearth-bench pp-expand` compares the
 device's expansion with the walk's on a GPU, once per wave size, register limit, block
 size and layout asked for, and records what the kernel needs of a thread and of a
 multiprocessor, and each wave's slowest worker with its operation counts.
+
+The clock a kernel ran at is part of its time. A GPU raises its clock from idle towards
+its boost clock under sustained work, over seconds, and the expansions of a unit finish
+before it rises far: started on an idle T4 they run at 585 MHz, and a run of two
+seconds' GPU work ends near 850 MHz. So the bench brings the GPU to a named state
+before it times an expansion (`--clock cold`, `warm` or the default `any`): loaded with
+the lexing kernels until the clock stops rising, or left idle until it stops falling.
+The expansion itself is no load for that purpose, as its transfers and its host's work
+leave the GPU idle for more of its time than not. Every timed expansion's record
+carries the clock read before and after it, by the device's PCI name, which is the name
+`nvidia-smi` knows it by; a number without its clock state is from a GPU whose clock
+was rising. The host a session runs on differs as well, and the phases of transfers
+and launches move with it: times compare within a run.
 
 ## Toolchain constraints
 
