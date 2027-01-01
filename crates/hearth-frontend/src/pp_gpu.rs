@@ -289,6 +289,7 @@ impl GpuPreprocessor {
                 plan: Duration::ZERO,
                 tables: Duration::ZERO,
                 slab: Duration::ZERO,
+                lexed: Duration::ZERO,
                 marks: Duration::ZERO,
                 kernels,
                 download: download_started.elapsed(),
@@ -948,7 +949,9 @@ impl GpuPreprocessor {
         }
         let started = Instant::now();
         let sources = walk.file_sources();
-        let (file_starts, token_count, lex) = self.lex(&sources)?;
+        let lexing = Instant::now();
+        let (file_starts, token_count, mut lex) = self.lex(&sources)?;
+        lex.lexed = lexing.elapsed();
         let planning = Instant::now();
         let data = worker_data(walk, token_count, &file_starts)?;
         let planned = planning.elapsed();
@@ -1356,6 +1359,7 @@ impl GpuPreprocessor {
                 plan: planned,
                 tables,
                 slab: lex.slab,
+                lexed: lex.lexed,
                 marks: marked,
                 kernels,
                 download: downloads,

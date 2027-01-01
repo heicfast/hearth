@@ -479,6 +479,7 @@ fn failed_variant(differences: Vec<String>, setting: Setting, clock: ClockReport
             plan_ns: 0,
             tables_ns: 0,
             slab_ns: 0,
+            lexed_ns: 0,
             marks_ns: 0,
             kernels_ns: 0,
             download_ns: 0,
@@ -493,6 +494,7 @@ fn failed_variant(differences: Vec<String>, setting: Setting, clock: ClockReport
             plan_ns: 0,
             tables_ns: 0,
             slab_ns: 0,
+            lexed_ns: 0,
             marks_ns: 0,
             kernels_ns: 0,
             download_ns: 0,
@@ -722,8 +724,10 @@ struct SingleCall {
     /// made from the walk, and its copying to the device.
     plan_ns: u128,
     tables_ns: u128,
-    /// Laying the files out in the slab buffer before the lexing.
+    /// Laying the files out in the slab buffer before the lexing; and the whole
+    /// of the lexing call.
     slab_ns: u128,
+    lexed_ns: u128,
     marks_ns: u128,
     kernels_ns: u128,
     download_ns: u128,
@@ -753,6 +757,7 @@ fn single_call(timing: hearth_frontend::Timing) -> SingleCall {
         plan_ns: nanos(timing.plan),
         tables_ns: nanos(timing.tables),
         slab_ns: nanos(timing.slab),
+        lexed_ns: nanos(timing.lexed),
         marks_ns: nanos(timing.marks),
         kernels_ns: nanos(timing.kernels),
         download_ns: nanos(timing.download),
@@ -944,6 +949,7 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
                     plan_ns: nanos(single.timing.plan),
                     tables_ns: nanos(single.timing.tables),
                     slab_ns: nanos(single.timing.slab),
+                    lexed_ns: nanos(single.timing.lexed),
                     marks_ns: nanos(single.timing.marks),
                     kernels_ns: nanos(single.timing.kernels),
                     download_ns: nanos(single.timing.download),
@@ -1193,6 +1199,7 @@ fn slab(cli: &Cli) -> Result<SlabReport, Box<dyn std::error::Error>> {
         plan_ns: nanos(output.timing.plan),
         tables_ns: nanos(output.timing.tables),
         slab_ns: nanos(output.timing.slab),
+        lexed_ns: nanos(output.timing.lexed),
         marks_ns: nanos(output.timing.marks),
         kernels_ns: nanos(output.timing.kernels),
         download_ns: nanos(output.timing.download),

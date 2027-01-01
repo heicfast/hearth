@@ -265,6 +265,9 @@ pub struct Timing {
     pub tables: Duration,
     /// Laying the files out in the slab buffer before the lexing.
     pub slab: Duration,
+    /// The whole of the lexing call, the layout and the lexing's own timing within
+    /// it: what lies between is the call's own.
+    pub lexed: Duration,
     /// The kernel marking where the expansion's tasks may start, with the download
     /// of its marks; zero for the lexer.
     pub marks: Duration,
@@ -619,6 +622,7 @@ impl GpuLexer {
                 plan: Duration::ZERO,
                 tables: Duration::ZERO,
                 slab: Duration::ZERO,
+                lexed: Duration::ZERO,
                 marks: Duration::ZERO,
                 kernels,
                 download,

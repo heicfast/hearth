@@ -217,6 +217,7 @@ fn expand(unit: &Unit, range: u32) -> DeviceExpansion {
             plan: Duration::ZERO,
             tables: Duration::ZERO,
             slab: Duration::ZERO,
+            lexed: Duration::ZERO,
             marks: Duration::ZERO,
             kernels: Duration::ZERO,
             download: Duration::ZERO,
