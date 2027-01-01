@@ -1,0 +1,6 @@
+[gpucc profile] Arch=D TUs=1 Waves=1 Funcs=252 Tokens=16517 PP=0.06MB Code=0.0KB
+  HostVFS+H2D=0.23ms | PP=5.31ms | DFA=0.05ms | Tok=0.25ms | Idx=0.26ms | Decl=0.95ms | Sort=32.51ms | ParseIR=1.21ms | OptRA=0.01ms | Lower=0.03ms | ELF=0.23ms | D2H=0.02ms | Disk=0.10ms
+  GPU_Total=40.80ms | Wall_Total=115.02ms
+/usr/bin/ld: /usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/Scrt1.o: in function `_start':
+(.text+0x1b): undefined reference to `main'
+collect2: error: ld returned 1 exit status

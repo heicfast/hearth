@@ -594,20 +594,46 @@ impl<C: Context> Expander<C> {
         Ok(true)
     }
 
-    /// Handles one token of run `run`. Returns `false` when the run has no tokens
-    /// left, which ends it.
+    /// Handles the tokens of run `run` until a substitution starts in it, or it has
+    /// no tokens left, which ends it. The top frame's position stays in hand while
+    /// its tokens are read one after another: the frames lie in memory, which on a
+    /// GPU is far from the processor.
     fn scan(&mut self, run: usize) -> Result<bool, PpError> {
-        let Some(token) = self.next_token(run)? else { return Ok(false) };
-        if !token.is_name() {
-            return self.output(token, run);
+        let (base, argument) = (self.runs[run].frame_base, !self.runs[run].is_main);
+        while self.frame_count > base {
+            let top = self.frame_count - 1;
+            let (list, mut next) = (self.frames[top].list, self.frames[top].next);
+            while next < list.len() && !self.past_limit(list, next) {
+                next += 1;
+                let token = token(&mut self.context, list, next - 1);
+                let name = if token.is_name() { Some(self.context.name_of(token)) } else { None };
+                let macro_ = match name {
+                    Some(name) if !self.context.hide_has(token.hide, name) => self.context.lookup(name),
+                    _ => None,
+                };
+                let Some(macro_) = macro_ else {
+                    self.context.emit(token, argument)?;
+                    continue;
+                };
+                // The token begins something, and the reading that follows may
+                // leave this frame: its position is stored for it.
+                self.frames[top].next = next;
+                return self.begin(run, token, name.unwrap_or(0), macro_);
+            }
+            self.frames[top].next = next;
+            if next < list.len() {
+                // The worker's range ends here.
+                return Ok(false);
+            }
+            self.frame_count -= 1;
         }
-        let name = self.context.name_of(token);
-        if self.context.hide_has(token.hide, name) {
-            return self.output(token, run);
-        }
-        let Some(macro_) = self.context.lookup(name) else {
-            return self.output(token, run);
-        };
+        Ok(false)
+    }
+
+    /// Starts what `token`, the name of `macro_`, begins: a builtin's value, an
+    /// object-like macro's replacement, or a function-like macro's invocation when
+    /// its name is followed by `(`. Returns `false` when the run ended meanwhile.
+    fn begin(&mut self, run: usize, token: PpToken, name: u64, macro_: Macro) -> Result<bool, PpError> {
         if let Some(builtin) = macro_.builtin {
             let operand = if builtin.takes_operand() {
                 self.collecting = true;
