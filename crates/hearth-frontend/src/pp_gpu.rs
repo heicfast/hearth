@@ -205,12 +205,19 @@ impl GpuPreprocessor {
     /// Lexes the files as one slab and decodes their directives.
     pub fn decode(&mut self, sources: &[&[u8]], tokens: Tokens) -> Result<Decoded> {
         let slab = Slab::new(sources)?;
-        let lex = match tokens {
-            Tokens::Host => self.lexer.lex_slab(&slab).map(|lexed| (lexed.tokens, lexed.slab, lexed.timing)),
-            Tokens::Device => self.lexer.lex_slab_counted(&slab).map(|lexed| (Vec::new(), lexed.slab, lexed.timing)),
+        // The tokens on the host, or their number; the slab; the lexing's timing.
+        let (host_tokens, count, slab, lex) = match tokens {
+            Tokens::Host => {
+                let lexed = self.lexer.lex_slab(&slab)?;
+                let count = lexed.tokens.len() as u32;
+                (lexed.tokens, count, lexed.slab, lexed.timing)
+            }
+            Tokens::Device => {
+                let lexed = self.lexer.lex_slab_counted(&slab)?;
+                (Vec::new(), lexed.tokens, lexed.slab, lexed.timing)
+            }
         };
-        let (host_tokens, slab, lex) = lex?;
-        let tokens = host_tokens.len();
+        let tokens = count as usize;
         self.scratch.ensure(&self.context, tokens as u32)?;
         let blocks = (tokens as u32).div_ceil(BLOCK).max(1);
         let scratch = &self.scratch;
