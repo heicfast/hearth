@@ -388,6 +388,43 @@ pub fn clock64() -> u64 {
     out
 }
 
+/// What two readings of the clock differ by, per thread, averaged over the rounds:
+/// back to back, and with a multiply and an add on a register between them.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct ClockProbe {
+    pub rounds: u32,
+    /// Two `u64` per thread.
+    pub deltas: *mut u64,
+}
+
+/// Measures the clock's readings; see [`ClockProbe`]. Launch with any block size.
+///
+/// # Safety
+///
+/// `deltas` must address two `u64` per thread of the launch.
+#[cfg(not(feature = "host"))]
+#[unsafe(no_mangle)]
+pub extern "ptx-kernel" fn hearth_probe_clock(p: ClockProbe) {
+    let t = block_idx() * block_dim() + thread_idx();
+    let (mut back_to_back, mut with_product) = (0u64, 0u64);
+    let mut x = u64::from(t);
+    for _ in 0..p.rounds {
+        let (a, b) = (clock64(), clock64());
+        back_to_back = back_to_back.wrapping_add(b.wrapping_sub(a));
+        let c = clock64();
+        x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        let d = clock64();
+        with_product = with_product.wrapping_add(d.wrapping_sub(c));
+    }
+    // The product is used, or the compiler leaves it out.
+    unsafe {
+        let out = p.deltas.add(2 * t as usize);
+        *out = back_to_back / u64::from(p.rounds) + x % 2;
+        *out.add(1) = with_product / u64::from(p.rounds);
+    }
+}
+
 /// Identifier of the streaming multiprocessor the calling thread runs on.
 #[inline(always)]
 pub fn smid() -> u32 {

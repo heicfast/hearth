@@ -77,6 +77,13 @@ enum Command {
         #[arg(long, default_value_t = 1000)]
         warmup_ms: u64,
     },
+    /// Measure what two readings of the device's clock differ by.
+    ProbeClock {
+        /// Blocks of 256 threads to launch; a T4 has one for each of its
+        /// multiprocessors at forty.
+        #[arg(long, default_value_t = 40)]
+        blocks: u32,
+    },
     /// Lex several files as one slab on the GPU and compare every file with the
     /// reference lexer.
     Slab {
@@ -554,6 +561,39 @@ fn nanos(duration: Duration) -> u128 {
 }
 
 /// Times the probe kernels on each input and prints their medians.
+/// The parameter of `hearth_probe_clock`: its rounds, and two `u64` per thread to write.
+#[derive(Clone, Copy)]
+#[repr(C)]
+struct ClockProbe {
+    rounds: u32,
+    deltas: *mut u64,
+}
+
+fn probe_clock(cli: &Cli) -> Result<(), Box<dyn std::error::Error>> {
+    let Command::ProbeClock { blocks } = cli.command else {
+        return Err("probe-clock called without the probe-clock command".into());
+    };
+    let (context, module) = hearth_gpu::open_device(cli.device)?;
+    let kernel = module.function(c"hearth_probe_clock")?;
+    let threads = blocks as usize * 256;
+    let deltas = context.alloc::<u64>(2 * threads)?;
+    // A second launch, after the first brought the clock up.
+    for _ in 0..2 {
+        let probe = ClockProbe { rounds: 1024, deltas: deltas.as_ptr() };
+        unsafe { kernel.launch(blocks, 256, 0, &probe)? };
+        context.synchronize()?;
+    }
+    let mut read = vec![0u64; 2 * threads];
+    deltas.download(&mut read)?;
+    for (name, at) in [("back to back", 0), ("with a product", 1)] {
+        let mut values: Vec<u64> = (0..threads).map(|t| read[2 * t + at]).collect();
+        values.sort_unstable();
+        let mean = values.iter().sum::<u64>() / threads as u64;
+        println!("{name}: mean {mean} min {} median {} max {}", values[0], values[threads / 2], values[threads - 1]);
+    }
+    Ok(())
+}
+
 fn probe(cli: &Cli) -> Result<(), Box<dyn std::error::Error>> {
     let Command::Probe { inputs, iterations, warmup_ms } = &cli.command else {
         return Err("probe called without the probe command".into());
@@ -1153,6 +1193,12 @@ fn main() -> std::process::ExitCode {
     }
     if let Command::Probe { .. } = cli.command {
         return match probe(&cli) {
+            Ok(()) => std::process::ExitCode::SUCCESS,
+            Err(error) => failure(error),
+        };
+    }
+    if let Command::ProbeClock { .. } = cli.command {
+        return match probe_clock(&cli) {
             Ok(()) => std::process::ExitCode::SUCCESS,
             Err(error) => failure(error),
         };

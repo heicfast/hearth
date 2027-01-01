@@ -67,7 +67,7 @@ impl Storage {
             work: vec![NO_TOKEN; capacity.work as usize],
             output: vec![NO_TOKEN; capacity.output as usize],
             arguments: vec![NO_TOKEN; capacity.arguments as usize],
-            hides: vec![0; 2 * capacity.hides as usize],
+            hides: vec![0; capacity.hides as usize],
             bounds: vec![0; capacity.bounds as usize],
             arena: vec![0; capacity.arena as usize + 16],
             tasks: [task],
@@ -76,16 +76,19 @@ impl Storage {
     }
 }
 
+/// The flags of the storages a worker can run out of.
+const OVERFLOW: u32 = WorkerStatus::WorkOverflow as u32
+    | WorkerStatus::OutputOverflow as u32
+    | WorkerStatus::ArgumentsOverflow as u32
+    | WorkerStatus::HidesOverflow as u32
+    | WorkerStatus::ArenaOverflow as u32
+    | WorkerStatus::BoundsOverflow as u32;
+
 /// Runs `task` alone as the host build's worker and returns its report with the tokens
 /// and the spellings it produced.
 fn run(unit: &Unit, data: &WorkerData, capacity: WorkerCapacity, task: Task) -> (WorkerResult, Vec<PpToken>, Vec<u8>) {
     let (result, tokens, arena) = run_once(unit, data, capacity, task);
-    let overflow = WorkerStatus::WorkOverflow as u32
-        | WorkerStatus::OutputOverflow as u32
-        | WorkerStatus::ArgumentsOverflow as u32
-        | WorkerStatus::HidesOverflow as u32
-        | WorkerStatus::ArenaOverflow as u32;
-    if result.status & overflow != 0 {
+    if result.status & OVERFLOW != 0 {
         // The driver's rule: a task that overflows its storage runs again alone
         // over the large storage.
         return run_once(unit, data, WorkerCapacity::large(), task);
@@ -311,7 +314,7 @@ fn the_gather_packs_the_kept_outputs_of_a_wave() {
     let mut work = vec![NO_TOKEN; slots * capacity.work as usize];
     let mut output = vec![NO_TOKEN; slots * capacity.output as usize];
     let mut arguments = vec![NO_TOKEN; slots * capacity.arguments as usize];
-    let mut hides = vec![0u64; slots * 2 * capacity.hides as usize];
+    let mut hides = vec![0u64; slots * capacity.hides as usize];
     let mut bounds = vec![0u32; slots * capacity.bounds as usize];
     let mut arena = vec![0u8; slots * (capacity.arena as usize + 16)];
     let mut results = vec![WorkerResult::PENDING; slots];
@@ -449,11 +452,13 @@ fn a_task_that_overflows_its_storage_runs_again_over_the_large_storage() {
         })
         .expect("the task holding the cascade");
     let (small, _, _) = run_once(&unit, &data, WorkerCapacity::default(), cascade);
+    // Which storage runs short first is not the point; that one does.
     assert_eq!(
+        small.status & (OVERFLOW | WorkerStatus::Failed as u32),
         small.status,
-        WorkerStatus::WorkOverflow as u32 | WorkerStatus::Failed as u32,
-        "the wave's storage is too small"
+        "the wave's storage is too small: {small:#?}"
     );
+    assert_ne!(small.status & OVERFLOW, 0, "the wave's storage is too small: {small:#?}");
     let (large, _, _) = run_once(&unit, &data, WorkerCapacity::large(), cascade);
     assert_eq!(large.status, 0, "the large storage holds the cascade");
     assert_matches_walk(&unit, 64, "the cascade");
@@ -476,7 +481,7 @@ fn the_expansion_is_the_same_however_the_storage_interleaves() {
     let mut work = vec![NO_TOKEN; strides * capacity.work as usize];
     let mut output = vec![NO_TOKEN; strides * capacity.output as usize];
     let mut arguments = vec![NO_TOKEN; strides * capacity.arguments as usize];
-    let mut hides = vec![0u64; strides * 2 * capacity.hides as usize];
+    let mut hides = vec![0u64; strides * capacity.hides as usize];
     let mut bounds = vec![0u32; strides * capacity.bounds as usize];
     let mut arena = vec![0u8; strides * (capacity.arena as usize + 16)];
     let mut results = vec![WorkerResult::PENDING; slots];

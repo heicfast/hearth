@@ -18,11 +18,13 @@ use hearth_abi::pp::directive::VARIADIC_NONE;
 use hearth_abi::pp::directive::{DefineError, DirectiveKind, DirectiveRecord, decode_define, directive_kind};
 use hearth_abi::pp::expand::NameHasher;
 use hearth_abi::pp::expand::{Builtin, Context, Expander, Macro, NO_HIDE, PpError, PpToken, SPELLING_ARENA, TokenList};
+use hearth_abi::pp::hide;
 #[cfg(feature = "host")]
 use hearth_abi::pp::worker::Task;
 use hearth_abi::pp::worker::{
-    EventKind, GatherParams, HasIncludeAnswer, OP_ARGUMENT, OP_GENERATED, OP_HIDE, OP_INPUT, OP_KINDS, OP_LOOKUP,
-    OP_NAME, OP_SMALL, OP_WRITE, SegmentRecord, Span, WorkerParams, WorkerResult, WorkerStatus, name_slot,
+    EventKind, GatherParams, HasIncludeAnswer, OP_ARGUMENT, OP_BOUNDS, OP_GENERATED, OP_HIDE, OP_INPUT, OP_KINDS,
+    OP_LOOKUP, OP_NAME, OP_PASTE, OP_SMALL, OP_SPELL, OP_STRINGIZE, OP_WRITE, SegmentRecord, Span, WorkerParams,
+    WorkerResult, WorkerStatus, name_slot,
 };
 use hearth_abi::pp::{PpParams, expr};
 use hearth_abi::tokenizer;
@@ -350,11 +352,6 @@ impl<'a> WorkerContext<'a> {
         self.placed(array).at(at)
     }
 
-    /// Node `i` of the hide sets is the pair at `2 * i`: the parent, then the name.
-    fn hide(&self, node: u32, part: usize) -> *mut u64 {
-        self.at(self.p.hides, 2 * node as usize + part)
-    }
-
     /// Records that the storage `flag` names ran short, and ends the worker.
     fn overflow<T>(&mut self, flag: WorkerStatus) -> Result<T, PpError> {
         self.status |= flag as u32;
@@ -559,59 +556,65 @@ impl<'a> WorkerContext<'a> {
         }
     }
 
-    fn hide_add_untimed(&mut self, parent: u32, name: u64) -> Result<u32, PpError> {
-        if self.hides_len >= self.p.hides_capacity {
-            return self.overflow(WorkerStatus::HidesOverflow);
-        }
-        unsafe {
-            *self.hide(self.hides_len, 0) = u64::from(parent);
-            *self.hide(self.hides_len, 1) = name;
-        }
-        let node = self.hides_len;
-        self.hides_len += 1;
+    /// The worker's hide sets' storage, lying worker by worker: a set is read as a
+    /// stretch, which the interleaving would scatter.
+    ///
+    /// # Safety
+    ///
+    /// Only the worker of `slot` uses that worker's storage, and it holds
+    /// `hides_capacity` entries.
+    /// The worker's hide sets' storage as a slice.
+    ///
+    /// # Safety
+    ///
+    /// The worker of `slot` alone uses that worker's storage, which holds
+    /// `hides_capacity` entries; the slice is not used once the worker's param is gone.
+    unsafe fn hides(&self) -> *mut u64 {
+        let at = self.slot * self.p.hides_capacity as usize;
+        unsafe { self.p.hides.add(at) }
+    }
+
+    /// The worker's hide sets' storage, as [`Self::hides`] points at it.
+    ///
+    /// # Safety
+    ///
+    /// As for [`Self::hides`]; the slice is used within the call that makes it.
+    unsafe fn hide_sets<'s>(&self) -> &'s mut [u64] {
+        let hides = unsafe { self.hides() };
+        unsafe { core::slice::from_raw_parts_mut(hides, self.p.hides_capacity as usize) }
+    }
+
+    /// Changes the worker's hide sets with `operation`, given the storage and what it
+    /// holds; a storage too short for the result ends the worker.
+    fn hide_change(
+        &mut self,
+        operation: impl FnOnce(&mut [u64], usize) -> Result<(u32, usize), hide::Full>,
+    ) -> Result<u32, PpError> {
+        let (hides, used) = unsafe { (self.hide_sets(), self.hides_len as usize) };
+        let (set, used) = operation(hides, used)
+            .inspect_err(|_| self.status |= WorkerStatus::HidesOverflow as u32)
+            .map_err(|_: hide::Full| PpError::OutOfTokens)?;
+        self.hides_len = used as u32;
         self.hides_peak = self.hides_peak.max(self.hides_len);
-        Ok(node)
+        Ok(set)
+    }
+
+    fn hide_add_untimed(&mut self, parent: u32, name: u64) -> Result<u32, PpError> {
+        self.hide_change(|hides, used| hide::add(hides, used, parent, name))
     }
 
     fn hide_has_untimed(&self, hide: u32, name: u64) -> bool {
-        let mut node = hide;
-        unsafe {
-            while node != NO_HIDE {
-                let (parent, stored) = (*self.hide(node, 0), *self.hide(node, 1));
-                if stored == name {
-                    return true;
-                }
-                node = parent as u32;
-            }
-        }
-        false
+        hide::has(unsafe { self.hide_sets() }, hide, name)
     }
 
     fn hide_intersect_untimed(&mut self, a: u32, b: u32) -> Result<u32, PpError> {
-        let mut result = NO_HIDE;
-        let mut node = a;
-        while node != NO_HIDE {
-            let (parent, name) = unsafe { (*self.hide(node, 0), *self.hide(node, 1)) };
-            if self.hide_has(b, name) {
-                result = self.hide_add(result, name)?;
-            }
-            node = parent as u32;
-        }
-        Ok(result)
+        self.hide_change(|hides, used| hide::intersect(hides, used, a, b))
     }
 
     fn hide_union_untimed(&mut self, a: u32, b: u32) -> Result<u32, PpError> {
-        let mut result = a;
-        let mut node = b;
-        while node != NO_HIDE {
-            let (parent, name) = unsafe { (*self.hide(node, 0), *self.hide(node, 1)) };
-            if !self.hide_has(result, name) {
-                result = self.hide_add(result, name)?;
-            }
-            node = parent as u32;
-        }
-        Ok(result)
+        self.hide_change(|hides, used| hide::union(hides, used, a, b))
     }
+
     fn generated_untimed(&self, index: u32) -> PpToken {
         unsafe { *self.at(self.p.work, index as usize) }
     }
@@ -628,6 +631,132 @@ impl<'a> WorkerContext<'a> {
         // A parameter list lies after the unit's tokens; the hashes lie in step.
         let at = (parameters.start() + index - self.p.token_count) as usize;
         unsafe { *self.p.param_hashes.add(at) }
+    }
+    fn same_spelling_untimed(&mut self, a: PpToken, b: PpToken) -> bool {
+        let mut left = Speller::new(self, a);
+        let mut right = Speller::new(self, b);
+        loop {
+            match (left.next(), right.next()) {
+                (None, None) => return true,
+                (Some(x), Some(y)) if x == y => {}
+                _ => return false,
+            }
+        }
+    }
+
+    #[inline(never)]
+    fn paste_untimed(&mut self, left: PpToken, right: PpToken) -> Result<PpToken, PpError> {
+        let len = Speller::new(self, left).count() + Speller::new(self, right).count();
+        if self.arena_len as usize + len > self.p.arena_capacity as usize {
+            return self.overflow(WorkerStatus::ArenaOverflow);
+        }
+        let off = self.arena_len;
+        for (k, byte) in (off..).zip(Speller::new(self, left).chain(Speller::new(self, right))) {
+            unsafe { *self.at(self.p.arena, k as usize) = byte };
+        }
+        self.arena_len += len as u32;
+        // The pasted bytes must be one preprocessing token.
+        let mut lexed = [Token::EMPTY; 2];
+        let mut count = 0;
+        unsafe {
+            let source = ArenaSource(self.placed(self.p.arena));
+            // The lexer bounds a token by the buffer's length, not by the region's
+            // end: the pasted text is the whole buffer, or an identifier would run on
+            // into whatever the arena holds after it.
+            let found = tokenizer::walk_region(
+                source,
+                off + len as u32,
+                off,
+                off + len as u32,
+                left.line,
+                false,
+                &mut |token| {
+                    if count < 2 {
+                        lexed[count as usize] = token;
+                    }
+                    count += 1;
+                },
+            );
+            if found != 1 || lexed[0].len as usize != len || lexed[0].off != off {
+                return Err(PpError::InvalidPaste { line: left.line });
+            }
+            let kind = TokenKind::from_raw(lexed[0].kind as u16).ok_or(PpError::InvalidPaste { line: left.line })?;
+            Ok(PpToken {
+                off: self.p.shared_len + off,
+                len: len as u32,
+                line: left.line,
+                kind: kind as u16,
+                file: SPELLING_ARENA,
+                hide: NO_HIDE,
+                space: left.space,
+            })
+        }
+    }
+
+    #[inline(never)]
+    fn stringize_untimed(&mut self, tokens: TokenList, at: PpToken) -> Result<PpToken, PpError> {
+        let off = self.arena_len;
+        let capacity = self.p.arena_capacity;
+        let arena = self.placed(self.p.arena);
+        let mut k = off;
+        let mut overflow = false;
+        let mut put = |byte: u8| {
+            if k < capacity {
+                unsafe { *arena.at(k as usize) = byte };
+                k += 1;
+            } else {
+                overflow = true;
+            }
+        };
+        put(b'"');
+        for index in 0..tokens.len() {
+            let token = match tokens {
+                TokenList::Generated { start, .. } => self.generated(start + index),
+                TokenList::Input { start, .. } => self.input(start + index),
+            };
+            if index > 0 && token.space {
+                put(b' ');
+            }
+            let literal = token.kind == TokenKind::StringLiteral as u16 || token.kind == TokenKind::CharLiteral as u16;
+            for byte in Speller::new(self, token) {
+                if literal && (byte == b'\\' || byte == b'"') {
+                    put(b'\\');
+                }
+                put(byte);
+            }
+        }
+        put(b'"');
+        if overflow {
+            return self.overflow(WorkerStatus::ArenaOverflow);
+        }
+        self.arena_len = k;
+        Ok(PpToken {
+            off: self.p.shared_len + off,
+            len: k - off,
+            line: at.line,
+            kind: TokenKind::StringLiteral as u16,
+            file: SPELLING_ARENA,
+            hide: NO_HIDE,
+            space: at.space,
+        })
+    }
+
+    fn store_bounds_untimed(&mut self, bounds: &[u32]) -> Result<u32, PpError> {
+        if self.bounds_len as usize + bounds.len() > self.p.bounds_capacity as usize {
+            return self.overflow(WorkerStatus::BoundsOverflow);
+        }
+        let start = self.bounds_len;
+        unsafe {
+            for (k, &bound) in bounds.iter().enumerate() {
+                *self.at(self.p.bounds, start as usize + k) = bound;
+            }
+        }
+        self.bounds_len += bounds.len() as u32;
+        Ok(start)
+    }
+
+    fn drop_bounds_untimed(&mut self, start: u32) {
+        self.bounds_len = start;
     }
 }
 
@@ -726,17 +855,7 @@ impl Context for WorkerContext<'_> {
     }
 
     fn store_bounds(&mut self, bounds: &[u32]) -> Result<u32, PpError> {
-        if self.bounds_len as usize + bounds.len() > self.p.bounds_capacity as usize {
-            return self.overflow(WorkerStatus::BoundsOverflow);
-        }
-        let start = self.bounds_len;
-        unsafe {
-            for (k, &bound) in bounds.iter().enumerate() {
-                *self.at(self.p.bounds, start as usize + k) = bound;
-            }
-        }
-        self.bounds_len += bounds.len() as u32;
-        Ok(start)
+        counted!(self, OP_BOUNDS, self.store_bounds_untimed(bounds))
     }
 
     fn bound(&self, start: u32, index: u32) -> u32 {
@@ -744,7 +863,7 @@ impl Context for WorkerContext<'_> {
     }
 
     fn drop_bounds(&mut self, start: u32) {
-        self.bounds_len = start;
+        counted!(self, OP_BOUNDS, self.drop_bounds_untimed(start))
     }
 
     fn truncate_arguments(&mut self, len: u32) {
@@ -764,112 +883,17 @@ impl Context for WorkerContext<'_> {
     }
 
     fn same_spelling(&mut self, a: PpToken, b: PpToken) -> bool {
-        let mut left = Speller::new(self, a);
-        let mut right = Speller::new(self, b);
-        loop {
-            match (left.next(), right.next()) {
-                (None, None) => return true,
-                (Some(x), Some(y)) if x == y => {}
-                _ => return false,
-            }
-        }
+        counted!(self, OP_SPELL, self.same_spelling_untimed(a, b))
     }
 
     #[inline(never)]
     fn paste(&mut self, left: PpToken, right: PpToken) -> Result<PpToken, PpError> {
-        let len = Speller::new(self, left).count() + Speller::new(self, right).count();
-        if self.arena_len as usize + len > self.p.arena_capacity as usize {
-            return self.overflow(WorkerStatus::ArenaOverflow);
-        }
-        let off = self.arena_len;
-        for (k, byte) in (off..).zip(Speller::new(self, left).chain(Speller::new(self, right))) {
-            unsafe { *self.at(self.p.arena, k as usize) = byte };
-        }
-        self.arena_len += len as u32;
-        // The pasted bytes must be one preprocessing token.
-        let mut lexed = [Token::EMPTY; 2];
-        let mut count = 0;
-        unsafe {
-            let source = ArenaSource(self.placed(self.p.arena));
-            // The lexer bounds a token by the buffer's length, not by the region's
-            // end: the pasted text is the whole buffer, or an identifier would run on
-            // into whatever the arena holds after it.
-            let found = tokenizer::walk_region(
-                source,
-                off + len as u32,
-                off,
-                off + len as u32,
-                left.line,
-                false,
-                &mut |token| {
-                    if count < 2 {
-                        lexed[count as usize] = token;
-                    }
-                    count += 1;
-                },
-            );
-            if found != 1 || lexed[0].len as usize != len || lexed[0].off != off {
-                return Err(PpError::InvalidPaste { line: left.line });
-            }
-            let kind = TokenKind::from_raw(lexed[0].kind as u16).ok_or(PpError::InvalidPaste { line: left.line })?;
-            Ok(PpToken {
-                off: self.p.shared_len + off,
-                len: len as u32,
-                line: left.line,
-                kind: kind as u16,
-                file: SPELLING_ARENA,
-                hide: NO_HIDE,
-                space: left.space,
-            })
-        }
+        counted!(self, OP_PASTE, self.paste_untimed(left, right))
     }
 
     #[inline(never)]
     fn stringize(&mut self, tokens: TokenList, at: PpToken) -> Result<PpToken, PpError> {
-        let off = self.arena_len;
-        let capacity = self.p.arena_capacity;
-        let arena = self.placed(self.p.arena);
-        let mut k = off;
-        let mut overflow = false;
-        let mut put = |byte: u8| {
-            if k < capacity {
-                unsafe { *arena.at(k as usize) = byte };
-                k += 1;
-            } else {
-                overflow = true;
-            }
-        };
-        put(b'"');
-        for index in 0..tokens.len() {
-            let token = match tokens {
-                TokenList::Generated { start, .. } => self.generated(start + index),
-                TokenList::Input { start, .. } => self.input(start + index),
-            };
-            if index > 0 && token.space {
-                put(b' ');
-            }
-            let literal = token.kind == TokenKind::StringLiteral as u16 || token.kind == TokenKind::CharLiteral as u16;
-            for byte in Speller::new(self, token) {
-                if literal && (byte == b'\\' || byte == b'"') {
-                    put(b'\\');
-                }
-                put(byte);
-            }
-        }
-        put(b'"');
-        if overflow {
-            return self.overflow(WorkerStatus::ArenaOverflow);
-        }
-        self.arena_len = k;
-        Ok(PpToken {
-            off: self.p.shared_len + off,
-            len: k - off,
-            line: at.line,
-            kind: TokenKind::StringLiteral as u16,
-            file: SPELLING_ARENA,
-            hide: NO_HIDE,
-            space: at.space,
-        })
+        counted!(self, OP_STRINGIZE, self.stringize_untimed(tokens, at))
     }
 
     fn lookup(&mut self, name: u64) -> Option<Macro> {

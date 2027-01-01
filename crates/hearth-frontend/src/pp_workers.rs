@@ -197,7 +197,7 @@ pub struct WorkerCapacity {
 /// [`WorkerCapacity::large`]. Small storage keeps many workers resident at once.
 impl Default for WorkerCapacity {
     fn default() -> Self {
-        Self { work: 2048, output: 2048, arguments: 1024, hides: 2048, bounds: 1024, arena: 16 * 1024 }
+        Self { work: 2048, output: 2048, arguments: 1024, hides: 4096, bounds: 1024, arena: 16 * 1024 }
     }
 }
 
@@ -205,14 +205,14 @@ impl WorkerCapacity {
     /// Eight times the default, for the tasks that overflowed their wave's storage and
     /// run again together: nearly all of them.
     pub const fn medium() -> Self {
-        Self { work: 1 << 14, output: 1 << 14, arguments: 1 << 13, hides: 1 << 14, bounds: 1 << 13, arena: 128 * 1024 }
+        Self { work: 1 << 14, output: 1 << 14, arguments: 1 << 13, hides: 1 << 15, bounds: 1 << 13, arena: 128 * 1024 }
     }
 
     /// The storage of the worker that runs a task overflowing the medium storage alone:
     /// 64 times the default's work, arguments and hide sets, and 32 times its output
     /// and arena.
     pub const fn large() -> Self {
-        Self { work: 1 << 19, output: 1 << 19, arguments: 1 << 19, hides: 1 << 19, bounds: 1 << 17, arena: 2 << 20 }
+        Self { work: 1 << 19, output: 1 << 19, arguments: 1 << 19, hides: 1 << 20, bounds: 1 << 17, arena: 2 << 20 }
     }
 }
 

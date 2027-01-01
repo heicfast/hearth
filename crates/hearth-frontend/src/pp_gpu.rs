@@ -497,7 +497,7 @@ impl RetryWorkers {
             work: context.alloc::<PpToken>(count * capacity.work as usize)?,
             output: context.alloc::<PpToken>(count * capacity.output as usize)?,
             arguments: context.alloc::<PpToken>(count * capacity.arguments as usize)?,
-            hides: context.alloc::<u64>(count * 2 * capacity.hides as usize)?,
+            hides: context.alloc::<u64>(count * capacity.hides as usize)?,
             bounds: context.alloc::<u32>(count * capacity.bounds as usize)?,
             arena: context.alloc::<u8>(count * (capacity.arena as usize + 16))?,
             tasks: context.alloc::<Task>(count)?,
@@ -681,7 +681,7 @@ impl WorkerScratch {
         self.work.ensure(context, workers * c.work as usize)?;
         self.output.ensure(context, workers * c.output as usize)?;
         self.arguments.ensure(context, workers * c.arguments as usize)?;
-        self.hides.ensure(context, workers * 2 * c.hides as usize)?;
+        self.hides.ensure(context, workers * c.hides as usize)?;
         self.bounds.ensure(context, workers * c.bounds as usize)?;
         self.arena.ensure(context, workers * (c.arena as usize + 16))?;
         self.tasks.ensure(context, workers)?;

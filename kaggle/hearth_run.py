@@ -355,6 +355,9 @@ def main() -> int:
             if sqlite.is_file():
                 probes = ["--input", str(sqlite), "--input", "tests/data/realistic.c:128", "--iterations", "20"]
             gpu_step("probe", [bench, "--device", "0", "probe", *probes], timeout=600)
+            # What two readings of the device's clock differ by: the workers time their
+            # operations with them, and their cost belongs in the account.
+            gpu_step("probe-clock", [bench, "--device", "0", "probe-clock"], timeout=600)
             if sqlite.is_file():
                 # The whole of stage 2 on the amalgamation: the host walk, then the
                 # expansion workers over the walk's segments, at three task ranges. At

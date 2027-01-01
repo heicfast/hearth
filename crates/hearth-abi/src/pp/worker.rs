@@ -105,8 +105,9 @@ pub struct Task {
 /// the macro table ([`OP_LOOKUP`]), adds to, searches and combines hide sets
 /// ([`OP_HIDE`]), writes tokens ([`OP_WRITE`]), reads tokens back from the work
 /// storage ([`OP_GENERATED`]), reads the results of argument expansions
-/// ([`OP_ARGUMENT`]) and reads the bounds of arguments and the hashes of parameter
-/// names ([`OP_SMALL`]).
+/// ([`OP_ARGUMENT`]), reads the bounds of arguments and the hashes of parameter
+/// names ([`OP_SMALL`]), compares spellings ([`OP_SPELL`]), pastes ([`OP_PASTE`]),
+/// stringizes ([`OP_STRINGIZE`]) and stores or drops argument bounds ([`OP_BOUNDS`]).
 pub const OP_INPUT: usize = 0;
 pub const OP_NAME: usize = 1;
 pub const OP_LOOKUP: usize = 2;
@@ -115,8 +116,14 @@ pub const OP_WRITE: usize = 4;
 pub const OP_GENERATED: usize = 5;
 pub const OP_ARGUMENT: usize = 6;
 pub const OP_SMALL: usize = 7;
+/// Comparing two spellings; pasting; stringizing; storing and dropping the bounds of
+/// arguments.
+pub const OP_SPELL: usize = 8;
+pub const OP_PASTE: usize = 9;
+pub const OP_STRINGIZE: usize = 10;
+pub const OP_BOUNDS: usize = 11;
 /// How many kinds there are.
-pub const OP_KINDS: usize = 8;
+pub const OP_KINDS: usize = 12;
 
 /// What a worker reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,7 +145,7 @@ pub struct WorkerResult {
     pub init_ticks: u64,
     pub expand_ticks: u64,
     /// The expanding ticks spent in each kind of context operation, and how many of
-    /// each kind ran: indexed by [`OP_INPUT`] to [`OP_SMALL`]. What is left of
+    /// each kind ran: indexed by [`OP_INPUT`] to [`OP_BOUNDS`]. What is left of
     /// `expand_ticks` is the engine's own work.
     pub op_ticks: [u64; OP_KINDS],
     pub ops: [u32; OP_KINDS],
@@ -260,6 +267,8 @@ pub struct WorkerParams {
     pub work: *mut PpToken,
     pub output: *mut PpToken,
     pub arguments: *mut PpToken,
+    /// Per worker, `hides_capacity` entries lying worker by worker: the hide sets,
+    /// each its number of names and then their hashes in ascending order.
     pub hides: *mut u64,
     /// Per worker: the bounds of the arguments of the substitutions in progress.
     pub bounds: *mut u32,

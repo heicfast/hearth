@@ -15,6 +15,7 @@ use hearth_abi::pp::expand::{
     TokenList, name_hash,
 };
 use hearth_abi::pp::expr::{self, MAX_LITERAL, Part};
+use hearth_abi::pp::hide;
 use hearth_abi::{FLAG_STARTS_LINE, Token, TokenKind, lex_state};
 
 /// The name a builtin is called by.
@@ -398,7 +399,7 @@ pub struct HostContext {
     generated: Vec<PpToken>,
     arena: Vec<u8>,
     /// Hide-set nodes: the node before each one and the name it adds.
-    hides: Vec<(u32, u64)>,
+    hides: HideSets,
     /// The macro table: every change in preprocessing order, and per name the
     /// indices of its changes.
     events: Vec<Event>,
@@ -442,7 +443,7 @@ impl HostContext {
             include_depth: 0,
             generated: Vec::new(),
             arena: Vec::new(),
-            hides: Vec::new(),
+            hides: HideSets::default(),
             events: Vec::new(),
             by_name: HashMap::new(),
             position: 0,
@@ -637,7 +638,7 @@ impl HostContext {
             include_depth: 0,
             generated: Vec::new(),
             arena: self.arena[..self.shared_len as usize].to_vec(),
-            hides: Vec::new(),
+            hides: HideSets::default(),
             events: self.events.clone(),
             by_name: self.by_name.clone(),
             has_includes: self.has_includes.clone(),
@@ -1226,6 +1227,56 @@ pub fn render(expansion: &Expansion) -> String {
         .join(" ")
 }
 
+/// The host's hide sets: the storage grows as sets are added, and nothing is
+/// dropped from it, as the host keeps every set a token refers to.
+#[derive(Debug, Default)]
+struct HideSets {
+    storage: Vec<u64>,
+    used: usize,
+}
+
+impl HideSets {
+    /// Makes room for a set of `entries` names, with the count before them.
+    fn reserve(&mut self, entries: usize) {
+        let needed = self.used + 1 + entries;
+        if self.storage.len() < needed {
+            self.storage.resize(needed + 256, 0);
+        }
+    }
+
+    fn add(&mut self, parent: u32, name: u64) -> Result<u32, PpError> {
+        self.reserve(hide::len(&self.storage, parent) + 1);
+        let (set, used) = hide::add(&mut self.storage, self.used, parent, name).map_err(hide_full)?;
+        self.used = used;
+        Ok(set)
+    }
+
+    fn has(&self, set: u32, name: u64) -> bool {
+        hide::has(&self.storage, set, name)
+    }
+
+    fn intersect(&mut self, a: u32, b: u32) -> Result<u32, PpError> {
+        let (in_a, in_b) = (hide::len(&self.storage, a), hide::len(&self.storage, b));
+        self.reserve(in_a.min(in_b));
+        let (set, used) = hide::intersect(&mut self.storage, self.used, a, b).map_err(hide_full)?;
+        self.used = used;
+        Ok(set)
+    }
+
+    fn union(&mut self, a: u32, b: u32) -> Result<u32, PpError> {
+        self.reserve(hide::len(&self.storage, a) + hide::len(&self.storage, b));
+        let (set, used) = hide::union(&mut self.storage, self.used, a, b).map_err(hide_full)?;
+        self.used = used;
+        Ok(set)
+    }
+}
+
+/// The host's hide storage is grown before every operation; that it ran short
+/// is not a state the host reaches.
+fn hide_full(_: hide::Full) -> PpError {
+    PpError::OutOfTokens
+}
+
 impl Context for HostContext {
     fn input(&mut self, index: u32) -> PpToken {
         match self.tokens.get(index as usize) {
@@ -1371,46 +1422,19 @@ impl Context for HostContext {
     }
 
     fn hide_add(&mut self, parent: u32, name: u64) -> Result<u32, PpError> {
-        self.hides.push((parent, name));
-        Ok((self.hides.len() - 1) as u32)
+        self.hides.add(parent, name)
     }
 
     fn hide_has(&self, hide: u32, name: u64) -> bool {
-        let mut node = hide;
-        while node != NO_HIDE {
-            let (parent, stored) = self.hides[node as usize];
-            if stored == name {
-                return true;
-            }
-            node = parent;
-        }
-        false
+        self.hides.has(hide, name)
     }
 
     fn hide_intersect(&mut self, a: u32, b: u32) -> Result<u32, PpError> {
-        let mut result = NO_HIDE;
-        let mut node = a;
-        while node != NO_HIDE {
-            let (parent, name) = self.hides[node as usize];
-            if self.hide_has(b, name) {
-                result = self.hide_add(result, name)?;
-            }
-            node = parent;
-        }
-        Ok(result)
+        self.hides.intersect(a, b)
     }
 
     fn hide_union(&mut self, a: u32, b: u32) -> Result<u32, PpError> {
-        let mut result = a;
-        let mut node = b;
-        while node != NO_HIDE {
-            let (parent, name) = self.hides[node as usize];
-            if !self.hide_has(result, name) {
-                result = self.hide_add(result, name)?;
-            }
-            node = parent;
-        }
-        Ok(result)
+        self.hides.union(a, b)
     }
 
     fn builtin(&mut self, builtin: Builtin, operand: Option<TokenList>, at: PpToken) -> Result<PpToken, PpError> {

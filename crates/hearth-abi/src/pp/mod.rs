@@ -4,6 +4,7 @@
 pub mod directive;
 pub mod expand;
 pub mod expr;
+pub mod hide;
 pub mod worker;
 
 use crate::Token;
