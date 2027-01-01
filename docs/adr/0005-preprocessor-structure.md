@@ -144,3 +144,27 @@ the language: tokens rather than text as the carrier, a table with positions ins
 of filters, the consumed-token rule for parallel boundaries, and one expansion
 implementation shared by the host, the sequential walk and the parallel workers. No
 source, table or constant is taken from the reference project.
+
+## Record of the implementation order (2027-01-01)
+
+Pass A is implemented and compared with the host on the T4 (`hearth-bench pp-decode`).
+The passes that follow are built in the order that keeps every step checkable on the
+device:
+
+1. **The macro table as data.** The walk appends events in preprocessing order: for a
+   `#define`, the directive record's index; for an `#undef`, the name. Every event
+   carries its position, the number of segments emitted before it. A lookup at a
+   position finds the latest event of the name at or before it. Per name the events
+   are sorted by construction. A table of names to event ranges (open addressing,
+   `2 * names` slots) serves both the device workers and the host.
+2. **Pass C with the walk on the host.** The segments and the table come from the host
+   walk; the device workers expand ranges of segments with the shared engine over a
+   device `Context`, and their output is compared token by token with the host's
+   expansion. This validates the device storage of the engine (work storage, results,
+   hide sets, spelling arena, builtins) before the walk runs on the device.
+3. **Pass B on the device.** One thread walks the directives with the same engine and
+   writes segments and events; both arrays are compared with the host walk's.
+
+The worker's engine state (`Expander`: 32 runs with a substitution each, 256 frames)
+is about 18 KB and lives in local memory on the device; its cost is measured in step 2
+before any of it is moved to global memory.
