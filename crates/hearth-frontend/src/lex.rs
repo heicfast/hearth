@@ -9,6 +9,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use hearth_abi::{LEX_BLOCK, LEX_CHUNK, LEX_STATUS_TOKEN_OVERFLOW, LexParams, Token};
 use hearth_gpu::{Context, DeviceBuffer, Event, Function, Module};
 
+use crate::staging::Staging;
+
 /// Probe kernels that isolate cost components of the region walkers.
 pub const PROBE_NAMES: [&str; 4] =
     ["hearth_probe_bounds", "hearth_probe_walk_count", "hearth_probe_walk_emit", "hearth_probe_store"];
@@ -99,6 +101,12 @@ struct Scratch {
     file_exit: DeviceBuffer<u32>,
     /// `token_count` in the first element, `status` in the second.
     counters: DeviceBuffer<u32>,
+    /// The tokens of the last download, as one transfer from the device before they
+    /// are copied into the caller's vector.
+    host_tokens: Staging<Token>,
+    /// The slab of the last upload, as one transfer to the device after it is copied
+    /// out of the caller's buffer.
+    host_source: Staging<u8>,
 }
 
 impl Scratch {
@@ -128,6 +136,8 @@ impl Scratch {
             file_starts: context.alloc::<u32>(1)?,
             file_exit: context.alloc::<u32>(1)?,
             counters: context.alloc::<u32>(2)?,
+            host_tokens: Staging::new(context, Token::EMPTY)?,
+            host_source: Staging::new(context, 0)?,
         })
     }
 
@@ -261,10 +271,18 @@ pub struct Timing {
     pub decode_download: Duration,
     /// Of the upload, after the lexing and the decoding: the host's worker data
     /// made from the walk, and its copying to the device.
+    /// Of the upload, after the lexing: the host's worker data made from the walk,
+    /// and the device arrays found for it.
     pub plan: Duration,
     pub tables: Duration,
+    /// Of the upload, before the layout: the walk's files collected for it. Zero for
+    /// the lexer itself, which is given its files.
+    pub collected: Duration,
     /// Laying the files out in the slab buffer before the lexing.
     pub slab: Duration,
+    /// Of the lexing, before its kernels: the lexer's own upload, the files' starts
+    /// and the slab's bytes copied to the device. `upload` for the lexer itself.
+    pub slab_copy: Duration,
     /// The whole of the lexing call, the layout and the lexing's own timing within
     /// it: what lies between is the call's own.
     pub lexed: Duration,
@@ -621,7 +639,9 @@ impl GpuLexer {
                 decode_download: Duration::ZERO,
                 plan: Duration::ZERO,
                 tables: Duration::ZERO,
+                collected: Duration::ZERO,
                 slab: Duration::ZERO,
+                slab_copy: upload,
                 lexed: Duration::ZERO,
                 marks: Duration::ZERO,
                 kernels,
@@ -726,7 +746,10 @@ impl GpuLexer {
         self.scratch.counters.upload(&[0u32; 2])?;
         self.scratch.file_starts.upload_prefix(&slab.starts)?;
         if len != 0 {
-            self.scratch.source.upload_prefix(&slab.bytes)?;
+            let context = Arc::clone(&self.context);
+            let staged = self.scratch.host_source.ensure(&context, slab.bytes.len(), 0)?;
+            staged.copy_from_slice(&slab.bytes);
+            self.scratch.source.upload_prefix(staged)?;
         }
         self.files = slab.starts.len() as u32;
         Ok(len)
@@ -788,10 +811,15 @@ impl GpuLexer {
     /// small the status carries the overflow and the caller reports it.
     /// Downloads the tokens of the last lexing: `count` of them, as far as the
     /// buffer holds.
-    fn download_tokens(&self, count: u32) -> Result<Vec<Token>> {
+    /// The tokens of the input lexed last, copied from the device into page-locked
+    /// memory and from there into a vector of `count` elements.
+    fn download_tokens(&mut self, count: u32) -> Result<Vec<Token>> {
+        let context = Arc::clone(&self.context);
+        let available = self.scratch.tokens.len().min(count as usize);
+        let staged = self.scratch.host_tokens.ensure(&context, available, Token::EMPTY)?;
+        self.scratch.tokens.download_prefix(staged)?;
         let mut tokens = vec![Token::EMPTY; count as usize];
-        let available = self.scratch.tokens.len().min(tokens.len());
-        self.scratch.tokens.download_prefix(&mut tokens[..available])?;
+        tokens[..available].copy_from_slice(staged);
         Ok(tokens)
     }
 

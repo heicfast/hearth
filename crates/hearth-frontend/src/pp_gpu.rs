@@ -20,6 +20,7 @@ use crate::pp_workers::{
     ExpandError, Layout, MAX_ROUNDS, NO_TOKEN, RETRY_WORKERS, Run, TaskOutput, WORKER_STACK, WORKERS, WorkerCapacity,
     WorkerData, accepted, pack_offsets, tasks, unsettled, worker_data,
 };
+use crate::staging::Staging;
 
 /// Entry names of the directive pass, in launch order.
 pub const DECODE_KERNEL_NAMES: [&str; 3] =
@@ -287,8 +288,10 @@ impl GpuPreprocessor {
                 decode_kernels: kernels,
                 decode_download: download_started.elapsed(),
                 plan: Duration::ZERO,
+                collected: Duration::ZERO,
                 tables: Duration::ZERO,
                 slab: Duration::ZERO,
+                slab_copy: Duration::ZERO,
                 lexed: Duration::ZERO,
                 marks: Duration::ZERO,
                 kernels,
@@ -743,6 +746,10 @@ struct WorkerScratch {
     arena_offsets: Grown<u32>,
     packed_tokens: Grown<PpToken>,
     packed_arena: Grown<u8>,
+    /// Where a wave's packed outputs land on the host, in one transfer each, before
+    /// they are copied into the expansion's arrays.
+    host_tokens: Staging<PpToken>,
+    host_arena: Staging<u8>,
     work: Grown<PpToken>,
     output: Grown<PpToken>,
     arguments: Grown<PpToken>,
@@ -806,6 +813,8 @@ impl WorkerScratch {
             arena_offsets: Grown::new(context)?,
             packed_tokens: Grown::new(context)?,
             packed_arena: Grown::new(context)?,
+            host_tokens: Staging::new(context, NO_TOKEN)?,
+            host_arena: Staging::new(context, 0)?,
             work: Grown::new(context)?,
             output: Grown::new(context)?,
             arguments: Grown::new(context)?,
@@ -950,16 +959,17 @@ impl GpuPreprocessor {
         let started = Instant::now();
         let sources = walk.file_sources();
         let lexing = Instant::now();
+        let collected = lexing.duration_since(started);
         let (file_starts, token_count, mut lex) = self.lex(&sources)?;
         lex.lexed = lexing.elapsed();
         let planning = Instant::now();
         let data = worker_data(walk, token_count, &file_starts)?;
-        let planned = planning.elapsed();
         let context = Arc::clone(&self.context);
         let scratch = match &mut self.workers {
             Some(scratch) => scratch,
             slot @ None => slot.insert(WorkerScratch::new(&context, WorkerCapacity::default())?),
         };
+        let planned = planning.elapsed();
         let tabling = Instant::now();
         let params = {
             scratch.shared.upload(&context, &data.shared)?;
@@ -1282,9 +1292,13 @@ impl GpuPreprocessor {
                 wave.gather_ns = nanos(part.elapsed());
                 let part = Instant::now();
                 if token_total + arena_total > 0 {
-                    let (tokens, spellings) = (&mut outputs[tokens_from..], &mut spellings[spellings_from..]);
-                    scratch.packed_tokens.buffer.download_prefix(tokens)?;
-                    scratch.packed_arena.buffer.download_prefix(spellings)?;
+                    let WorkerScratch { packed_tokens, packed_arena, host_tokens, host_arena, .. } = scratch;
+                    let staged_tokens = host_tokens.ensure(&context, token_total as usize, NO_TOKEN)?;
+                    let staged_spellings = host_arena.ensure(&context, arena_total as usize, 0)?;
+                    packed_tokens.buffer.download_prefix(staged_tokens)?;
+                    packed_arena.buffer.download_prefix(staged_spellings)?;
+                    outputs[tokens_from..].copy_from_slice(staged_tokens);
+                    spellings[spellings_from..].copy_from_slice(staged_spellings);
                 }
                 wave.packed_ns = nanos(part.elapsed());
                 let part = Instant::now();
@@ -1358,7 +1372,9 @@ impl GpuPreprocessor {
                 decode_download: Duration::ZERO,
                 plan: planned,
                 tables,
+                collected,
                 slab: lex.slab,
+                slab_copy: lex.upload,
                 lexed: lex.lexed,
                 marks: marked,
                 kernels,

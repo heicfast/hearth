@@ -42,6 +42,8 @@ pub struct Api {
         unsafe extern "C" fn(*mut c_int, Handle, c_int, usize) -> ResultCode,
     mem_alloc: unsafe extern "C" fn(*mut DevicePtr, usize) -> ResultCode,
     mem_free: unsafe extern "C" fn(DevicePtr) -> ResultCode,
+    mem_alloc_host: unsafe extern "C" fn(*mut *mut c_void, usize) -> ResultCode,
+    mem_free_host: unsafe extern "C" fn(*mut c_void) -> ResultCode,
     memcpy_htod: unsafe extern "C" fn(DevicePtr, *const c_void, usize) -> ResultCode,
     memcpy_dtoh: unsafe extern "C" fn(*mut c_void, DevicePtr, usize) -> ResultCode,
     memset_d8: unsafe extern "C" fn(DevicePtr, u8, usize) -> ResultCode,
@@ -123,6 +125,8 @@ wrap! {
     occupancy_max_active_blocks_per_multiprocessor(blocks: *mut c_int, function: Handle, block: c_int, shared_bytes: usize) -> ResultCode = occupancy_max_active_blocks_per_multiprocessor;
     mem_alloc(address: *mut DevicePtr, bytes: usize) -> ResultCode = mem_alloc;
     mem_free(address: DevicePtr) -> ResultCode = mem_free;
+    mem_alloc_host(address: *mut *mut c_void, bytes: usize) -> ResultCode = mem_alloc_host;
+    mem_free_host(address: *mut c_void) -> ResultCode = mem_free_host;
     memcpy_htod(dst: DevicePtr, src: *const c_void, bytes: usize) -> ResultCode = memcpy_htod;
     memcpy_dtoh(dst: *mut c_void, src: DevicePtr, bytes: usize) -> ResultCode = memcpy_dtoh;
     memset_d8(dst: DevicePtr, value: u8, bytes: usize) -> ResultCode = memset_d8;
@@ -171,6 +175,8 @@ impl Api {
             occupancy_max_active_blocks_per_multiprocessor = b"cuOccupancyMaxActiveBlocksPerMultiprocessor\0",
             mem_alloc = b"cuMemAlloc_v2\0",
             mem_free = b"cuMemFree_v2\0",
+            mem_alloc_host = b"cuMemAllocHost_v2\0",
+            mem_free_host = b"cuMemFreeHost\0",
             memcpy_htod = b"cuMemcpyHtoD_v2\0",
             memcpy_dtoh = b"cuMemcpyDtoH_v2\0",
             memset_d8 = b"cuMemsetD8_v2\0",

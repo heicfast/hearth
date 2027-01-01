@@ -20,6 +20,8 @@ pub enum Error {
     EmbeddedNul,
     #[error("{requested} bytes exceed the host address space")]
     SizeOverflow { requested: u128 },
+    #[error("page-locked memory cannot hold a type aligned to {required} bytes")]
+    Alignment { required: usize },
     #[error("expected {expected} elements, received {actual}")]
     SizeMismatch { expected: usize, actual: usize },
     #[error("{call} returned a negative {what}: {value}")]

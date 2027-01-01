@@ -560,36 +560,8 @@ fn failed_variant(differences: Vec<String>, setting: Setting, clock: ClockReport
         expanded_by_host: false,
         difference_count: differences.len(),
         differences,
-        device_ns: SingleCall {
-            upload_ns: 0,
-            lex_ns: 0,
-            decode_ns: 0,
-            decode_kernels_ns: 0,
-            decode_download_ns: 0,
-            plan_ns: 0,
-            tables_ns: 0,
-            slab_ns: 0,
-            lexed_ns: 0,
-            marks_ns: 0,
-            kernels_ns: 0,
-            download_ns: 0,
-            total_ns: 0,
-        },
-        steady_ns: SingleCall {
-            upload_ns: 0,
-            lex_ns: 0,
-            decode_ns: 0,
-            decode_kernels_ns: 0,
-            decode_download_ns: 0,
-            plan_ns: 0,
-            tables_ns: 0,
-            slab_ns: 0,
-            lexed_ns: 0,
-            marks_ns: 0,
-            kernels_ns: 0,
-            download_ns: 0,
-            total_ns: 0,
-        },
+        device_ns: empty_call(),
+        steady_ns: empty_call(),
         init_ticks: 0,
         clock,
         expand_ticks: 0,
@@ -812,12 +784,16 @@ struct SingleCall {
     decode_kernels_ns: u128,
     decode_download_ns: u128,
     /// Of the upload, after the lexing and the decoding: the host's worker data
-    /// made from the walk, and its copying to the device.
+    /// made from the walk, and the device arrays found for it.
     plan_ns: u128,
     tables_ns: u128,
-    /// Laying the files out in the slab buffer before the lexing; and the whole
-    /// of the lexing call.
+    /// Of the upload, before the layout: the walk's files collected for it.
+    collected_ns: u128,
+    /// Laying the files out in the slab buffer before the lexing; the slab's bytes
+    /// copied to the device before the lexing's kernels; and the whole of the
+    /// lexing call.
     slab_ns: u128,
+    slab_copy_ns: u128,
     lexed_ns: u128,
     marks_ns: u128,
     kernels_ns: u128,
@@ -847,7 +823,9 @@ fn single_call(timing: hearth_frontend::Timing) -> SingleCall {
         decode_download_ns: nanos(timing.decode_download),
         plan_ns: nanos(timing.plan),
         tables_ns: nanos(timing.tables),
+        collected_ns: nanos(timing.collected),
         slab_ns: nanos(timing.slab),
+        slab_copy_ns: nanos(timing.slab_copy),
         lexed_ns: nanos(timing.lexed),
         marks_ns: nanos(timing.marks),
         kernels_ns: nanos(timing.kernels),
@@ -1039,7 +1017,9 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
                     decode_download_ns: nanos(single.timing.decode_download),
                     plan_ns: nanos(single.timing.plan),
                     tables_ns: nanos(single.timing.tables),
+                    collected_ns: nanos(single.timing.collected),
                     slab_ns: nanos(single.timing.slab),
+                    slab_copy_ns: nanos(single.timing.slab_copy),
                     lexed_ns: nanos(single.timing.lexed),
                     marks_ns: nanos(single.timing.marks),
                     kernels_ns: nanos(single.timing.kernels),
@@ -1289,7 +1269,9 @@ fn slab(cli: &Cli) -> Result<SlabReport, Box<dyn std::error::Error>> {
         decode_download_ns: nanos(output.timing.decode_download),
         plan_ns: nanos(output.timing.plan),
         tables_ns: nanos(output.timing.tables),
+        collected_ns: nanos(output.timing.collected),
         slab_ns: nanos(output.timing.slab),
+        slab_copy_ns: nanos(output.timing.slab_copy),
         lexed_ns: nanos(output.timing.lexed),
         marks_ns: nanos(output.timing.marks),
         kernels_ns: nanos(output.timing.kernels),
@@ -1400,7 +1382,9 @@ fn empty_call() -> SingleCall {
         decode_download_ns: 0,
         plan_ns: 0,
         tables_ns: 0,
+        collected_ns: 0,
         slab_ns: 0,
+        slab_copy_ns: 0,
         lexed_ns: 0,
         marks_ns: 0,
         kernels_ns: 0,
@@ -1617,7 +1601,7 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
         .collect();
     let difference_count: usize = variants.iter().map(|variant| variant.difference_count).sum();
     Ok(ExpandReport {
-        schema: 5,
+        schema: 6,
         path: main.display().to_string(),
         range: *range,
         segments: walk.segments().len(),

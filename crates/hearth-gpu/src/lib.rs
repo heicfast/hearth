@@ -257,6 +257,31 @@ impl Context {
         Ok(DeviceBuffer { context: Arc::clone(self), address, count, _element: PhantomData })
     }
 
+    /// Allocates `count` elements of page-locked host memory, each set to `initial`,
+    /// as a [`PinnedBuffer`].
+    pub fn alloc_pinned<T: Copy>(self: &Arc<Self>, count: usize, initial: T) -> Result<PinnedBuffer<T>> {
+        let bytes = byte_len::<T>(count)?;
+        let address = self.enter("cuMemAllocHost_v2", |api| {
+            let mut address: *mut std::ffi::c_void = std::ptr::null_mut();
+            (api.mem_alloc_host(&mut address, bytes), address)
+        })?;
+        let address = address.cast::<T>();
+        // The driver's page-locked memory begins at a page boundary; a type the
+        // platform aligns beyond that cannot lie in it.
+        let required = std::mem::align_of::<T>();
+        if !(address as usize).is_multiple_of(required) {
+            self.enter("cuMemFreeHost", |api| (api.mem_free_host(address.cast()), ()))?;
+            return Err(Error::Alignment { required });
+        }
+        // The memory is as the driver left it: every element is written before any
+        // is read.
+        for at in 0..count {
+            // SAFETY: `at` is within the allocation, and the slots do not overlap.
+            unsafe { address.add(at).write(initial) };
+        }
+        Ok(PinnedBuffer { context: Arc::clone(self), address, count, _element: PhantomData })
+    }
+
     pub fn synchronize(&self) -> Result<()> {
         self.enter("cuCtxSynchronize", |api| (api.ctx_synchronize(), ()))
     }
@@ -452,12 +477,7 @@ impl<T> Drop for DeviceBuffer<T> {
 
 impl<T> DeviceBuffer<T> {
     fn byte_len(count: usize) -> Result<usize> {
-        let bytes = (count as u128) * (std::mem::size_of::<T>() as u128);
-        let bytes = usize::try_from(bytes).map_err(|_| Error::SizeOverflow { requested: bytes })?;
-        if bytes == 0 {
-            return Err(Error::SizeOverflow { requested: 0 });
-        }
-        Ok(bytes)
+        byte_len::<T>(count)
     }
 
     pub fn len(&self) -> usize {
@@ -535,6 +555,83 @@ impl<T> DeviceBuffer<T> {
 
     fn enter_copy(&self, entry_point: &'static str, call: impl FnOnce(&api::Api) -> api::ResultCode) -> Result<()> {
         self.context.enter(entry_point, |api| (call(api), ()))
+    }
+}
+
+/// Bytes that `count` elements of `T` occupy: never zero, since the driver allocates
+/// nothing for an empty request and an empty buffer could not be told from one whose
+/// allocation failed.
+fn byte_len<T>(count: usize) -> Result<usize> {
+    let bytes = (count as u128) * (std::mem::size_of::<T>() as u128);
+    let bytes = usize::try_from(bytes).map_err(|_| Error::SizeOverflow { requested: bytes })?;
+    if bytes == 0 {
+        return Err(Error::SizeOverflow { requested: 0 });
+    }
+    Ok(bytes)
+}
+
+/// Host memory the device copies to and from directly.
+///
+/// A copy that touches ordinary host memory is staged by the driver: it moves the data
+/// through page-locked buffers of its own, a piece at a time, before or after the
+/// transfer. A copy that touches page-locked memory is the transfer. The lock costs:
+/// the pages leave the host's control until the buffer is dropped, so a buffer is made
+/// for data that crosses the bus often, and kept, rather than for every host array.
+///
+/// Every element is a value the caller named at the allocation, so the whole buffer is
+/// a valid slice of `T` from the start.
+pub struct PinnedBuffer<T> {
+    context: Arc<Context>,
+    address: *mut T,
+    count: usize,
+    _element: PhantomData<T>,
+}
+
+// As for `DeviceBuffer`: the driver API admits a handle from any thread once the
+// context is current there, which every method arranges.
+unsafe impl<T: Send> Send for PinnedBuffer<T> {}
+unsafe impl<T: Sync> Sync for PinnedBuffer<T> {}
+
+impl<T> Drop for PinnedBuffer<T> {
+    fn drop(&mut self) {
+        let _ = self.context.enter("cuMemFreeHost", |api| (api.mem_free_host(self.address.cast()), ()));
+    }
+}
+
+impl<T: Copy> PinnedBuffer<T> {
+    pub fn len(&self) -> usize {
+        self.count
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+
+    pub fn as_ptr(&self) -> *const T {
+        self.address
+    }
+}
+
+impl<T: Copy> std::ops::Deref for PinnedBuffer<T> {
+    type Target = [T];
+
+    fn deref(&self) -> &[T] {
+        // Every element was written at the allocation and the memory is the buffer's
+        // until the driver frees it, after the last use of this slice.
+        unsafe { std::slice::from_raw_parts(self.address, self.count) }
+    }
+}
+
+impl<T: Copy> std::ops::DerefMut for PinnedBuffer<T> {
+    fn deref_mut(&mut self) -> &mut [T] {
+        // As for `Deref`: the slice is exclusive because the borrow of the buffer is.
+        unsafe { std::slice::from_raw_parts_mut(self.address, self.count) }
+    }
+}
+
+impl fmt::Debug for PinnedBuffer<u8> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "PinnedBuffer<{} bytes>", self.count)
     }
 }
 
@@ -638,5 +735,30 @@ mod tests {
         assert!(matches!(driver_image(b"ret;\0garbage"), Err(Error::EmbeddedNul)));
         let elf = b"\x7fELF\0\0\0\0";
         assert!(matches!(driver_image(elf), Ok(std::borrow::Cow::Borrowed(image)) if image == elf));
+    }
+
+    /// Page-locked memory in both directions, as the lexer's tokens and the
+    /// expansion's outputs cross. Needs a device: where there is none, the test says
+    /// so and returns, and any other failure of the device is the test's.
+    #[test]
+    fn pinned_memory_carries_a_copy_each_way() {
+        let (context, _module) = match open_device(0) {
+            Ok(opened) => opened,
+            Err(Error::NoDevice | Error::LibraryUnavailable(_)) => {
+                eprintln!("no CUDA device: page-locked memory was not exercised");
+                return;
+            }
+            Err(error) => panic!("the device did not open: {error}"),
+        };
+        let pattern: Vec<u32> = (0..100_000u32).map(|at| at.wrapping_mul(2_654_435_761)).collect();
+        let mut host = context.alloc_pinned(pattern.len(), 0u32).expect("page-locked memory");
+        assert!(host.iter().all(|&value| value == 0));
+        let device = context.alloc::<u32>(pattern.len()).expect("device memory");
+        host.copy_from_slice(&pattern);
+        device.upload(&host).expect("a copy out of page-locked memory");
+        host.fill(0);
+        device.download(&mut host).expect("a copy into page-locked memory");
+        assert_eq!(&*host, &pattern[..]);
+        assert!(matches!(context.alloc_pinned::<u32>(0, 0), Err(Error::SizeOverflow { requested: 0 })));
     }
 }
