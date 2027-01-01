@@ -82,6 +82,8 @@ const CORPUS: &[&str] = &[
     "#if 1\n#elif 1 / 0\nint never_evaluated;\n#endif\n",
     "#if 0\n#elif 0\n#elif 1\nint third;\n#endif\n",
     "#define P(q) q\n#if P(defined NOPE)\nint no;\n#else\nint defined_inside_macro;\n#endif\n",
+    "void f(void){\n  if( a ){\n    b();\n  }else\n#if 1\n    if( x ){\n      y();\n    }else\n#endif\n    /*if( !cond )*/{\n      if( pTask->file2.pFd==0 ){\n        assert( 1 );\n      }\n    }\n}\n",
+    "int a = 1 /* comment */ + 2;\nint b = /* leading */ 3;\n/* only a comment */\nint c = 4; // trailing\nint d = 5;\n",
 ];
 
 fn tokens_of(text: &str) -> Vec<(TokenKind, String)> {

@@ -270,6 +270,10 @@ pub fn lex(src: &[u8]) -> Vec<Token> {
             continue;
         }
         let (kind, end, newlines) = lex_at(src, i);
+        // A comment is not a token: one at the start of a line leaves the next token
+        // the first of the line; one that spans lines makes the next token the first
+        // of its own. The newlines a splice removes inside a token do not.
+        let is_token = kind.is_some();
         if let Some(kind) = kind {
             tokens.push(Token {
                 off: i as u32,
@@ -280,7 +284,11 @@ pub fn lex(src: &[u8]) -> Vec<Token> {
             });
         }
         line += newlines;
-        first = false;
+        if newlines > 0 && !is_token {
+            first = true;
+        } else if is_token {
+            first = false;
+        }
         i = end;
     }
     tokens
@@ -353,6 +361,13 @@ mod tests {
     #[test]
     fn comments_are_dropped() {
         assert_eq!(kinds(b"a /* x */ b // y\n c"), vec![K::Identifier, K::Identifier, K::Identifier]);
+    }
+
+    #[test]
+    fn a_comment_at_the_start_of_a_line_keeps_the_next_token_first() {
+        let tokens = lex(b"/* c */ { x\n/* a\nb */ y // z\nw");
+        let first: Vec<bool> = tokens.iter().map(|token| token.flags & FLAG_STARTS_LINE != 0).collect();
+        assert_eq!(first, [true, false, true, true]);
     }
 
     #[test]

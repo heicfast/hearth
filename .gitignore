@@ -10,3 +10,7 @@ __pycache__/
 results/**/gpucc
 results/**/sqlite.zip
 results/**/sqlite-amalgamation-3470200/
+
+# Crash dumps of local test runs.
+core
+core.[0-9]*

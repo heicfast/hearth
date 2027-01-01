@@ -562,8 +562,10 @@ where
                 continue;
             }
             let (token_line, token_first) = (line, first);
+            let line_before = line;
             let (kind, next) = lex_at(&mut src, len, i, &mut line);
-            if kind != KIND_COMMENT {
+            let is_token = kind != KIND_COMMENT;
+            if is_token {
                 emit(Token {
                     off: i,
                     len: next - i,
@@ -573,7 +575,15 @@ where
                 });
                 count += 1;
             }
-            first = false;
+            // A comment is not a token: one at the start of a line leaves the next
+            // token the first of the line; one that spans lines makes the next token
+            // the first of its own. The newlines a splice removes inside a token do
+            // not.
+            if line > line_before && !is_token {
+                first = true;
+            } else if is_token {
+                first = false;
+            }
             i = next;
         }
         count
@@ -649,6 +659,13 @@ mod tests {
         );
         // The spliced line comment runs over `more`, so `x` is on the third line.
         assert_eq!((tokens[1].line, tokens[2].line, tokens[3].line), (3, 3, 4));
+    }
+
+    #[test]
+    fn a_comment_at_the_start_of_a_line_keeps_the_next_token_first() {
+        let tokens = tokens(b"/* c */ { x\n/* a\nb */ y // z\nw");
+        let first: Vec<bool> = tokens.iter().map(|token| token.flags & crate::FLAG_STARTS_LINE != 0).collect();
+        assert_eq!(first, [true, false, true, true]);
     }
 
     #[test]

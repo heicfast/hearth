@@ -90,6 +90,41 @@ impl Headers for MemoryHeaders {
     }
 }
 
+/// Headers on disk: a quoted name is looked up next to the including file and then
+/// in the search directories; an angled name in the search directories only.
+#[derive(Debug, Default)]
+pub struct DiskHeaders {
+    pub directories: Vec<std::path::PathBuf>,
+}
+
+impl Headers for DiskHeaders {
+    fn resolve(&mut self, name: &str, angled: bool, from: Option<&str>, after: Option<&str>) -> Option<Header> {
+        let read = |path: &std::path::Path, directory: String| {
+            std::fs::read(path).ok().map(|bytes| Header { name: path.to_string_lossy().into_owned(), directory, bytes })
+        };
+        if after.is_none()
+            && let Some(found) = read(std::path::Path::new(name), String::new())
+        {
+            return Some(found);
+        }
+        let mut directories = Vec::new();
+        if !angled {
+            directories.extend(
+                from.and_then(|from| std::path::Path::new(from).parent()).map(|directory| directory.to_path_buf()),
+            );
+        }
+        directories.extend(self.directories.iter().cloned());
+        // With `after`, the search starts in the directory after the one named.
+        let start = after
+            .and_then(|skip| directories.iter().position(|directory| directory.to_string_lossy() == skip))
+            .map_or(0, |position| position + 1);
+        directories.into_iter().skip(start).find_map(|directory| {
+            let path = directory.join(name);
+            read(&path, directory.to_string_lossy().into_owned())
+        })
+    }
+}
+
 /// The directives of a file between its segments of ordinary tokens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Directive {
@@ -299,6 +334,8 @@ pub struct HostContext {
     /// Hide-set nodes: the node before each one and the name it adds.
     hides: Vec<(u32, u64)>,
     macros: HashMap<u64, Macro>,
+    /// The attributes, builtins and features the compiler answers `__has_*` with.
+    supported: Vec<u64>,
     /// The result of the expansion.
     output: Vec<PpToken>,
     /// The results of argument expansions.
@@ -322,6 +359,7 @@ impl HostContext {
             arena: Vec::new(),
             hides: Vec::new(),
             macros: HashMap::new(),
+            supported: Vec::new(),
             output: Vec::new(),
             arguments: Vec::new(),
             counter: 0,
@@ -394,6 +432,18 @@ impl HostContext {
             hide: NO_HIDE,
             space,
         }
+    }
+
+    /// The names `__has_attribute`, `__has_builtin`, `__has_c_attribute`,
+    /// `__has_feature` and `__has_extension` answer true for. The compiler's driver
+    /// sets them to what it implements; none until it does.
+    pub fn set_supported(&mut self, names: &[&str]) {
+        self.supported = names.iter().map(|name| name_hash(name.as_bytes())).collect();
+    }
+
+    /// The number of files the unit reached.
+    pub fn file_count(&self) -> usize {
+        self.files.len()
     }
 
     /// Registers a macro decoded from a `#define` line.
@@ -738,9 +788,20 @@ impl HostContext {
 }
 
 /// Preprocesses a translation unit whose main file is read through `headers` under
-/// `main`. Returns the expansion and the context, for inspection.
+/// `main`, answering every `__has_*` query with false. Returns the expansion and the
+/// context, for inspection.
 pub fn preprocess(headers: Box<dyn Headers>, main: &str) -> Result<(Expansion, HostContext), PpError> {
+    preprocess_with(headers, main, &[])
+}
+
+/// As [`preprocess`], with the names `supported` answering `__has_*` queries.
+pub fn preprocess_with(
+    headers: Box<dyn Headers>,
+    main: &str,
+    supported: &[&str],
+) -> Result<(Expansion, HostContext), PpError> {
     let mut context = HostContext::new(headers, main);
+    context.set_supported(supported);
     for (name, builtin) in BUILTINS {
         context.define_builtin(name, builtin)?;
     }
@@ -962,9 +1023,16 @@ impl Context for HostContext {
                 };
                 u8::from(found).to_string()
             }
-            // The tables of attributes, builtins and features do not exist yet;
-            // every such query is false until they do.
-            Builtin::Has => "0".to_string(),
+            Builtin::Has => {
+                // The operand is a name in parentheses.
+                let operand = operand.ok_or(PpError::InvalidBody { line: at.line })?;
+                let name = self.token_at(operand, 0);
+                let found = name.is_name() && {
+                    let hash = self.name_of(name);
+                    self.supported.contains(&hash)
+                };
+                u8::from(found).to_string()
+            }
         };
         let kind = if text.starts_with('"') { TokenKind::StringLiteral } else { TokenKind::Number };
         self.literal(text.as_bytes(), kind, at)

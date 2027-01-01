@@ -26,7 +26,7 @@ pub const NO_HIDE: u32 = u32::MAX;
 /// Expansions whose rescanning may be in progress at once.
 pub const MAX_FRAMES: usize = 256;
 /// Argument expansions that may be in progress at once.
-pub const MAX_RUNS: usize = 64;
+pub const MAX_RUNS: usize = 32;
 /// Parameters of one macro, the variadic one included.
 pub const MAX_PARAMS: usize = 64;
 /// `__VA_OPT__` groups open at once in one replacement list.
@@ -307,15 +307,15 @@ impl Subst {
 
 #[derive(Debug, Clone, Copy)]
 struct Run {
-    frames: [Frame; MAX_FRAMES],
-    frame_count: usize,
+    /// Where the run's frames begin in the engine's one frame stack.
+    frame_base: usize,
     subst: Option<Subst>,
     /// The run writes the result of the expansion; the others write the storage.
     is_main: bool,
 }
 
 const EMPTY_FRAME: Frame = Frame { list: TokenList::EMPTY, next: 0 };
-const EMPTY_RUN: Run = Run { frames: [EMPTY_FRAME; MAX_FRAMES], frame_count: 0, subst: None, is_main: false };
+const EMPTY_RUN: Run = Run { frame_base: 0, subst: None, is_main: false };
 
 /// What a step of a substitution did.
 enum Flow {
@@ -329,13 +329,17 @@ enum Flow {
 /// One expansion over a context.
 pub struct Expander<C: Context> {
     context: C,
+    /// The frames of every run, the bottom run's first: a run's frames lie above
+    /// the frames of the run that started it, and are dropped when it ends.
+    frames: [Frame; MAX_FRAMES],
+    frame_count: usize,
     runs: [Run; MAX_RUNS],
     run_count: usize,
 }
 
 impl<C: Context> Expander<C> {
     pub fn new(context: C) -> Self {
-        Self { context, runs: [EMPTY_RUN; MAX_RUNS], run_count: 0 }
+        Self { context, frames: [EMPTY_FRAME; MAX_FRAMES], frame_count: 0, runs: [EMPTY_RUN; MAX_RUNS], run_count: 0 }
     }
 
     pub fn context(&self) -> &C {
@@ -349,14 +353,16 @@ impl<C: Context> Expander<C> {
     /// Expands the tokens of `input` completely. Every token of the result went to
     /// [`Context::emit`].
     pub fn expand(&mut self, input: TokenList) -> Result<(), PpError> {
-        self.runs[0] = Run { frames: [EMPTY_FRAME; MAX_FRAMES], frame_count: 1, subst: None, is_main: true };
-        self.runs[0].frames[0] = Frame { list: input, next: 0 };
+        self.frames[0] = Frame { list: input, next: 0 };
+        self.frame_count = 1;
+        self.runs[0] = Run { frame_base: 0, subst: None, is_main: true };
         self.run_count = 1;
         while self.run_count > 0 {
             let top = self.run_count - 1;
             if self.runs[top].subst.is_some() {
                 self.substitute(top)?;
             } else if !self.scan(top)? {
+                self.frame_count = self.runs[top].frame_base;
                 self.run_count -= 1;
             }
         }
@@ -373,24 +379,22 @@ impl<C: Context> Expander<C> {
     /// Consumes the next token of run `run`: the first token of its topmost frame
     /// that has one. Frames without tokens left are dropped.
     fn next_token(&mut self, run: usize) -> Result<Option<PpToken>, PpError> {
-        loop {
-            let state = &mut self.runs[run];
-            let Some(frame) = state.frames[..state.frame_count].last_mut() else {
-                return Ok(None);
-            };
+        let base = self.runs[run].frame_base;
+        while self.frame_count > base {
+            let frame = &mut self.frames[self.frame_count - 1];
             if frame.next < frame.list.len() {
                 let (list, index) = (frame.list, frame.next);
                 frame.next += 1;
-                let token = self.token(list, index);
-                return Ok(Some(token));
+                return Ok(Some(self.token(list, index)));
             }
-            state.frame_count -= 1;
+            self.frame_count -= 1;
         }
+        Ok(None)
     }
 
     /// The token [`Self::next_token`] would return next, left in place.
     fn peek_token(&mut self, run: usize) -> Result<Option<PpToken>, PpError> {
-        for frame in self.runs[run].frames[..self.runs[run].frame_count].iter().rev() {
+        for frame in self.frames[self.runs[run].frame_base..self.frame_count].iter().rev() {
             if frame.next < frame.list.len() {
                 let (list, index) = (frame.list, frame.next);
                 return Ok(Some(self.token(list, index)));
@@ -399,13 +403,15 @@ impl<C: Context> Expander<C> {
         Ok(None)
     }
 
+    /// Pushes a frame onto the stack; the frames above `run`'s base belong to it,
+    /// so this is valid for the top run only.
     fn push_frame(&mut self, run: usize, list: TokenList) -> Result<(), PpError> {
-        let state = &mut self.runs[run];
-        if state.frame_count == MAX_FRAMES {
+        debug_assert_eq!(run + 1, self.run_count, "only the top run pushes frames");
+        if self.frame_count == MAX_FRAMES {
             return Err(PpError::ExpansionTooDeep);
         }
-        state.frames[state.frame_count] = Frame { list, next: 0 };
-        state.frame_count += 1;
+        self.frames[self.frame_count] = Frame { list, next: 0 };
+        self.frame_count += 1;
         Ok(())
     }
 
@@ -597,11 +603,13 @@ impl<C: Context> Expander<C> {
                     if self.run_count == MAX_RUNS {
                         return Err(PpError::ArgumentsTooDeep);
                     }
+                    if self.frame_count == MAX_FRAMES {
+                        return Err(PpError::ExpansionTooDeep);
+                    }
                     let nested = self.run_count;
-                    self.runs[nested].frames[0] = Frame { list: argument, next: 0 };
-                    self.runs[nested].frame_count = 1;
-                    self.runs[nested].subst = None;
-                    self.runs[nested].is_main = false;
+                    self.frames[self.frame_count] = Frame { list: argument, next: 0 };
+                    self.runs[nested] = Run { frame_base: self.frame_count, subst: None, is_main: false };
+                    self.frame_count += 1;
                     self.run_count += 1;
                     self.runs[run].subst = Some(subst);
                     return Ok(());
