@@ -130,8 +130,13 @@ pub const OP_BOUNDS: usize = 11;
 /// frames, reading invocations; and the steps of a substitution.
 pub const OP_SCAN: usize = 12;
 pub const OP_STEP: usize = 13;
+/// Within the scan: starting what a macro's name begins, which collects the
+/// invocation's arguments and starts the substitution; and within that, the
+/// collecting.
+pub const OP_BEGIN: usize = 14;
+pub const OP_COLLECT: usize = 15;
 /// How many kinds there are.
-pub const OP_KINDS: usize = 14;
+pub const OP_KINDS: usize = 16;
 
 /// A worker's account of the context operations it ran: the expanding ticks spent
 /// in each kind, and how many of each kind ran, indexed by [`OP_INPUT`] to

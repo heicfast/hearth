@@ -18,7 +18,7 @@
 use core::mem::MaybeUninit;
 
 use crate::TokenKind;
-use crate::pp::worker::{OP_SCAN, OP_STEP};
+use crate::pp::worker::{OP_BEGIN, OP_COLLECT, OP_SCAN, OP_STEP};
 
 /// `file` of a token whose bytes the preprocessor created: stringizing, pasting or a
 /// builtin's value.
@@ -704,7 +704,10 @@ impl<C: Context> Expander<C> {
                 // The token begins something, and the reading that follows may
                 // leave this frame: its position is stored for it.
                 self.frame_mut(top).next = next;
-                return self.begin(run, token, name.unwrap_or(0), macro_);
+                let started = self.context.now();
+                let begun = self.begin(run, token, name.unwrap_or(0), macro_);
+                self.context.phase(OP_BEGIN, self.context.now().saturating_sub(started));
+                return begun;
             }
             self.frame_mut(top).next = next;
             if next < list.len() {
@@ -723,7 +726,10 @@ impl<C: Context> Expander<C> {
         if let Some(builtin) = macro_.builtin {
             let operand = if builtin.takes_operand() {
                 self.collecting = true;
-                Some(self.operand(run, token)?)
+                let started = self.context.now();
+                let operand = self.operand(run, token)?;
+                self.context.phase(OP_COLLECT, self.context.now().saturating_sub(started));
+                Some(operand)
             } else {
                 None
             };
@@ -749,7 +755,9 @@ impl<C: Context> Expander<C> {
             self.collecting = false;
             return self.output(token, run);
         }
+        let started = self.context.now();
         let mut arguments = self.collect_arguments(run, macro_, token)?;
+        self.context.phase(OP_COLLECT, self.context.now().saturating_sub(started));
         self.collecting = false;
         let hide = self.context.hide_intersect(token.hide, arguments.closing.hide)?;
         let hide = self.context.hide_add(hide, name)?;

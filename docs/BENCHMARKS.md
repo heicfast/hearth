@@ -243,6 +243,8 @@ compare within a run.
 
 The phases of the expansion before the kernels are timed apart in the record from
 `20270101T124015Z-a2-bench` on (`slab`, `lex`, `plan`, `tables` in `steady_ns`), and the
-kernel's own work between its operations by phase (`op_ticks` at indices `OP_SCAN` and
-`OP_STEP`): the scan over a run's frames is 55% of a task's ticks, the steps of a
-substitution 34%, the timed operations a tenth.
+kernel's own work between its operations by phase (`op_ticks` from index `OP_SCAN` on):
+the scan over a run's frames is 55% of a task's ticks, the steps of a substitution
+34%, the timed operations a tenth. From the next commit the scan's starting of an
+invocation (`OP_BEGIN`) and its collecting of the arguments (`OP_COLLECT`) are timed
+apart as well; no run has carried them yet.
