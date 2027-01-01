@@ -1,0 +1,93 @@
+{
+  "schema": 1,
+  "label": "ad-hoc",
+  "environment": {
+    "device_ordinal": 0,
+    "device_name": "Tesla T4",
+    "compute_capability": "sm_75",
+    "multiprocessors": 40,
+    "driver_version": 13000,
+    "kernel_target": "sm_75",
+    "ptx_isa": "7.0",
+    "host": "linux x86_64",
+    "rustc": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+    "commit": "1cb2ebc"
+  },
+  "results": [
+    {
+      "bytes": 65536,
+      "lock_ns": 1176371,
+      "host_copy_ns": 4825,
+      "pageable_htod_ns": 32132,
+      "pageable_dtoh_ns": 26132,
+      "pinned_htod_ns": 12502,
+      "pinned_dtoh_ns": 11150,
+      "least": {
+        "pageable_htod_ns": 30099,
+        "pageable_dtoh_ns": 24937,
+        "pinned_htod_ns": 12231,
+        "pinned_dtoh_ns": 11032
+      }
+    },
+    {
+      "bytes": 262144,
+      "lock_ns": 876927,
+      "host_copy_ns": 17111,
+      "pageable_htod_ns": 74680,
+      "pageable_dtoh_ns": 79176,
+      "pinned_htod_ns": 28504,
+      "pinned_dtoh_ns": 26115,
+      "least": {
+        "pageable_htod_ns": 73751,
+        "pageable_dtoh_ns": 77750,
+        "pinned_htod_ns": 28270,
+        "pinned_dtoh_ns": 25969
+      }
+    },
+    {
+      "bytes": 1048576,
+      "lock_ns": 871340,
+      "host_copy_ns": 610103,
+      "pageable_htod_ns": 288256,
+      "pageable_dtoh_ns": 304206,
+      "pinned_htod_ns": 92107,
+      "pinned_dtoh_ns": 86252,
+      "least": {
+        "pageable_htod_ns": 278796,
+        "pageable_dtoh_ns": 295004,
+        "pinned_htod_ns": 91871,
+        "pinned_dtoh_ns": 85995
+      }
+    },
+    {
+      "bytes": 4194304,
+      "lock_ns": 2130843,
+      "host_copy_ns": 2857746,
+      "pageable_htod_ns": 696913,
+      "pageable_dtoh_ns": 1009291,
+      "pinned_htod_ns": 347301,
+      "pinned_dtoh_ns": 327455,
+      "least": {
+        "pageable_htod_ns": 683327,
+        "pageable_dtoh_ns": 1003497,
+        "pinned_htod_ns": 346636,
+        "pinned_dtoh_ns": 325360
+      }
+    },
+    {
+      "bytes": 16777216,
+      "lock_ns": 9096200,
+      "host_copy_ns": 11602684,
+      "pageable_htod_ns": 2488191,
+      "pageable_dtoh_ns": 3820528,
+      "pinned_htod_ns": 1364418,
+      "pinned_dtoh_ns": 1282484,
+      "least": {
+        "pageable_htod_ns": 2473721,
+        "pageable_dtoh_ns": 3774933,
+        "pinned_htod_ns": 1363295,
+        "pinned_dtoh_ns": 1281941
+      }
+    }
+  ]
+}

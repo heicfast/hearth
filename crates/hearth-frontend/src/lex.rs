@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use hearth_abi::{LEX_BLOCK, LEX_CHUNK, LEX_STATUS_TOKEN_OVERFLOW, LexParams, Token};
 use hearth_gpu::{Context, DeviceBuffer, Event, Function, Module};
 
-use crate::staging::Staging;
+use crate::staging::{PinnedSlice, Staging};
 
 /// Probe kernels that isolate cost components of the region walkers.
 pub const PROBE_NAMES: [&str; 4] =
@@ -315,7 +315,10 @@ pub struct LexCount {
 
 #[derive(Debug)]
 pub struct LexOutput {
-    pub tokens: Vec<Token>,
+    /// The tokens, in the page-locked memory the lexer copied them into; they stay
+    /// readable until the output is dropped, and a lexing made while it is still
+    /// alive takes a buffer of its own. Offsets in `tokens` are into `slab`.
+    pub tokens: PinnedSlice<Token>,
     /// Offsets in `tokens` are into the slab the files were laid out in.
     pub slab: Slab,
     pub warnings: Vec<LexWarning>,
@@ -371,7 +374,8 @@ impl Slab {
 
 #[derive(Debug)]
 pub struct BenchRun {
-    pub tokens: Vec<Token>,
+    /// The tokens of the last iteration, in the lexer's page-locked memory.
+    pub tokens: PinnedSlice<Token>,
     /// Wall time of the kernel launches plus synchronisation, one per iteration.
     pub samples: Vec<Duration>,
     /// Wall-clock time (milliseconds since the Unix epoch) at the start of each
@@ -751,9 +755,7 @@ impl GpuLexer {
         self.scratch.counters.upload(&[0u32; 2])?;
         self.scratch.file_starts.upload_prefix(&slab.starts)?;
         if len != 0 {
-            let context = Arc::clone(&self.context);
-            let staged = self.scratch.host_source.stage(&context, &slab.bytes)?;
-            self.scratch.source.upload_prefix(staged)?;
+            self.scratch.host_source.upload_from(&self.context, &slab.bytes, &self.scratch.source)?;
         }
         self.files = slab.starts.len() as u32;
         Ok(len)
@@ -815,15 +817,12 @@ impl GpuLexer {
     /// small the status carries the overflow and the caller reports it.
     /// Downloads the tokens of the last lexing: `count` of them, as far as the
     /// buffer holds.
-    /// The tokens of the input lexed last, copied from the device into page-locked
-    /// memory and from there into a vector of `count` elements.
-    fn download_tokens(&mut self, count: u32) -> Result<Vec<Token>> {
-        let context = Arc::clone(&self.context);
+    /// The tokens of the input lexed last, as one transfer from the device into the
+    /// lexer's page-locked memory: at most `count`, which the status check has made
+    /// the token count.
+    fn download_tokens(&self, count: u32) -> Result<PinnedSlice<Token>> {
         let available = self.scratch.tokens.len().min(count as usize);
-        let staged = self.scratch.host_tokens.receive(&context, &self.scratch.tokens, available)?;
-        let mut tokens = vec![Token::EMPTY; count as usize];
-        tokens[..available].copy_from_slice(staged);
-        Ok(tokens)
+        Ok(self.scratch.host_tokens.receive(&self.context, &self.scratch.tokens, available)?)
     }
 
     /// The status word of the last lexing's kernels.

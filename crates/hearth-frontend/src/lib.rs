@@ -29,4 +29,4 @@ pub use pp_workers::{
     ExpandError, Layout, MAX_ROUNDS, NO_TOKEN, RETRY_WORKERS, Run, TaskOutput, Verdict, WORKER_STACK, WORKERS,
     WorkerCapacity, WorkerData, accepted, cuts, judge, macro_at, pack_offsets, tasks, unsettled, worker_data,
 };
-pub use staging::Staging;
+pub use staging::{PinnedSlice, Staging};

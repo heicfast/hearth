@@ -20,7 +20,6 @@ use crate::pp_workers::{
     ExpandError, Layout, MAX_ROUNDS, NO_TOKEN, RETRY_WORKERS, Run, TaskOutput, WORKER_STACK, WORKERS, WorkerCapacity,
     WorkerData, accepted, pack_offsets, tasks, unsettled, worker_data,
 };
-use crate::staging::Staging;
 
 /// Entry names of the directive pass, in launch order.
 pub const DECODE_KERNEL_NAMES: [&str; 3] =
@@ -275,7 +274,7 @@ impl GpuPreprocessor {
         Ok(Decoded {
             slab,
             token_count: tokens as u32,
-            tokens: host_tokens,
+            tokens: host_tokens.to_vec(),
             directives,
             params: params_out,
             hashes_head,
@@ -747,10 +746,6 @@ struct WorkerScratch {
     arena_offsets: Grown<u32>,
     packed_tokens: Grown<PpToken>,
     packed_arena: Grown<u8>,
-    /// Where a wave's packed outputs land on the host, in one transfer each, before
-    /// they are copied into the expansion's arrays.
-    host_tokens: Staging<PpToken>,
-    host_arena: Staging<u8>,
     work: Grown<PpToken>,
     output: Grown<PpToken>,
     arguments: Grown<PpToken>,
@@ -814,8 +809,6 @@ impl WorkerScratch {
             arena_offsets: Grown::new(context)?,
             packed_tokens: Grown::new(context)?,
             packed_arena: Grown::new(context)?,
-            host_tokens: Staging::new(context)?,
-            host_arena: Staging::new(context)?,
             work: Grown::new(context)?,
             output: Grown::new(context)?,
             arguments: Grown::new(context)?,
@@ -1293,11 +1286,12 @@ impl GpuPreprocessor {
                 wave.gather_ns = nanos(part.elapsed());
                 let part = Instant::now();
                 if token_total + arena_total > 0 {
-                    let WorkerScratch { packed_tokens, packed_arena, host_tokens, host_arena, .. } = scratch;
-                    let staged_tokens = host_tokens.receive(&context, &packed_tokens.buffer, token_total as usize)?;
-                    let staged_spellings = host_arena.receive(&context, &packed_arena.buffer, arena_total as usize)?;
-                    outputs[tokens_from..].copy_from_slice(staged_tokens);
-                    spellings[spellings_from..].copy_from_slice(staged_spellings);
+                    // Straight into the expansion's arrays, which are warm from the
+                    // expansion before: a copy through page-locked memory would cost
+                    // more on the host than it saves on the bus at a wave's size.
+                    let (tokens, spellings) = (&mut outputs[tokens_from..], &mut spellings[spellings_from..]);
+                    scratch.packed_tokens.buffer.download_prefix(tokens)?;
+                    scratch.packed_arena.buffer.download_prefix(spellings)?;
                 }
                 wave.packed_ns = nanos(part.elapsed());
                 let part = Instant::now();

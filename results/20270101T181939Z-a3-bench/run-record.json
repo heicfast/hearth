@@ -1,0 +1,29 @@
+{
+ "run_id": "20270101T181939Z-a3-bench",
+ "account": 3,
+ "username": "heicjpg",
+ "commit": "1cb2ebc",
+ "snapshot_match": true,
+ "config": {
+  "mode": "bench",
+  "inputs": [
+   "tests/data/boundary.c",
+   "tests/data/boundary_offsets.c",
+   "tests/data/comments_literals.c",
+   "tests/data/whitespace_runs.c",
+   "tests/data/realistic.c:1",
+   "tests/data/realistic.c:4",
+   "tests/data/realistic.c:16",
+   "tests/data/realistic.c:64",
+   "tests/data/realistic.c:256"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "20270101T181939Z-a3-bench",
+  "commit": "1cb2ebc",
+  "count": false
+ },
+ "status": "COMPLETE",
+ "wall_seconds": 276.6,
+ "runner_seconds": 377.4
+}
