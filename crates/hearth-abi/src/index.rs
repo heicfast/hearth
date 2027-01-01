@@ -192,7 +192,8 @@ pub struct IndexParams {
     pub block_depth: *mut u32,
     pub block_candidates: *mut u32,
     /// Per block of [`crate::index::BLOCK`] tokens and per nesting below
-    /// [`MAX_NESTING`]: the last token of the block at that nesting, or [`NO_TOKEN`].
+    /// [`MAX_NESTING`]: the last token of the block at that nesting, its index and
+    /// one; zero when the block has no token at the nesting.
     pub open_table: *mut u32,
     /// The errors found, as the `INDEX_` flags; zero before the first kernel.
     pub status: *mut u32,
