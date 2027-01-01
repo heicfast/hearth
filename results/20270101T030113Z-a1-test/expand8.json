@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "path": "/tmp/hearth/tests/data/macros.c",
+  "range": 8,
+  "segments": 2,
+  "tasks": 31,
+  "rounds": 9,
+  "tokens": 247,
+  "differences": [],
+  "difference_count": 0,
+  "device_ns": {
+    "upload_ns": 13377140,
+    "kernels_ns": 1122430071,
+    "download_ns": 1521994,
+    "total_ns": 1137447539
+  },
+  "walk_ns": 96,
+  "ok": true
+}

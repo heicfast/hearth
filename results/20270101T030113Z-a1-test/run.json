@@ -1,0 +1,425 @@
+{
+ "config": {
+  "mode": "test",
+  "inputs": [
+   "tests/data/boundary.c",
+   "tests/data/boundary_offsets.c",
+   "tests/data/comments_literals.c",
+   "tests/data/whitespace_runs.c"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "pass-c-timing",
+  "commit": "981dcb4"
+ },
+ "steps": {
+  "host-tests": 35.8,
+  "build": 10.6,
+  "bench": 8.9,
+  "slab": 0.8,
+  "decode": 0.9,
+  "expand8": 2.4,
+  "expand64": 0.8,
+  "expand-input": 0.6
+ },
+ "snapshot": {
+  "run_id": "20270101T030113Z-a1-test",
+  "commit": "981dcb4",
+  "sha256": "393cc89a6a66ab053f330f5e08b319a6a8af68fdfbc2042a528686fd2014d0dd"
+ },
+ "gpus": [
+  "name, memory.total [MiB], compute_cap, driver_version",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04"
+ ],
+ "clocks": {
+  "bench": {
+   "rows": 34,
+   "states": {
+    "1590 MHz, reasons none": 16,
+    "585 MHz, reasons none": 10,
+    "915 MHz, reasons none": 7,
+    "300 MHz, reasons gpu-idle": 1
+   },
+   "power_w": [
+    9.86,
+    43.15
+   ],
+   "temperature_c": [
+    46,
+    51
+   ]
+  },
+  "slab": {
+   "rows": 3,
+   "states": {
+    "1590 MHz, reasons none": 3
+   },
+   "power_w": [
+    35.33,
+    39.16
+   ],
+   "temperature_c": [
+    51,
+    51
+   ]
+  },
+  "decode": {
+   "rows": 3,
+   "states": {
+    "1590 MHz, reasons none": 3
+   },
+   "power_w": [
+    35.5,
+    36.19
+   ],
+   "temperature_c": [
+    51,
+    51
+   ]
+  },
+  "expand8": {
+   "rows": 9,
+   "states": {
+    "1590 MHz, reasons none": 5,
+    "1335 MHz, reasons none": 1,
+    "1245 MHz, reasons none": 1,
+    "1140 MHz, reasons none": 1,
+    "1080 MHz, reasons none": 1
+   },
+   "power_w": [
+    30.12,
+    41.01
+   ],
+   "temperature_c": [
+    51,
+    52
+   ]
+  },
+  "expand64": {
+   "rows": 3,
+   "states": {
+    "1590 MHz, reasons none": 3
+   },
+   "power_w": [
+    35.7,
+    39.43
+   ],
+   "temperature_c": [
+    52,
+    52
+   ]
+  },
+  "expand-input": {
+   "rows": 3,
+   "states": {
+    "1590 MHz, reasons none": 2,
+    "1335 MHz, reasons none": 1
+   },
+   "power_w": [
+    32.38,
+    36.0
+   ],
+   "temperature_c": [
+    52,
+    52
+   ]
+  }
+ },
+ "stable": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+ "nightly": "rustc 1.103.0-nightly (543beefeb 2026-12-28)",
+ "slab": {
+  "schema": 1,
+  "files": [
+   {
+    "path": "tests/data/boundary.c",
+    "bytes": 4065,
+    "tokens": 397,
+    "mismatches": 0,
+    "mismatch_details": []
+   },
+   {
+    "path": "tests/data/boundary_offsets.c",
+    "bytes": 67752,
+    "tokens": 2144,
+    "mismatches": 0,
+    "mismatch_details": []
+   },
+   {
+    "path": "tests/data/comments_literals.c",
+    "bytes": 4880,
+    "tokens": 336,
+    "mismatches": 0,
+    "mismatch_details": []
+   },
+   {
+    "path": "tests/data/whitespace_runs.c",
+    "bytes": 11303,
+    "tokens": 156,
+    "mismatches": 0,
+    "mismatch_details": []
+   }
+  ],
+  "stage_differences": [],
+  "warnings": [
+   "UnterminatedComment { file: 0 }",
+   "UnterminatedComment { file: 2 }"
+  ],
+  "expected_warnings": [
+   "UnterminatedComment { file: 0 }",
+   "UnterminatedComment { file: 2 }"
+  ],
+  "single_call_ns": {
+   "upload_ns": 203231,
+   "kernels_ns": 687179,
+   "download_ns": 41704,
+   "total_ns": 932525
+  },
+  "samples_ns": [],
+  "kernels": [],
+  "ok": true
+ },
+ "decode": {
+  "schema": 1,
+  "files": [
+   {
+    "path": "tests/data/boundary.c",
+    "bytes": 4065,
+    "directives": 3
+   },
+   {
+    "path": "tests/data/boundary_offsets.c",
+    "bytes": 67752,
+    "directives": 32
+   },
+   {
+    "path": "tests/data/comments_literals.c",
+    "bytes": 4880,
+    "directives": 0
+   },
+   {
+    "path": "tests/data/whitespace_runs.c",
+    "bytes": 11303,
+    "directives": 0
+   }
+  ],
+  "directives": 35,
+  "differences": [],
+  "difference_count": 0,
+  "lex_ns": {
+   "upload_ns": 955246,
+   "kernels_ns": 44543,
+   "download_ns": 41550,
+   "total_ns": 1075167
+  },
+  "decode_ns": {
+   "upload_ns": 0,
+   "kernels_ns": 44543,
+   "download_ns": 41550,
+   "total_ns": 1075737
+  },
+  "hashes_head": [
+   307,
+   332,
+   340,
+   1133,
+   1134,
+   1135,
+   1136,
+   1137,
+   1138,
+   1139,
+   1140,
+   1141,
+   1142,
+   1143,
+   1144,
+   1145
+  ],
+  "block_counts": [
+   0,
+   3,
+   0,
+   0,
+   32,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "ok": true
+ },
+ "expand_memcheck": true,
+ "expand8": {
+  "schema": 1,
+  "path": "/tmp/hearth/tests/data/macros.c",
+  "range": 8,
+  "segments": 2,
+  "tasks": 31,
+  "rounds": 9,
+  "tokens": 247,
+  "differences": [],
+  "difference_count": 0,
+  "device_ns": {
+   "upload_ns": 13377140,
+   "kernels_ns": 1122430071,
+   "download_ns": 1521994,
+   "total_ns": 1137447539
+  },
+  "walk_ns": 96,
+  "ok": true
+ },
+ "expand64": {
+  "schema": 1,
+  "path": "/tmp/hearth/tests/data/macros.c",
+  "range": 64,
+  "segments": 2,
+  "tasks": 5,
+  "rounds": 2,
+  "tokens": 247,
+  "differences": [],
+  "difference_count": 0,
+  "device_ns": {
+   "upload_ns": 1262722,
+   "kernels_ns": 7582194,
+   "download_ns": 110841,
+   "total_ns": 8972297
+  },
+  "walk_ns": 126,
+  "ok": true
+ },
+ "expand-input": {
+  "schema": 1,
+  "path": "/tmp/hearth/tests/data/boundary.c",
+  "range": 16,
+  "segments": 2,
+  "tasks": 24,
+  "rounds": 1,
+  "tokens": 359,
+  "differences": [],
+  "difference_count": 0,
+  "device_ns": {
+   "upload_ns": 1596183,
+   "kernels_ns": 2381273,
+   "download_ns": 228978,
+   "total_ns": 4221075
+  },
+  "walk_ns": 178,
+  "ok": true
+ },
+ "comparison": null,
+ "overflow_reported": true,
+ "bench_clock_mhz": [
+  {
+   "path": "tests/data/boundary.c:1",
+   "per_sample": [
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590
+   ]
+  },
+  {
+   "path": "tests/data/boundary_offsets.c:1",
+   "per_sample": [
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590
+   ]
+  },
+  {
+   "path": "tests/data/comments_literals.c:1",
+   "per_sample": [
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590
+   ]
+  },
+  {
+   "path": "tests/data/whitespace_runs.c:1",
+   "per_sample": [
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590
+   ]
+  }
+ ],
+ "verification_mismatches": [
+  0,
+  0,
+  0,
+  0
+ ],
+ "ok": true,
+ "wall_seconds": 206.3
+}

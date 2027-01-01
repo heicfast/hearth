@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "path": "/tmp/hearth/tests/data/boundary.c",
+  "range": 16,
+  "segments": 2,
+  "tasks": 24,
+  "rounds": 1,
+  "tokens": 359,
+  "differences": [],
+  "difference_count": 0,
+  "device_ns": {
+    "upload_ns": 1596183,
+    "kernels_ns": 2381273,
+    "download_ns": 228978,
+    "total_ns": 4221075
+  },
+  "walk_ns": 178,
+  "ok": true
+}
