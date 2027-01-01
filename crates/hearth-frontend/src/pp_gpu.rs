@@ -1177,13 +1177,22 @@ impl GpuPreprocessor {
                 wave.arena_bytes = arena_total;
                 wave.host_ns = nanos(part.elapsed());
                 let part = Instant::now();
-                // The packed outputs land at the end of the expansion's buffers, whose
-                // room is reserved first: the buffers are then written once.
+                // The packed outputs land at the end of the expansion's buffers. Their
+                // room is taken once, after the first wave: what the wave kept, over
+                // the tasks it ran of all of them, says how large the expansion is,
+                // and a third is added. A buffer that grew at every wave copied
+                // itself and faulted its new pages in each time.
                 let tokens_from = outputs.len();
                 let spellings_from = spellings.len();
                 if token_total + arena_total > 0 {
-                    outputs.reserve(token_total as usize);
-                    spellings.reserve(arena_total as usize);
+                    let (room_tokens, room_arena) = if waves.is_empty() {
+                        let whole = |kept: u32| u64::from(kept) * tasks.len() as u64 / chunk.len() as u64;
+                        (whole(token_total) * 4 / 3, whole(arena_total) * 4 / 3)
+                    } else {
+                        (u64::from(token_total), u64::from(arena_total))
+                    };
+                    outputs.reserve(room_tokens as usize);
+                    spellings.reserve(room_arena as usize);
                     scratch.token_offsets.upload(&context, &token_offsets)?;
                     scratch.arena_offsets.upload(&context, &arena_offsets)?;
                     scratch.packed_tokens.ensure(&context, token_total as usize)?;
