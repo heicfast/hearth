@@ -1,0 +1,132 @@
+{
+  "schema": 3,
+  "path": "/kaggle/working/sqlite-amalgamation-3470200/sqlite3.c",
+  "range": 1024,
+  "segments": 4104,
+  "tokens": 688156,
+  "walk_ns": 3098434120,
+  "variants": [
+    {
+      "max_registers": 0,
+      "workers": 10240,
+      "tasks": 4738,
+      "rounds": 4,
+      "differences": [],
+      "difference_count": 0,
+      "device_ns": {
+        "upload_ns": 114230481,
+        "kernels_ns": 158791859,
+        "download_ns": 199812226,
+        "total_ns": 479299652
+      },
+      "steady_ns": {
+        "upload_ns": 54812530,
+        "kernels_ns": 109175857,
+        "download_ns": 129099290,
+        "total_ns": 299334034
+      },
+      "init_ticks": 4052032880,
+      "expand_ticks": 154134838455,
+      "op_ticks": [
+        2258128747,
+        1210018587,
+        696151719,
+        4048260520,
+        1765079464
+      ],
+      "ops": [
+        1157343,
+        491726,
+        373938,
+        880343,
+        1612646
+      ],
+      "retries": 40,
+      "kernel": {
+        "registers": 255,
+        "local_bytes": 22544,
+        "shared_bytes": 0,
+        "max_threads_per_block": 256,
+        "blocks_per_multiprocessor": 1
+      },
+      "overflows": {
+        "failed": 41,
+        "work": 41
+      },
+      "waves": [
+        {
+          "tasks": 4738,
+          "kept": 4615,
+          "retried": 40,
+          "retried_alone": 1,
+          "tokens": 640896,
+          "arena_bytes": 18949,
+          "kernel_ns": 118254024,
+          "reports_ns": 596224,
+          "retries_ns": 171233315,
+          "host_ns": 12679722,
+          "alloc_ns": 10420734,
+          "gather_ns": 329601,
+          "packed_ns": 3304736,
+          "expand_ticks": 150345578329,
+          "max_expand_ticks": 151031460
+        },
+        {
+          "tasks": 83,
+          "kept": 83,
+          "retried": 0,
+          "retried_alone": 0,
+          "tokens": 28060,
+          "arena_bytes": 588,
+          "kernel_ns": 32023475,
+          "reports_ns": 24568,
+          "retries_ns": 2398,
+          "host_ns": 340399,
+          "alloc_ns": 81342,
+          "gather_ns": 24298,
+          "packed_ns": 200564,
+          "expand_ticks": 3756420221,
+          "max_expand_ticks": 50207477
+        },
+        {
+          "tasks": 3,
+          "kept": 3,
+          "retried": 0,
+          "retried_alone": 0,
+          "tokens": 1975,
+          "arena_bytes": 15,
+          "kernel_ns": 6407155,
+          "reports_ns": 15802,
+          "retries_ns": 640,
+          "host_ns": 209240,
+          "alloc_ns": 15217,
+          "gather_ns": 15516,
+          "packed_ns": 32337,
+          "expand_ticks": 29678886,
+          "max_expand_ticks": 9892962
+        },
+        {
+          "tasks": 1,
+          "kept": 1,
+          "retried": 0,
+          "retried_alone": 0,
+          "tokens": 482,
+          "arena_bytes": 5,
+          "kernel_ns": 2108864,
+          "reports_ns": 10445,
+          "retries_ns": 329,
+          "host_ns": 230957,
+          "alloc_ns": 9755,
+          "gather_ns": 11360,
+          "packed_ns": 19469,
+          "expand_ticks": 3161019,
+          "max_expand_ticks": 3161019
+        }
+      ],
+      "ok": true
+    }
+  ],
+  "differences": [],
+  "difference_count": 0,
+  "ok": true
+}

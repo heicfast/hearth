@@ -818,7 +818,7 @@ impl<C: Context> Expander<C> {
             context.truncate_work(own_end);
             for index in results..context.arguments_len() {
                 let token = context.argument(index);
-                context.push(token)?;
+                Self::push_settled(context, &subst, token)?;
             }
             context.truncate_arguments(results);
             subst.pending = None;
@@ -836,7 +836,6 @@ impl<C: Context> Expander<C> {
                 (Flow::Continue, next_ahead) => ahead = next_ahead,
                 (Flow::Finished, _) => {
                     let result = TokenList::Generated { start: subst.out_start, end: context.generated_len() };
-                    Self::finish(context, result, &subst)?;
                     context.drop_bounds(subst.bounds);
                     runs[run].subst = None;
                     if *frame_count == MAX_FRAMES {
@@ -922,14 +921,14 @@ impl<C: Context> Expander<C> {
                 .ok_or(PpError::InvalidBody { line: current.line })?;
             subst.next += 1;
             let string = context.stringize(argument(context, subst, parameter), current)?;
-            context.push(string)?;
+            Self::push_settled(context, subst, string)?;
             return Ok((Flow::Continue, None));
         }
         if let Some(parameter) = parameter {
             let list = argument(context, subst, parameter);
             if after.is_some_and(|after| after.is(TokenKind::HashHash)) {
                 // Pasting uses the argument as written.
-                return Self::copy(context, list).map(|flow| (flow, None));
+                return Self::copy(context, subst, list).map(|flow| (flow, None));
             }
             if list.is_empty() {
                 return Ok((Flow::Continue, after.map(|token| (after_index, token))));
@@ -980,7 +979,7 @@ impl<C: Context> Expander<C> {
             }
             return Ok((Flow::Continue, None));
         }
-        context.push(current)?;
+        Self::push_settled(context, subst, current)?;
         // The token after this one is read next, unless the step moved past it.
         Ok((Flow::Continue, after.filter(|_| subst.next == after_index).map(|token| (after_index, token))))
     }
@@ -1001,10 +1000,10 @@ impl<C: Context> Expander<C> {
         (variadic == macro_.parameters.len() && hash == VA_ARGS_HASH).then_some(variadic)
     }
 
-    fn copy(context: &mut C, tokens: TokenList) -> Result<Flow, PpError> {
+    fn copy(context: &mut C, subst: &Subst, tokens: TokenList) -> Result<Flow, PpError> {
         for index in 0..tokens.len() {
             let token = token(context, tokens, index);
-            context.push(token)?;
+            Self::push_settled(context, subst, token)?;
         }
         Ok(Flow::Continue)
     }
@@ -1020,7 +1019,7 @@ impl<C: Context> Expander<C> {
         Self::paste_onto_last(context, subst, first)?;
         while index < argument.len() {
             let token = token(context, argument, index);
-            context.push(token)?;
+            Self::push_settled(context, subst, token)?;
             index += 1;
         }
         Ok(Flow::Continue)
@@ -1033,7 +1032,7 @@ impl<C: Context> Expander<C> {
         let last = context.generated_len();
         if last <= subst.out_start {
             // Nothing has been output yet: the right operand stands alone.
-            return context.push(right);
+            return Self::push_settled(context, subst, right);
         }
         let left = context.generated(last - 1);
         // The error names the invocation, not the definition the tokens came from.
@@ -1046,23 +1045,22 @@ impl<C: Context> Expander<C> {
             (NO_HIDE, hide) | (hide, NO_HIDE) => hide,
             _ => context.hide_intersect(left.hide, right.hide)?,
         };
-        context.replace(last - 1, pasted.with_hide(hide));
+        let settled = Self::settle(context, subst, pasted.with_hide(hide))?;
+        context.replace(last - 1, settled);
         Ok(())
     }
 
-    /// Completes a substitution's result: every token carries the invocation's line
-    /// and the substitution's hide set.
-    /// Paths that are warm on a host, where every access is a cache hit, and cold on a
-    /// GPU, where their locals would hold registers from the hot path all the while.
-    #[cfg_attr(feature = "device", inline(never))]
-    fn finish(context: &mut C, result: TokenList, subst: &Subst) -> Result<(), PpError> {
-        let TokenList::Generated { start, end } = result else { return Ok(()) };
-        for index in start..end {
-            let token = context.generated(index);
-            let merged = if token.hide == NO_HIDE { subst.hide } else { context.hide_union(token.hide, subst.hide)? };
-            context.replace(index, PpToken { line: subst.line, ..token.with_hide(merged) });
-        }
-        Ok(())
+    /// Sends a token into the substitution's output, settled as [`Self::settle`] does.
+    fn push_settled(context: &mut C, subst: &Subst, token: PpToken) -> Result<(), PpError> {
+        let settled = Self::settle(context, subst, token)?;
+        context.push(settled)
+    }
+
+    /// A token on its way into the substitution's output: it carries the invocation's
+    /// line, and the substitution's hide set joined to its own.
+    fn settle(context: &mut C, subst: &Subst, token: PpToken) -> Result<PpToken, PpError> {
+        let merged = if token.hide == NO_HIDE { subst.hide } else { context.hide_union(token.hide, subst.hide)? };
+        Ok(PpToken { line: subst.line, ..token.with_hide(merged) })
     }
 }
 
