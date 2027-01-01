@@ -1,0 +1,43 @@
+========= COMPUTE-SANITIZER
+{
+  "schema": 1,
+  "path": "/kaggle/working/sqlite-amalgamation-3470200/sqlite3.c",
+  "tokens": 688156,
+  "bodies": 2544,
+  "records": 303964,
+  "host_ns": 40407051,
+  "regions": 410366136,
+  "kernels": [
+    "hearth_body_read"
+  ],
+  "clock": {
+    "policy": "any",
+    "settled_mhz": 690,
+    "waited_ms": 0,
+    "first": [
+      690,
+      1590
+    ],
+    "steady": [
+      1590,
+      1590
+    ]
+  },
+  "ok": true,
+  "differences": [],
+  "calls": [
+    {
+      "upload_ns": 13900732,
+      "kernel_ns": 5078985383,
+      "download_ns": 341347112,
+      "total_ns": 5434234061
+    },
+    {
+      "upload_ns": 8037823,
+      "kernel_ns": 4965322392,
+      "download_ns": 339980721,
+      "total_ns": 5313341777
+    }
+  ]
+}
+========= ERROR SUMMARY: 0 errors

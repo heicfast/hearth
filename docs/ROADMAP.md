@@ -161,7 +161,8 @@ walk is the reference for the GPU passes.
       `20270101T222633Z-a3-test` faulted on 8-byte stores 4 bytes off alignment: a
       region's size was not a multiple of the records' alignment, so the region after
       it began misaligned; `Layout::of` now aligns every table and rounds a region's
-      size up (`docs/review/2027-01-02-device-bodies.md`).
+      size up (`docs/review/2027-01-02-device-bodies.md`). The rerun
+      `20270101T224013Z-a1-test` passed whole: 0 errors, no record differing.
 
 ## M4 — Parser to IR
 
