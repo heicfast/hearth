@@ -1243,6 +1243,12 @@ fn matching_paren(mut token: impl FnMut(u32) -> PpToken, open: u32, len: u32) ->
 }
 
 impl<C: Context + ?Sized> Context for &mut C {
+    fn now(&self) -> u64 {
+        (**self).now()
+    }
+    fn phase(&mut self, phase: usize, ticks: u64) {
+        (**self).phase(phase, ticks)
+    }
     fn input(&mut self, index: u32) -> PpToken {
         (**self).input(index)
     }
