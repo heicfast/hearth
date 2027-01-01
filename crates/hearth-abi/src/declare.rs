@@ -426,6 +426,21 @@ keywords! {
     TYPEOF_GNU = b"__typeof__", TYPEOF_GNU2 = b"__typeof", VOLATILE_GNU = b"__volatile__",
 }
 
+/// `__const__`, `__const`, `__inline__`, `__inline`, `__signed__` and `__signed`: the
+/// spellings GCC adds to `const`, `inline` and `signed`, each with the word it means.
+const SYNONYMS: [(u64, u8); 6] = [
+    (name_hash(b"__const__"), CONST_WORD),
+    (name_hash(b"__const"), CONST_WORD),
+    (name_hash(b"__inline__"), INLINE_WORD),
+    (name_hash(b"__inline"), INLINE_WORD),
+    (name_hash(b"__signed__"), SIGNED_WORD),
+    (name_hash(b"__signed"), SIGNED_WORD),
+];
+
+const CONST_WORD: u8 = 0;
+const INLINE_WORD: u8 = 1;
+const SIGNED_WORD: u8 = 2;
+
 /// The identifiers that qualify a type as the lexer reads them, with the `QUAL_` flag
 /// of each.
 const QUALIFIER_WORDS: [(u64, u8); 5] = [
@@ -700,6 +715,12 @@ impl<C: Context> Parser<'_, C> {
                         specs.storage |= if name == EXTENSION { 0 } else { THREAD_LOCAL };
                     } else if name == NORETURN {
                         specs.function |= 2;
+                    } else if let Some(&(_, word)) = SYNONYMS.iter().find(|(spelling, _)| *spelling == name) {
+                        match word {
+                            CONST_WORD => specs.qualifiers |= QUAL_CONST,
+                            INLINE_WORD => specs.function |= 1,
+                            _ => specs.signed = true,
+                        }
                     } else if let Some((_, flag)) = QUALIFIER_WORDS.iter().find(|(spelling, _)| *spelling == name) {
                         specs.qualifiers |= flag;
                     } else if name == INT128 {
@@ -1032,6 +1053,7 @@ impl<C: Context> Parser<'_, C> {
             })?;
         }
         self.asm_name()?;
+        self.attributes()?;
         // The declarator names a function when the layer around every other ends in
         // a parameter list.
         let function = last == Some(SuffixKind::Function);
@@ -1080,6 +1102,20 @@ impl<C: Context> Parser<'_, C> {
         let specs = self.specifiers()?;
         let declarators = self.context.len(Table::InitDeclarators);
         let mut count = 0u32;
+        // A specifier list may stand alone: a structure, union or enumeration defined
+        // with nothing declared beside it.
+        if self.take(TokenKind::Semicolon) {
+            let span = Span { start, end: self.at };
+            return Ok(Declaration {
+                kind: DeclarationKind::Declared,
+                span,
+                specs,
+                declarators: Span::of(declarators, 0),
+                body: NO_NODE,
+                assertion: Span::NONE,
+                attributes,
+            });
+        }
         loop {
             let declarator = self.declarator(false)?;
             let initializer = if self.take(TokenKind::Assign) {

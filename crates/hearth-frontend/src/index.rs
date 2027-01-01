@@ -68,60 +68,6 @@ fn kind_of(tokens: &[PpToken], at: u32) -> TokenKind {
     TokenKind::from_raw(tokens[at as usize].kind).unwrap_or(TokenKind::Identifier)
 }
 
-/// Whether what follows the candidate `at` can begin an external declaration, or is
-/// nothing, past any attribute list or assembler name: then a `}` ends the
-/// declaration it closes. A `;` after it ends the declaration itself.
-fn followed_by_declaration(tokens: &[PpToken], at: u32) -> bool {
-    let count = tokens.len() as u32;
-    let mut after = at + 1;
-    while after + 1 < count
-        && kind_of(tokens, after) == TokenKind::Identifier
-        && kind_of(tokens, after + 1) == TokenKind::LParen
-    {
-        let mut level = 0u32;
-        while after < count {
-            match kind_of(tokens, after) {
-                TokenKind::LParen => level += 1,
-                TokenKind::RParen => {
-                    level -= 1;
-                    if level == 0 {
-                        break;
-                    }
-                }
-                _ => {}
-            }
-            after += 1;
-        }
-        after += 1;
-    }
-    if after >= count {
-        return true;
-    }
-    match kind_of(tokens, after) {
-        TokenKind::Identifier => {
-            after + 1 < count
-                && !matches!(
-                    kind_of(tokens, after + 1),
-                    TokenKind::Semicolon
-                        | TokenKind::Comma
-                        | TokenKind::Assign
-                        | TokenKind::LBracket
-                        | TokenKind::Colon
-                )
-        }
-        TokenKind::Semicolon
-        | TokenKind::Comma
-        | TokenKind::Assign
-        | TokenKind::Star
-        | TokenKind::LBracket
-        | TokenKind::LParen
-        | TokenKind::RParen
-        | TokenKind::LBrace
-        | TokenKind::RBrace => false,
-        _ => true,
-    }
-}
-
 /// The host's model of the index: one pass with a stack of open braces, the
 /// candidates noted as it goes, and the declarations cut at the candidates that
 /// close one.
@@ -161,7 +107,7 @@ pub fn model(tokens: &[PpToken]) -> Index {
     }
     let closes = |at: u32| match kind_of(tokens, at) {
         TokenKind::Semicolon => true,
-        TokenKind::RBrace => followed_by_declaration(tokens, at),
+        TokenKind::RBrace => hearth_abi::index::followed_by_declaration(at, count, |at| kind_of(tokens, at)),
         _ => false,
     };
     let mut start = 0u32;

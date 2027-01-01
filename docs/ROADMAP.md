@@ -104,8 +104,15 @@ walk is the reference for the GPU passes.
       SQLite amalgamation into 7,116 declarations, 2,544 of them functions; the
       notebook compares the device's index with the model under the memory checker and
       on the amalgamation. The old style of function definition is not indexed.
-- [ ] The declaration pass: type table, struct layouts, bitfields, initializers, weak
-      and alias bindings.
+- [x] The declarations read: the grammar of `hearth_abi::declare` reads every external
+      declaration's specifiers, declarators with their layers, member and enumerator
+      lists, parameter lists and initializers into records, with the typedefs bound
+      before each declaration known to it. The host reads the amalgamation's 7,115
+      declarations without an error in 14 ms (`tests/declare.rs`); the device reads
+      them in parallel next, each declaration asking the typedef table.
+- [ ] The binding pass: the type table, struct layouts with bit-fields, enumerator and
+      array-bound values, initializers, weak and alias bindings, checked against GCC's
+      `sizeof` and `offsetof`.
 
 ## M4 — Parser to IR
 

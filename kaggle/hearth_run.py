@@ -334,19 +334,21 @@ def main() -> int:
         # Stage names in the log, and a bound on the GPU step so that a hung kernel
         # cannot hold the session.
         build_env = {"HEARTH_PTXAS": str(CUDA_PREFIX / "bin" / "ptxas"), **({"HEARTH_NO_COUNT": "1"} if RUN_CONFIG.get("count") is False else {}), "HEARTH_COMMIT": RUN_CONFIG.get("commit", "unknown"), "HEARTH_TRACE": "1", "HEARTH_RUSTC_VERSION": toolchains["stable"]}
-        timed_step("host-tests", ["cargo", "test", "--workspace", "--release"])
+        # The amalgamation for the host tests that read a unit the size of a program,
+        # when this session fetches it.
+        mode = RUN_CONFIG.get("mode", "info")
+        wants_sqlite = any("sqlite-amalgamation" in str(path) for path in RUN_CONFIG.get("inputs", [])) or find_baseline() is not None
+        if wants_sqlite:
+            fetch_sqlite()
+        host_env = {"HEARTH_SQLITE": str(SQLITE)} if SQLITE.is_file() else {}
+        timed_step("host-tests", ["cargo", "test", "--workspace", "--release"], host_env)
         timed_step("build", ["cargo", "build", "--workspace", "--release"], build_env)
         # The embedded kernel text, for offline inspection when the driver rejects a module.
         ptx = max((SOURCE / "target/release/build").rglob("hearth_device.ptx"), key=lambda p: p.stat().st_mtime)
         shutil.copy(ptx, WORKING / "hearth_device.ptx")
 
-        mode = RUN_CONFIG.get("mode", "info")
-        # Inputs that this session has to fetch first.
-        sqlite = SQLITE
-        if any("sqlite-amalgamation" in str(path) for path in RUN_CONFIG.get("inputs", [])) or find_baseline() is not None:
-            fetch_sqlite()
-        else:
-            sqlite = SOURCE / "tests" / "data" / "realistic.c"
+        # The amalgamation this session fetched, or a file of the corpus in its place.
+        sqlite = SQLITE if wants_sqlite else SOURCE / "tests" / "data" / "realistic.c"
         bench = str(SOURCE / "target/release/hearth-bench")
         common = ["--device", "0", "--trace", "--json", str(WORKING / "bench.json"), "--label", RUN_CONFIG.get("label", "")]
         if mode == "info":

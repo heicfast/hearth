@@ -20,7 +20,7 @@
 use hearth_abi::TokenKind;
 use hearth_abi::index::{
     Declaration, INDEX_BAD_DECLARATION, INDEX_TOO_DEEP, INDEX_UNMATCHED_CLOSE, INDEX_UNMATCHED_OPEN, IndexParams,
-    MAX_NESTING, NO_TOKEN, brace_delta, candidate_end,
+    MAX_NESTING, NO_TOKEN, brace_delta, candidate_end, followed_by_declaration,
 };
 use hearth_abi::pp::expand::PpToken;
 
@@ -231,73 +231,13 @@ pub extern "ptx-kernel" fn hearth_index_candidates(p: IndexParams) {
     }
 }
 
-/// Whether the token after `at` can begin an external declaration, which the `}` of
-/// a function's body is followed by, or by nothing: then the `}` ends the declaration.
-/// A `;` after the brace ends the declaration itself, be it a function's stray one or
-/// the one a struct definition needs. An attribute list or an assembler name stands
-/// before what follows.
-fn followed_by_declaration(p: &IndexParams, at: u32) -> bool {
-    let mut after = at + 1;
-    // `__attribute__((...))` or `__asm__(...)`: an identifier and its parenthesized
-    // arguments, balanced.
-    while after + 1 < p.token_count
-        && kind_at(p.tokens, after) == TokenKind::Identifier
-        && kind_at(p.tokens, after + 1) == TokenKind::LParen
-    {
-        let mut level = 0u32;
-        while after < p.token_count {
-            match kind_at(p.tokens, after) {
-                TokenKind::LParen => level += 1,
-                TokenKind::RParen => {
-                    level -= 1;
-                    if level == 0 {
-                        break;
-                    }
-                }
-                _ => {}
-            }
-            after += 1;
-        }
-        after += 1;
-    }
-    if after >= p.token_count {
-        return true;
-    }
-    match kind_at(p.tokens, after) {
-        // A declarator of the type the brace closed: a name, perhaps with an
-        // initializer, an array or another declarator after it.
-        TokenKind::Identifier => {
-            after + 1 < p.token_count
-                && !matches!(
-                    kind_at(p.tokens, after + 1),
-                    TokenKind::Semicolon
-                        | TokenKind::Comma
-                        | TokenKind::Assign
-                        | TokenKind::LBracket
-                        | TokenKind::Colon
-                )
-        }
-        // No declaration begins with any of these.
-        TokenKind::Semicolon
-        | TokenKind::Comma
-        | TokenKind::Assign
-        | TokenKind::Star
-        | TokenKind::LBracket
-        | TokenKind::LParen
-        | TokenKind::RParen
-        | TokenKind::LBrace
-        | TokenKind::RBrace => false,
-        _ => true,
-    }
-}
-
 /// Whether the candidate number `which` ends a declaration.
 unsafe fn candidate_closes(p: &IndexParams, which: u32) -> bool {
     unsafe {
         let at = *p.candidates.add(which as usize);
         match kind_at(p.tokens, at) {
             TokenKind::Semicolon => true,
-            TokenKind::RBrace => followed_by_declaration(p, at),
+            TokenKind::RBrace => followed_by_declaration(at, p.token_count, |at| kind_at(p.tokens, at)),
             _ => false,
         }
     }

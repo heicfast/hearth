@@ -67,6 +67,75 @@ pub fn candidate_end(kind: TokenKind, depth: u32) -> bool {
     }
 }
 
+/// Whether what follows the candidate `at` can begin an external declaration, or is
+/// nothing, past any attribute list or assembler name: then a `}` ends the declaration
+/// it closes. A `;` after the brace ends the declaration itself, and so does a name
+/// that the brace closed the type of, when a declarator's continuation follows it
+/// past any attribute list: a `;`, a `,`, an `=`, a `[` or a `:`. `kind_at` gives the
+/// kind of the token at a position and `count` the unit's tokens.
+pub fn followed_by_declaration<Kind>(at: u32, count: u32, kind_at: Kind) -> bool
+where
+    Kind: Fn(u32) -> TokenKind,
+{
+    let mut after = at + 1;
+    // An attribute list or an assembler name: an identifier and its parenthesized
+    // arguments, balanced.
+    let skip_group = |after: &mut u32| {
+        let mut level = 0u32;
+        while *after < count {
+            match kind_at(*after) {
+                TokenKind::LParen => level += 1,
+                TokenKind::RParen => {
+                    level -= 1;
+                    if level == 0 {
+                        break;
+                    }
+                }
+                _ => {}
+            }
+            *after += 1;
+        }
+        *after += 1;
+    };
+    while after + 1 < count && kind_at(after) == TokenKind::Identifier && kind_at(after + 1) == TokenKind::LParen {
+        skip_group(&mut after);
+    }
+    if after >= count {
+        return true;
+    }
+    match kind_at(after) {
+        TokenKind::Identifier => {
+            // The declarator of the type the brace closed: a name, perhaps with an
+            // attribute list, then a declarator's continuation. A name that begins a
+            // declaration has another declarator's name after it.
+            let mut next = after + 1;
+            while next + 1 < count && kind_at(next) == TokenKind::Identifier && kind_at(next + 1) == TokenKind::LParen {
+                skip_group(&mut next);
+            }
+            next < count
+                && !matches!(
+                    kind_at(next),
+                    TokenKind::Semicolon
+                        | TokenKind::Comma
+                        | TokenKind::Assign
+                        | TokenKind::LBracket
+                        | TokenKind::Colon
+                )
+        }
+        // No declaration begins with any of these.
+        TokenKind::Semicolon
+        | TokenKind::Comma
+        | TokenKind::Assign
+        | TokenKind::Star
+        | TokenKind::LBracket
+        | TokenKind::LParen
+        | TokenKind::RParen
+        | TokenKind::LBrace
+        | TokenKind::RBrace => false,
+        _ => true,
+    }
+}
+
 /// The `{` of the function body that the declaration from `start` to `end` defines,
 /// else [`NO_TOKEN`]: the last brace group at the declaration's top level, when a `)`
 /// stands before the brace — the parameter list a declarator ends with — and no `=` at
