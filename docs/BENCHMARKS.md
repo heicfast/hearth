@@ -337,6 +337,64 @@ equals the model's, 252 declarations, in 0.47 ms, of which the eleven kernels ta
 0.18 ms together; the model's on the host takes 0.18 ms. The amalgamation's timing with
 these kernels awaits a run that fetches it.
 
+### 2027-01-02 — Copies through page-locked memory; the steady call at 37 to 43 ms
+
+`results/20270101T184656Z-a3-bench` (the workers without their operation counting). The
+T4 host's copies, by `hearth-bench transfer` — the median of 20 copies through memory
+the host allocated as ordinary, through memory locked for the device, and the cost of
+the lock, once per buffer:
+
+| Size | Ordinary, h→d | Ordinary, d→h | Page-locked, either way | Locking, once |
+| --- | ---: | ---: | ---: | ---: |
+| 64 KiB | 0.03 ms | 0.03 ms | 0.01 ms | 1.2 ms |
+| 256 KiB | 0.07 ms | 0.08 ms | 0.03 ms | 1.0 ms |
+| 1 MiB | 0.29 ms | 0.31 ms | 0.09 ms | 0.9 ms |
+| 4 MiB | 0.70 ms | 1.02 ms | 0.33 ms | 2.2 ms |
+| 16 MiB | 2.49 ms | 3.89 ms | 1.3 ms | 10.3 ms |
+
+A transfer through page-locked memory runs at 12 GB/s at every size, three times the
+rate through ordinary memory; the lock costs a millisecond up to a megabyte and half a
+millisecond per megabyte beyond. The lexer therefore keeps its buffers page-locked from
+one call to the next and hands its tokens out where they lie (`PinnedSlice`), and copies
+the slab into page-locked memory before uploading it. The first call through fresh
+buffers pays the lock, which the record names apart (`locked_ns`); a later call over the
+same buffers does not.
+
+The lexer's whole call on an 18 MB input (4,228,096 tokens; `bench`, `realistic.c:256`),
+before (`20270101T143951Z-a2-bench`) and after:
+
+| | Upload | Kernels | Download | Lock, once | Whole call |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before, tokens into a fresh vector | 10.05 ms | 4.44 ms | 63.75 ms | — | 78.25 ms |
+| After, first call | 16.17 ms | 4.16 ms | 40.86 ms | 42.18 ms | 61.19 ms |
+| After, the copies without the lock | 14.8 ms together | 4.16 ms | | — | 19.0 ms |
+
+Into a fresh vector the driver settles each page of the target on the way, which is
+what the download cost; the kernels ran at the GPU's idle clock in both runs' `bench`
+step, and are not the sustained figures above.
+
+The expansion of the SQLite amalgamation, 688,156 tokens, 0 differences in every
+variant, on a GPU sustained at 1590 MHz (`expand-sqlite-warm`, the steady call). The
+kernels took the same time as in `20270101T143951Z-a2-bench` on the same settings
+(14.5 against 14.4 ms; 12.0 against 11.9), so the whole calls compare:
+
+| Workers a wave, block, layout | Before | After | Of the after: kernels | transfers and host |
+| --- | ---: | ---: | ---: | ---: |
+| 10,240, 32 threads, interleaved | 58.0 ms | 43.0 ms | 15.0 ms | 28.0 ms |
+| 10,240, 32 threads, packed | 48.4 ms | 41.5 ms | 14.6 ms | 27.0 ms |
+| 32,768, 32 threads, interleaved | 44.8 ms | 38.9 ms | 12.6 ms | 26.3 ms |
+| 32,768, 32 threads, packed | 44.6 ms | 37.3 ms | 12.0 ms | 25.3 ms |
+
+Three changes account for the difference. The bench's comparison of each call made a
+spelling per token, 688,156 allocations and frees, and the next call's first allocation
+paid the allocator for consolidating them: 6 to 8 ms of every steady call, located in
+`20270101T180110Z-a3-bench` as the time before the layout and gone once the comparison
+holds one buffer (`collected_ns`, zero in every variant of the two runs after). The
+slab's copy to the device runs through page-locked memory: 2.6 ms against 4.1. The
+reference compiler was not attached to this session, so the comparison with it stands
+as the `2027-01-01` section records it; the steady call is now 37 to 43 ms against its
+55.6 ms in that session, whose host was the faster.
+
 ## The declaration pass on the host (2027-01-02)
 
 The SQLite amalgamation preprocessed as gcc's headers leave it (688,156 tokens), read

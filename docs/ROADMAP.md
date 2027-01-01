@@ -85,8 +85,16 @@ walk is the reference for the GPU passes.
 - [ ] The engine's scan, which holds those 91%: 57% in the scan of a token of the list
       for a name or a `#`, 17% in the starting of an invocation, 10% in the step to the
       next token and 7% in the collecting of the arguments.
-- [ ] The transfers of the source and the outputs through pinned memory: the two are
-      30 ms of a 51 ms call, at the rate of a pageable transfer.
+- [x] The copies through page-locked memory where they repeat (`hearth_gpu::PinnedBuffer`,
+      `hearth_frontend::Staging`): the lexer's tokens land in a buffer it keeps and hands
+      out where they lie, and its slab is uploaded from page-locked memory; a transfer
+      through it is three times as fast as through ordinary memory, and the lock is paid
+      once per buffer (`hearth-bench transfer`, `docs/BENCHMARKS.md`). The bench's
+      comparison no longer allocates a spelling per token, which the next call paid for:
+      the steady call of the amalgamation is 37 to 43 ms against 44.6 to 58.0 ms
+      (`results/20270101T184656Z-a3-bench`).
+- [ ] The expansion's own arrays in page-locked memory: the first wave of a call resizes
+      them, and faulting the new pages is 2 to 11 ms of the call (`alloc_ns`).
 - [ ] The skeleton walk (pass B) on the device, its segments and events compared with
       the host walk's.
 - [x] `__COUNTER__` units expanded in order by the host when a worker reports
