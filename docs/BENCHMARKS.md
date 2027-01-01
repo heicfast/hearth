@@ -248,3 +248,37 @@ the scan over a run's frames is 55% of a task's ticks, the steps of a substituti
 34%, the timed operations a tenth. From the next commit the scan's starting of an
 invocation (`OP_BEGIN`) and its collecting of the arguments (`OP_COLLECT`) are timed
 apart as well; no run has carried them yet.
+
+### 2027-01-01 — The engine's work by operation
+
+`results/20270101T133829Z-a2-bench` is the first run whose record carries the engine's
+ticks by operation, the four phases of a scan apart (`op_ticks` and `ops` in each
+variant). The SQLite amalgamation, 688,156 tokens, 0 differences in every variant. The
+share of each operation in the ticks a variant's kernels spent, on a GPU sustained at
+1590 MHz, a wave of 10,240 tasks in blocks of 32 threads (the cold run, at 585 MHz, and
+the other waves and blocks differ from these shares by at most two points):
+
+| Operation | Share | Ticks |
+| --- | ---: | ---: |
+| Scanning a substitution's replacement list for names and `#` | 56.9% | 54,353 M |
+| Starting an invocation: the name's macro looked up, the frame pushed | 17.1% | 16,331 M |
+| Stepping to the next token of the replacement list | 9.7% | 9,290 M |
+| Collecting the invocation's arguments | 7.2% | 6,883 M |
+| Reading a token of the input | 3.3% | 3,193 M |
+| Writing a token to the output | 1.7% | 1,668 M |
+| Reading a name | 1.5% | 1,438 M |
+| Looking up a macro's definition | 0.9% | 867 M |
+| The rest: the hide set, the generated and bounded token, the spelling, the paste and the stringizing | 1.7% | 1,607 M |
+
+The whole of a scan, the first four rows, is 91% of the engine's ticks, and the
+operations on tokens the remaining 9%. The expansion read the input 1,080,410 times and
+wrote 1,174,721 tokens, for an output of 688,156; the scan works once over every token
+of every replacement list, which is where the emitted tokens come from. What the scan
+does with each of them is the engine's cost, and it is where the next change of the
+engine goes.
+
+The same variant's steady call took 51.1 ms: the upload 16.7, the lexing and the
+reading back of its result 9.1, the plan and the tables 1.2, the marks 0.7, the kernels
+16.9 and the download of the outputs 13.7. The transfers of the source up and the
+outputs down are 30 ms of the 51, at the rate of a pageable transfer; the kernels are
+a third of the call.
