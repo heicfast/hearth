@@ -19,7 +19,7 @@ use hearth_gpu::{Context, DeviceBuffer, Function, Module};
 pub const BLOCK: u32 = 256;
 
 /// The kernels of the index, in the order [`GpuIndexer::index`] launches them.
-pub const KERNELS: [&CStr; 8] = [
+pub const KERNELS: [&CStr; 11] = [
     c"hearth_index_scan",
     c"hearth_index_blocks",
     c"hearth_index_place",
@@ -27,7 +27,10 @@ pub const KERNELS: [&CStr; 8] = [
     c"hearth_index_candidates",
     c"hearth_index_starts",
     c"hearth_index_declarations",
+    c"hearth_index_open_table",
     c"hearth_index_braces",
+    c"hearth_index_unmatched",
+    c"hearth_index_bodies",
 ];
 
 /// An index of a unit's tokens.
@@ -264,6 +267,7 @@ struct Scratch {
     covered: DeviceBuffer<u32>,
     block_depth: DeviceBuffer<u32>,
     block_candidates: DeviceBuffer<u32>,
+    open_table: DeviceBuffer<u32>,
     status: DeviceBuffer<u32>,
 }
 
@@ -282,6 +286,7 @@ impl Scratch {
             covered: one(1)?,
             block_depth: one(1)?,
             block_candidates: one(1)?,
+            open_table: one(1)?,
             status: one(1)?,
         })
     }
@@ -297,6 +302,7 @@ impl Scratch {
             self.declarations = context.alloc::<Declaration>(t)?;
             self.block_depth = context.alloc::<u32>(b)?;
             self.block_candidates = context.alloc::<u32>(b)?;
+            self.open_table = context.alloc::<u32>(b * hearth_abi::index::MAX_NESTING as usize)?;
         }
         Ok(())
     }
@@ -313,7 +319,19 @@ pub struct GpuIndexer {
 impl GpuIndexer {
     pub fn new(context: &Arc<Context>, module: &Arc<Module>) -> hearth_gpu::Result<Self> {
         let load = |name: &CStr| module.function(name);
-        let [scan, blocks, place, candidate_blocks, candidates, starts, declarations, braces] = KERNELS;
+        let [
+            scan,
+            blocks,
+            place,
+            candidate_blocks,
+            candidates,
+            starts,
+            declarations,
+            open_table,
+            braces,
+            unmatched,
+            bodies,
+        ] = KERNELS;
         let kernels = [
             load(scan)?,
             load(blocks)?,
@@ -322,7 +340,10 @@ impl GpuIndexer {
             load(candidates)?,
             load(starts)?,
             load(declarations)?,
+            load(open_table)?,
             load(braces)?,
+            load(unmatched)?,
+            load(bodies)?,
         ];
         Ok(Self {
             context: Arc::clone(context),
@@ -381,6 +402,7 @@ impl GpuIndexer {
             covered: self.scratch.covered.as_ptr(),
             block_depth: self.scratch.block_depth.as_ptr(),
             block_candidates: self.scratch.block_candidates.as_ptr(),
+            open_table: self.scratch.open_table.as_ptr(),
             status: self.scratch.status.as_ptr(),
         };
         let mut timing = Timing { upload_ns: upload.as_nanos(), ..Timing::default() };
@@ -393,8 +415,10 @@ impl GpuIndexer {
         // One thread a token compacts the candidates; one a candidate finds its start.
         self.run(&params, &[(4, blocks), (5, candidate_blocks), (6, 1)], &mut timing.kernel_ns).map_err(gpu)?;
         self.scratch.declaration_count.download(&mut declaration_count).map_err(gpu)?;
-        let brace_blocks = (declaration_count[0] + 1).div_ceil(BLOCK).max(1);
-        self.run(&params, &[(7, brace_blocks)], &mut timing.kernel_ns).map_err(gpu)?;
+        // Every brace's partner from the nesting and the block tables, then the bodies.
+        self.run(&params, &[(7, blocks), (8, blocks), (9, blocks)], &mut timing.kernel_ns).map_err(gpu)?;
+        let body_blocks = (declaration_count[0] + 1).div_ceil(BLOCK).max(1);
+        self.run(&params, &[(10, body_blocks)], &mut timing.kernel_ns).map_err(gpu)?;
         let downloading = Instant::now();
         let mut status = [0u32; 1];
         self.scratch.status.download(&mut status).map_err(gpu)?;

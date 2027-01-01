@@ -122,6 +122,12 @@ fn braces_without_partners_are_reported() {
     assert_eq!(found.status, INDEX_UNMATCHED_OPEN | INDEX_BAD_DECLARATION);
     let found = index::model(&tokens_of("int x; }"));
     assert_eq!(found.status, INDEX_UNMATCHED_CLOSE | INDEX_BAD_DECLARATION);
+    // A `}` without a `{` leaves the stack empty: what follows starts at nesting zero.
+    let tokens = tokens_of("int x; } { int y; }");
+    let found = index::model(&tokens);
+    assert_eq!((tokens[4].kind, found.depth[4]), (TokenKind::LBrace as u16, 0));
+    assert_eq!((tokens[5].kind, found.depth[5]), (TokenKind::Int as u16, 1));
+    assert_eq!((found.partner[4], found.partner[8]), (8, 4));
 }
 
 #[test]

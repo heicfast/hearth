@@ -367,6 +367,26 @@ pub unsafe fn atomic_or(address: *mut u32, value: u32) -> u32 {
     old
 }
 
+/// Relaxed, GPU-scoped maximum of unsigned words. Returns the previous value.
+///
+/// # Safety
+///
+/// `address` must point to writable, 4-byte-aligned memory in global or shared space.
+#[inline(always)]
+pub unsafe fn atomic_max(address: *mut u32, value: u32) -> u32 {
+    let old: u32;
+    unsafe {
+        core::arch::asm!(
+            "atom.relaxed.gpu.max.u32 {0}, [{1}], {2};",
+            out(reg32) old,
+            in(reg64) address as usize as u64,
+            in(reg32) value,
+            options(nostack),
+        );
+    }
+    old
+}
+
 /// Orders all prior memory accesses of the calling thread before subsequent accesses of
 /// every thread on the device. Equivalent to `__threadfence()` in CUDA C++.
 #[inline(always)]

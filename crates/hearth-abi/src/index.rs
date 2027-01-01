@@ -100,7 +100,8 @@ pub struct IndexParams {
     /// The unit's preprocessed tokens, `token_count` of them.
     pub tokens: *const PpToken,
     pub token_count: u32,
-    /// Per token: the nesting before it.
+    /// Per token: the nesting before it, the depth of a stack of the braces open
+    /// before it; a `}` without a `{` leaves the stack empty.
     pub depth: *mut u32,
     /// Per token: the partner of a brace, else [`NO_TOKEN`].
     pub partner: *mut u32,
@@ -121,6 +122,9 @@ pub struct IndexParams {
     /// Per block of tokens: the nesting before the block, then the candidates before it.
     pub block_depth: *mut u32,
     pub block_candidates: *mut u32,
+    /// Per block of [`crate::index::BLOCK`] tokens and per nesting below
+    /// [`MAX_NESTING`]: the last token of the block at that nesting, or [`NO_TOKEN`].
+    pub open_table: *mut u32,
     /// The errors found, as the `INDEX_` flags; zero before the first kernel.
     pub status: *mut u32,
 }
