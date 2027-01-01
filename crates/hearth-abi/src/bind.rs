@@ -63,6 +63,10 @@ pub struct Symbol {
     pub body: u32,
     /// An enumerator's value; else zero.
     pub value: u64,
+    /// Whether an object's declaration has an initializer: a second one of a name is
+    /// a redefinition, where a second declaration without one is a tentative
+    /// definition's.
+    pub initialized: bool,
     /// An object's least alignment: its type's, raised by `_Alignas` or `aligned`.
     /// Zero for a function, a typedef or an enumerator.
     pub align: u32,
@@ -88,6 +92,8 @@ pub enum BindErrorKind {
     Redefinition(u64),
     /// Two declarations of a name with kinds or types that disagree.
     ConflictingDeclaration(u64),
+    /// A `static` declaration of a name declared before with external linkage.
+    StaticAfterExternal(u64),
     /// A member of function type or of an incomplete type, or an array of unknown size
     /// that is not the last member.
     InvalidMember(u64),
@@ -103,6 +109,8 @@ pub enum BindErrorKind {
     MissingArrayBound,
     /// An object declared without `extern` of an incomplete type.
     IncompleteObject,
+    /// A parameter of `void`, which stands alone, or of an incomplete type.
+    IncompleteParameter,
     /// A list of type specifiers that names no type.
     NotAType,
     /// An expression that does not evaluate to an integer constant.
@@ -246,6 +254,7 @@ pub fn bind_declaration<T: Tables>(
             definition: true,
             body: NO_BODY,
             value: enumerator.value as u64,
+            initialized: false,
             align: 0,
         };
         bind_name(tables, symbol, specs.span.start).map_err(fault)?;
@@ -292,6 +301,7 @@ pub fn bind_declaration<T: Tables>(
             body: if declaration.kind == DeclarationKind::Function { declaration.body } else { NO_BODY },
             value: 0,
             align,
+            initialized: init.initializer != NO_NODE,
         };
         bind_name(tables, symbol, declarator.span.start).map_err(fault)?;
         if is_typedef {
@@ -302,7 +312,13 @@ pub fn bind_declaration<T: Tables>(
 }
 
 /// Binds `symbol`'s name, unless an earlier declaration of it disagrees: in kind, or
-/// in type. A typedef of the same type again binds nothing new.
+/// in type. A typedef of the same type again binds nothing new. Otherwise the name's
+/// record becomes what the declarations say together, by C 6.2.7 and as GCC applies
+/// it: a definition's storage is the name's, as a `static` function's is after its
+/// plain declaration, and otherwise a declaration after an `extern` one gives it; a
+/// prototype after a declaration without one gives a function its parameters; the
+/// greatest alignment and the body stand; and `static` follows no external linkage.
+/// A second body or initializer is a redefinition.
 fn bind_name<T: Tables>(tables: &mut T, symbol: Symbol, at: u32) -> Resolved<()> {
     let conflict = |kind: BindErrorKind| Err(Fault { kind, at });
     if let Some(previous) = tables.symbol(symbol.name) {
@@ -316,6 +332,27 @@ fn bind_name<T: Tables>(tables: &mut T, symbol: Symbol, at: u32) -> Resolved<()>
             _ if compatible(tables, previous.ty, symbol.ty) => {}
             _ => return conflict(BindErrorKind::ConflictingDeclaration(symbol.name)),
         }
+        if previous.storage & declare::STATIC == 0 && symbol.storage & declare::STATIC != 0 {
+            return conflict(BindErrorKind::StaticAfterExternal(symbol.name));
+        }
+        // A function's body or an object's initializer stands once.
+        if previous.body != NO_BODY && symbol.body != NO_BODY || previous.initialized && symbol.initialized {
+            return conflict(BindErrorKind::Redefinition(symbol.name));
+        }
+        let prototyped = previous.kind == SymbolKind::Function && tables.ty(symbol.ty).count & types::PROTOTYPED != 0;
+        tables.bind_symbol(Symbol {
+            definition: previous.definition || symbol.definition,
+            body: if symbol.body == NO_BODY { previous.body } else { symbol.body },
+            storage: if symbol.definition || previous.storage & declare::EXTERN != 0 {
+                symbol.storage
+            } else {
+                previous.storage
+            },
+            align: previous.align.max(symbol.align),
+            ty: if prototyped { symbol.ty } else { previous.ty },
+            ..previous
+        });
+        return Ok(());
     }
     tables.bind_symbol(symbol);
     Ok(())
@@ -742,9 +779,10 @@ fn define_record<T: Tables>(tables: &mut T, ty: TypeId, specs: &declare::Specifi
             ty_of = apply_mode(tables, ty_of, mode, member.span.start)?;
         }
         let declared = tables.ty(unqualified(tables, ty_of));
-        // An array of unknown size is a flexible member, at the end alone.
+        // An array of unknown size is a flexible member: at the end alone, and not
+        // the structure's only member.
         let flexible = declared.kind == TypeKind::Array && declared.count == INCOMPLETE;
-        if !declared.is_complete() && !flexible || flexible && at + 1 != members.end {
+        if !declared.is_complete() && !flexible || flexible && (at + 1 != members.end || members.len() == 1) {
             return Err(Fault { kind: BindErrorKind::InvalidMember(name), at: member.span.start });
         }
         let (bit_offset, bit_width) = if member.bits.is_empty() {
@@ -960,7 +998,8 @@ fn adjusted<T: Tables>(tables: &mut T, ty: TypeId, at: u32) -> Resolved<TypeId> 
     match declared.kind {
         TypeKind::Array => add(tables, Type::pointer(declared.target), at),
         TypeKind::Function => add(tables, Type::pointer(ty), at),
-        _ => Ok(ty),
+        _ if tables.ty(unqualified(tables, ty)).is_complete() => Ok(ty),
+        _ => Err(Fault { kind: BindErrorKind::IncompleteParameter, at }),
     }
 }
 

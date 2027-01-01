@@ -2,11 +2,11 @@
 //! table a vector and every name a map; the pass over a unit; and the types of GCC's
 //! predefined typedefs that Hearth has kinds for.
 
-use hearth_abi::bind::{BindError, NO_BODY, Symbol, SymbolKind, Tables};
+use hearth_abi::bind::{BindError, Symbol, Tables};
 use hearth_abi::declare::{self, NO_NAME};
 use hearth_abi::expr::Value;
 use hearth_abi::pp::expand::name_hash;
-use hearth_abi::types::{self, Enumerator, Member, NO_TYPE, PROTOTYPED, Param, Type, TypeId, TypeKind};
+use hearth_abi::types::{self, Enumerator, Member, NO_TYPE, Param, Type, TypeId, TypeKind};
 
 use crate::declare::Unit;
 
@@ -171,25 +171,10 @@ impl Tables for Unit<'_> {
     }
 
     fn bind_symbol(&mut self, symbol: Symbol) {
+        // What the declarations of a name say together, `hearth_abi::bind::bind_name`
+        // composes before it comes here.
         match self.symbol_at.get(&symbol.name) {
-            Some(&at) => {
-                let previous = &mut self.symbols[at as usize];
-                previous.definition |= symbol.definition;
-                if symbol.body != NO_BODY {
-                    previous.body = symbol.body;
-                }
-                // A definition's storage is the name's, as a `static` function's is
-                // after its plain declaration; otherwise a declaration after an
-                // `extern` one gives it. A prototype after a declaration without one
-                // gives a function its parameters.
-                if symbol.definition || previous.storage & declare::EXTERN != 0 {
-                    previous.storage = symbol.storage;
-                }
-                previous.align = previous.align.max(symbol.align);
-                if previous.kind == SymbolKind::Function && self.types[symbol.ty as usize].count & PROTOTYPED != 0 {
-                    previous.ty = symbol.ty;
-                }
-            }
+            Some(&at) => self.symbols[at as usize] = symbol,
             None => {
                 self.symbol_at.insert(symbol.name, self.symbols.len() as u32);
                 self.symbols.push(symbol);
