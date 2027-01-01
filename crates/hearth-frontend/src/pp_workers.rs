@@ -401,7 +401,8 @@ pub enum Verdict {
 ///
 /// The tasks of a segment lie together in `tasks`, as [`tasks`] lists them.
 pub fn judge(data: &WorkerData, tasks: &[Task], runs: &[Option<Run>]) -> Vec<Verdict> {
-    debug_assert_eq!(tasks.len(), runs.len(), "one run per task");
+    // A release build too: a task list shorter than the runs judges the wrong runs.
+    assert_eq!(tasks.len(), runs.len(), "one run per task");
     let mut verdicts = Vec::with_capacity(tasks.len());
     let (mut rest, mut runs) = (tasks, runs);
     while !rest.is_empty() {

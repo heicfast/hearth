@@ -1002,12 +1002,12 @@ impl GpuPreprocessor {
                 return Err(ExpandError::NotSettled { rounds });
             }
             for chunk in pending.chunks(self.wave) {
-                let tasks: Vec<Task> = chunk.iter().map(|(_, task)| *task).collect();
-                scratch.tasks.upload(&context, &tasks)?;
+                let wave_tasks: Vec<Task> = chunk.iter().map(|(_, task)| *task).collect();
+                scratch.tasks.upload(&context, &wave_tasks)?;
                 let mut params = params;
-                params.task_count = tasks.len() as u32;
+                params.task_count = wave_tasks.len() as u32;
                 let mut wave = Wave {
-                    tasks: tasks.len(),
+                    tasks: wave_tasks.len(),
                     kept: 0,
                     retried: 0,
                     retried_alone: 0,
@@ -1030,7 +1030,12 @@ impl GpuPreprocessor {
                 let part = Instant::now();
                 let launched = Instant::now();
                 unsafe {
-                    kernel.launch(tasks.len().div_ceil(self.block as usize).max(1) as u32, self.block, 0, &params)?
+                    kernel.launch(
+                        wave_tasks.len().div_ceil(self.block as usize).max(1) as u32,
+                        self.block,
+                        0,
+                        &params,
+                    )?
                 };
                 self.context.synchronize()?;
                 kernels += launched.elapsed();
@@ -1038,14 +1043,14 @@ impl GpuPreprocessor {
                 let (wave_retries_before, alone_before) = (retries, alone);
                 let downloading = Instant::now();
                 let part = Instant::now();
-                let mut results = vec![WorkerResult::PENDING; tasks.len()];
+                let mut results = vec![WorkerResult::PENDING; wave_tasks.len()];
                 scratch.results.buffer.download_prefix(&mut results)?;
                 wave.reports_ns = nanos(part.elapsed());
                 let part = Instant::now();
                 // A task whose storage ran short runs again: a wave's such tasks
                 // together over storage eight times the size, and the few that overflow
                 // again one at a time over the largest. Their outputs come from there.
-                let mut retried: Vec<Option<(Vec<PpToken>, Vec<u8>)>> = vec![None; tasks.len()];
+                let mut retried: Vec<Option<(Vec<PpToken>, Vec<u8>)>> = vec![None; wave_tasks.len()];
                 // Every run counts towards the ticks, a run cut short by a full
                 // storage included.
                 let mut account = |result: WorkerResult| {
@@ -1193,7 +1198,7 @@ impl GpuPreprocessor {
                         token_offsets: scratch.token_offsets.as_ptr() as *const u32,
                         arena_offsets: scratch.arena_offsets.as_ptr() as *const u32,
                         results: scratch.results.as_ptr() as *const WorkerResult,
-                        slots: tasks.len() as u32,
+                        slots: wave_tasks.len() as u32,
                         packed_tokens: scratch.packed_tokens.as_ptr(),
                         packed_arena: scratch.packed_arena.as_ptr(),
                         token_total,
