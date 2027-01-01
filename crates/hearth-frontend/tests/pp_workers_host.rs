@@ -8,7 +8,7 @@ use std::time::Duration;
 use hearth_abi::Token;
 use hearth_abi::pp::expand::PpToken;
 use hearth_abi::pp::worker::{
-    ARENA_SLACK, CutParams, GatherParams, OP_KINDS, Task, WorkerParams, WorkerResult, WorkerStatus,
+    ARENA_SLACK, CutParams, GatherParams, OP_KINDS, Task, WorkerOps, WorkerParams, WorkerResult, WorkerStatus,
 };
 use hearth_frontend::pp::{self, MemoryHeaders};
 use hearth_frontend::{
@@ -61,6 +61,7 @@ struct Storage {
     arena: Vec<u8>,
     tasks: [Task; 1],
     results: [WorkerResult; 1],
+    ops: [WorkerOps; 1],
 }
 
 impl Storage {
@@ -74,6 +75,7 @@ impl Storage {
             arena: vec![0; capacity.arena as usize + 16],
             tasks: [task],
             results: [WorkerResult::PENDING],
+            ops: [WorkerOps::ZERO],
         }
     }
 }
@@ -130,6 +132,7 @@ fn run_once(
         tasks: storage.tasks.as_ptr(),
         task_count: 1,
         results: storage.results.as_mut_ptr(),
+        ops: storage.ops.as_mut_ptr(),
         work: storage.work.as_mut_ptr(),
         output: storage.output.as_mut_ptr(),
         arguments: storage.arguments.as_mut_ptr(),
@@ -347,6 +350,7 @@ fn the_gather_packs_the_kept_outputs_of_a_wave() {
     let mut bounds = vec![0u32; slots * capacity.bounds as usize];
     let mut arena = vec![0u8; slots * (capacity.arena as usize + 16)];
     let mut results = vec![WorkerResult::PENDING; slots];
+    let mut ops = vec![WorkerOps::ZERO; slots];
     let params = WorkerParams {
         src: unit.slab.bytes.as_ptr(),
         tokens: unit.tokens.as_ptr(),
@@ -372,6 +376,7 @@ fn the_gather_packs_the_kept_outputs_of_a_wave() {
         tasks: tasks.as_ptr(),
         task_count: slots as u32,
         results: results.as_mut_ptr(),
+        ops: ops.as_mut_ptr(),
         work: work.as_mut_ptr(),
         output: output.as_mut_ptr(),
         arguments: arguments.as_mut_ptr(),
@@ -565,6 +570,7 @@ fn the_expansion_is_the_same_however_the_storage_lies() {
         let mut bounds = vec![0u32; parts * capacity.bounds as usize];
         let mut arena = vec![0u8; parts * (capacity.arena as usize + ARENA_SLACK as usize)];
         let mut results = vec![WorkerResult::PENDING; slots];
+        let mut ops = vec![WorkerOps::ZERO; slots];
         let params = WorkerParams {
             src: unit.slab.bytes.as_ptr(),
             tokens: unit.tokens.as_ptr(),
@@ -589,6 +595,7 @@ fn the_expansion_is_the_same_however_the_storage_lies() {
             tasks: tasks.as_ptr(),
             task_count: slots as u32,
             results: results.as_mut_ptr(),
+            ops: ops.as_mut_ptr(),
             strides: strides as u32,
             work: work.as_mut_ptr(),
             output: output.as_mut_ptr(),

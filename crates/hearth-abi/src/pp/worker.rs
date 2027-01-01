@@ -133,6 +133,22 @@ pub const OP_STEP: usize = 13;
 /// How many kinds there are.
 pub const OP_KINDS: usize = 14;
 
+/// A worker's account of the context operations it ran: the expanding ticks spent
+/// in each kind, and how many of each kind ran, indexed by [`OP_INPUT`] to
+/// [`OP_STEP`]. What is left of the worker's expanding ticks is the engine's own
+/// work. The account lies apart from the worker's result: a host that reads no
+/// account downloads none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(C)]
+pub struct WorkerOps {
+    pub ticks: [u64; OP_KINDS],
+    pub counts: [u32; OP_KINDS],
+}
+
+impl WorkerOps {
+    pub const ZERO: Self = WorkerOps { ticks: [0; OP_KINDS], counts: [0; OP_KINDS] };
+}
+
 /// What a worker reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
@@ -152,11 +168,6 @@ pub struct WorkerResult {
     /// [`u32::MAX`].
     pub init_ticks: u64,
     pub expand_ticks: u64,
-    /// The expanding ticks spent in each kind of context operation, and how many of
-    /// each kind ran: indexed by [`OP_INPUT`] to [`OP_BOUNDS`]. What is left of
-    /// `expand_ticks` is the engine's own work.
-    pub op_ticks: [u64; OP_KINDS],
-    pub ops: [u32; OP_KINDS],
     /// The most work-list, argument-result and hide-set entries the worker held at
     /// once, for sizing the storage.
     pub work: u32,
@@ -175,8 +186,6 @@ impl WorkerResult {
         error_line: 0,
         init_ticks: 0,
         expand_ticks: 0,
-        op_ticks: [0; OP_KINDS],
-        ops: [0; OP_KINDS],
         work: 0,
         arguments: 0,
         hides: 0,
@@ -264,6 +273,9 @@ pub struct WorkerParams {
     pub tasks: *const Task,
     pub task_count: u32,
     pub results: *mut WorkerResult,
+    /// The workers' accounts of their context operations, one a slot, written
+    /// beside the results.
+    pub ops: *mut WorkerOps,
     /// How the workers' parts of the arrays below lie. With `strides` one, worker
     /// by worker: element `i` of the worker `slot`'s array is its
     /// `slot * capacity + i`-th element, so that what a worker writes and soon

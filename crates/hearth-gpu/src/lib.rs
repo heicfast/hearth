@@ -27,6 +27,11 @@ use libloading::Library;
 
 pub use error::{Error, MemoryInfo, Result};
 
+/// Whether the embedded kernel counts its context operations (the device crate's
+/// `count` feature): a host that reads the counts from a kernel that keeps none
+/// reads zeros, and downloads them for nothing.
+pub const COUNTED: bool = cfg!(hearth_counted);
+
 /// PTX of the device crate, compiled by the build script for [`TARGET_SM`].
 pub const DEVICE_PTX: &[u8] = include_bytes!(env!("HEARTH_DEVICE_PTX"));
 /// PTX ISA version the embedded module declares, for example `7.0`. The driver must

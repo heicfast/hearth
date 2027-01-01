@@ -11,7 +11,7 @@ use hearth_abi::pp::directive::DirectiveRecord;
 use hearth_abi::pp::expand::{PpToken, SPELLING_ARENA};
 use hearth_abi::pp::worker::{
     ARENA_SLACK, CutParams, EventRecord, GatherParams, HasIncludeAnswer, NameEntry, OP_KINDS, SegmentRecord, Span,
-    Task, WorkerResult, WorkerStatus,
+    Task, WorkerOps, WorkerResult, WorkerStatus,
 };
 use hearth_gpu::{Context, DeviceBuffer, Function, Module};
 
@@ -546,8 +546,8 @@ const OVERFLOW: u32 = WorkerStatus::WorkOverflow as u32
     | WorkerStatus::ArenaOverflow as u32
     | WorkerStatus::BoundsOverflow as u32;
 
-/// A retried task's report, and its output when it finished.
-type Retry = (WorkerResult, Option<(Vec<PpToken>, Vec<u8>)>);
+/// A retried task's report and account, and its output when it finished.
+type Retry = (WorkerResult, WorkerOps, Option<(Vec<PpToken>, Vec<u8>)>);
 
 /// The storage of the tasks that overflowed their wave's: as many workers' worth of
 /// `capacity` as the caller runs together, laid out as [`WorkerParams::strides`]
@@ -562,6 +562,7 @@ struct RetryWorkers {
     arena: DeviceBuffer<u8>,
     tasks: DeviceBuffer<Task>,
     results: DeviceBuffer<WorkerResult>,
+    ops: DeviceBuffer<WorkerOps>,
     token_offsets: Grown<u32>,
     arena_offsets: Grown<u32>,
     packed_tokens: Grown<PpToken>,
@@ -580,6 +581,7 @@ impl RetryWorkers {
             arena: context.alloc::<u8>(count * (capacity.arena as usize + ARENA_SLACK as usize))?,
             tasks: context.alloc::<Task>(count)?,
             results: context.alloc::<WorkerResult>(count)?,
+            ops: context.alloc::<WorkerOps>(count)?,
             token_offsets: Grown::new(context)?,
             arena_offsets: Grown::new(context)?,
             packed_tokens: Grown::new(context)?,
@@ -602,6 +604,7 @@ impl RetryWorkers {
             task_count: tasks.len() as u32,
             tasks: self.tasks.as_ptr(),
             results: self.results.as_ptr(),
+            ops: self.ops.as_ptr(),
             strides: launch.strides,
             work: self.work.as_ptr(),
             output: self.output.as_ptr(),
@@ -622,6 +625,7 @@ impl RetryWorkers {
         context.synchronize()?;
         let mut reports = vec![WorkerResult::PENDING; tasks.len()];
         self.results.download_prefix(&mut reports)?;
+        let accounts = download_accounts(&self.ops, tasks.len())?;
         // The outputs of the tasks that finished, packed one after another.
         let kept: Vec<bool> = reports.iter().map(|report| report.status == 0).collect();
         let (token_offsets, arena_offsets, token_total, arena_total) = pack_offsets(&reports, &kept);
@@ -655,9 +659,10 @@ impl RetryWorkers {
         }
         Ok(reports
             .into_iter()
+            .zip(accounts.unwrap_or_default())
             .zip(kept)
             .enumerate()
-            .map(|(slot, (report, kept))| {
+            .map(|(slot, ((report, account), kept))| {
                 let output = kept.then(|| {
                     let tokens = token_offsets[slot] as usize;
                     let arena = arena_offsets[slot] as usize;
@@ -666,10 +671,21 @@ impl RetryWorkers {
                         packed_arena[arena..arena + report.arena as usize].to_vec(),
                     )
                 });
-                (report, output)
+                (report, account, output)
             })
             .collect())
     }
+}
+
+/// The workers' accounts of their context operations, one a slot; none where the
+/// kernel counts none, so that nothing is downloaded for them.
+fn download_accounts(ops: &DeviceBuffer<WorkerOps>, count: usize) -> hearth_gpu::Result<Option<Vec<WorkerOps>>> {
+    if !hearth_gpu::COUNTED {
+        return Ok(None);
+    }
+    let mut accounts = vec![WorkerOps::ZERO; count];
+    ops.download_prefix(&mut accounts)?;
+    Ok(Some(accounts))
 }
 
 /// A device buffer that grows with its content.
@@ -720,6 +736,7 @@ struct WorkerScratch {
     cuts: Grown<u8>,
     tasks: Grown<Task>,
     results: Grown<WorkerResult>,
+    ops: Grown<WorkerOps>,
     /// The packing of a wave's kept outputs.
     token_offsets: Grown<u32>,
     arena_offsets: Grown<u32>,
@@ -783,6 +800,7 @@ impl WorkerScratch {
             cuts: Grown::new(context)?,
             tasks: Grown::new(context)?,
             results: Grown::new(context)?,
+            ops: Grown::new(context)?,
             token_offsets: Grown::new(context)?,
             arena_offsets: Grown::new(context)?,
             packed_tokens: Grown::new(context)?,
@@ -806,6 +824,7 @@ impl WorkerScratch {
         self.arena.ensure(context, workers * (c.arena as usize + ARENA_SLACK as usize))?;
         self.tasks.ensure(context, workers)?;
         self.results.ensure(context, workers)?;
+        self.ops.ensure(context, workers)?;
         Ok(())
     }
 }
@@ -976,6 +995,7 @@ impl GpuPreprocessor {
                 tasks: scratch.tasks.as_ptr(),
                 task_count: 0,
                 results: scratch.results.as_ptr(),
+                ops: scratch.ops.as_ptr(),
                 strides,
                 work: scratch.work.as_ptr(),
                 output: scratch.output.as_ptr(),
@@ -1071,6 +1091,7 @@ impl GpuPreprocessor {
                 let part = Instant::now();
                 let mut results = vec![WorkerResult::PENDING; wave_tasks.len()];
                 scratch.results.buffer.download_prefix(&mut results)?;
+                let accounts = download_accounts(&scratch.ops.buffer, wave_tasks.len())?;
                 wave.reports_ns = nanos(part.elapsed());
                 let part = Instant::now();
                 // A task whose storage ran short runs again: a wave's such tasks
@@ -1079,14 +1100,15 @@ impl GpuPreprocessor {
                 let mut retried: Vec<Option<(Vec<PpToken>, Vec<u8>)>> = vec![None; wave_tasks.len()];
                 // Every run counts towards the ticks, a run cut short by a full
                 // storage included.
-                let mut account = |result: WorkerResult| {
+                let zero = WorkerOps::ZERO;
+                let mut account = |result: WorkerResult, counted: &WorkerOps| {
                     init_ticks += u128::from(result.init_ticks);
                     expand_ticks += u128::from(result.expand_ticks);
                     wave.expand_ticks += u128::from(result.expand_ticks);
                     wave.max_expand_ticks = wave.max_expand_ticks.max(result.expand_ticks);
                     for kind in 0..OP_KINDS {
-                        op_ticks[kind] += u128::from(result.op_ticks[kind]);
-                        ops[kind] += u128::from(result.ops[kind]);
+                        op_ticks[kind] += u128::from(counted.ticks[kind]);
+                        ops[kind] += u128::from(counted.counts[kind]);
                     }
                     // The flags set, one at a time: a result's status is usually zero.
                     let mut flags = result.status;
@@ -1120,7 +1142,7 @@ impl GpuPreprocessor {
                         }
                         continue;
                     }
-                    account(result);
+                    account(result, accounts.as_ref().map_or(&zero, |accounts| &accounts[slot]));
                 }
                 wave.heaviest = heaviest.map(|(slot, _)| {
                     let result = results[slot];
@@ -1128,8 +1150,8 @@ impl GpuPreprocessor {
                         task: chunk[slot].1,
                         expand_ticks: result.expand_ticks,
                         output: result.output,
-                        ops: result.ops,
-                        op_ticks: result.op_ticks,
+                        ops: accounts.as_ref().map_or([0; OP_KINDS], |accounts| accounts[slot].counts),
+                        op_ticks: accounts.as_ref().map_or([0; OP_KINDS], |accounts| accounts[slot].ticks),
                     }
                 });
                 let overflowing: Vec<(usize, Task)> = chunk
@@ -1147,20 +1169,22 @@ impl GpuPreprocessor {
                         }
                     };
                     let launch = Launch { block: self.block, strides: self.layout.strides(tasks.len()) };
-                    for ((slot, task), (report, output)) in
+                    for ((slot, task), (report, report_ops, output)) in
                         batch.iter().zip(medium.run(&context, kernel, &self.kernels.gather, &params, &tasks, launch)?)
                     {
-                        account(report);
+                        account(report, &report_ops);
                         let (report, output) = if report.status & OVERFLOW != 0 {
                             let large = match &mut self.large {
                                 Some(large) => large,
                                 slot @ None => slot.insert(RetryWorkers::new(&context, WorkerCapacity::large(), 1)?),
                             };
                             alone += 1;
-                            large
+                            let (report, ops, output) = large
                                 .run(&context, kernel, &self.kernels.gather, &params, &[*task], launch)?
                                 .pop()
-                                .ok_or(ExpandError::MissingReport)?
+                                .ok_or(ExpandError::MissingReport)?;
+                            account(report, &ops);
+                            (report, output)
                         } else {
                             (report, output)
                         };
@@ -1187,8 +1211,8 @@ impl GpuPreprocessor {
                 wave.retried = retries - wave_retries_before;
                 wave.retried_alone = alone - alone_before;
                 let part = Instant::now();
-                for result in &results {
-                    account(*result);
+                for (slot, result) in results.iter().enumerate() {
+                    account(*result, accounts.as_ref().map_or(&zero, |accounts| &accounts[slot]));
                 }
                 for (slot, (_, task)) in chunk.iter().enumerate() {
                     runs[chunk[slot].0] = Some(Run::new(task.start, results[slot].consumed));

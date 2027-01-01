@@ -90,6 +90,13 @@ fn main() {
         ));
     }
 
+    // Whether the kernel counts its context operations: the host downloads the
+    // counts only from a kernel that keeps them.
+    let counted = std::env::var_os("HEARTH_NO_COUNT").is_none();
+    println!("cargo:rustc-check-cfg=cfg(hearth_counted)");
+    if counted {
+        println!("cargo:rustc-cfg=hearth_counted");
+    }
     let ptx = device_target.join("nvptx64-nvidia-cuda/release/hearth_device.ptx");
     if !ptx.is_file() {
         fail(format!("expected PTX at {}", ptx.display()));

@@ -27,7 +27,7 @@ use hearth_abi::pp::worker::Task;
 use hearth_abi::pp::worker::{
     ARENA_SLACK, CutParams, EventKind, GatherParams, HasIncludeAnswer, OP_ARGUMENT, OP_BOUNDS, OP_GENERATED, OP_HIDE,
     OP_INPUT, OP_KINDS, OP_LOOKUP, OP_NAME, OP_PASTE, OP_SMALL, OP_SPELL, OP_STRINGIZE, OP_WRITE, SegmentRecord, Span,
-    WorkerParams, WorkerResult, WorkerStatus, macro_at, name_slot,
+    WorkerOps, WorkerParams, WorkerResult, WorkerStatus, macro_at, name_slot,
 };
 use hearth_abi::tokenizer;
 use hearth_abi::tokenizer::Source as _;
@@ -1046,7 +1046,12 @@ impl Context for WorkerContext<'_> {
 ///
 /// As for the device's `hearth_pp_expand`, for the one worker of slot `slot`.
 #[cfg(feature = "host")]
-pub unsafe fn worker_report_of(p: &WorkerParams, slot: usize, segment: &SegmentRecord, task: Task) -> WorkerResult {
+pub unsafe fn worker_report_of(
+    p: &WorkerParams,
+    slot: usize,
+    segment: &SegmentRecord,
+    task: Task,
+) -> (WorkerResult, WorkerOps) {
     let mut context = WorkerContext::new(p, slot, segment);
     let (started, ended, expanded) = {
         let mut expander = Expander::new(&mut context);
@@ -1061,7 +1066,7 @@ pub unsafe fn worker_report_of(p: &WorkerParams, slot: usize, segment: &SegmentR
         Ok(consumed) => (consumed, None, context.status),
         Err(error) => (task.start, Some(error), context.status | WorkerStatus::Failed as u32),
     };
-    report(&context, consumed, error, status)
+    (report(&context, consumed, error, status), account_of(&context))
 }
 
 /// The worker's report: what it read and produced, and the storage it needed.
@@ -1075,12 +1080,18 @@ fn report(context: &WorkerContext<'_>, consumed: u32, error: Option<PpError>, st
         error_line,
         init_ticks: context.started.get().saturating_sub(context.born).min(u64::from(u32::MAX)),
         expand_ticks: context.ended.get().saturating_sub(context.started.get()).min(u64::from(u32::MAX)),
-        op_ticks: core::array::from_fn(|k| context.op_ticks[k].get()),
-        ops: core::array::from_fn(|k| context.ops[k].get()),
         work: context.work_peak,
         arguments: context.arguments_peak,
         hides: context.hides_peak,
         status,
+    }
+}
+
+/// The worker's account of the context operations it ran.
+fn account_of(context: &WorkerContext<'_>) -> WorkerOps {
+    WorkerOps {
+        ticks: core::array::from_fn(|k| context.op_ticks[k].get()),
+        counts: core::array::from_fn(|k| context.ops[k].get()),
     }
 }
 
@@ -1207,6 +1218,7 @@ unsafe fn expand_tasks(p: &WorkerParams) {
             Err(error) => (task.start, Some(error), context.status | WorkerStatus::Failed as u32),
         };
         *p.results.add(w as usize) = report(&context, consumed, error, status);
+        *p.ops.add(w as usize) = account_of(&context);
     }
 }
 
