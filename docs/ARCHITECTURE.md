@@ -129,8 +129,30 @@ and the replacement list. A malformed `#define` is recorded, not raised: it is a
 only where the walk reaches it in an active region, as in GCC.
 
 `hearth-bench pp-decode` compares the result with the host's `prepare` for every file,
-and the Kaggle test mode runs it. The passes that follow (the skeleton walk and the
-parallel expansion) are specified in `docs/adr/0005-preprocessor-structure.md`.
+and the Kaggle test mode runs it.
+
+## Stage 2: preprocessor, pass C — expansion workers
+
+Every segment of active text between directives is cut into tasks of `range` tokens; a
+task is expanded by one thread of `hearth_pp_expand` with the engine the host walk uses
+(`hearth_abi::pp::expand::Expander`), over storage of its own: the work list, the output,
+the argument results, the hide set nodes and a spelling arena. The macro table reaches
+the workers as events positioned by segment count: a definition in force is the latest
+event for its name at or before the segment's position, found through an open-addressed
+name table. `__COUNTER__` and `__has_include` depend on what came before or on the header
+search; a worker meeting them reports `Sequential` and the host expands the unit in
+order.
+
+A task that meets an invocation may read past its range to the closing parenthesis; so a
+task's run stands only when it started where the accepted task before it stopped
+reading. The driver runs waves of 256 tasks and re-runs the others from that place; a
+task the reading passed over produces nothing.
+
+The device crate has a `host` feature that compiles the worker for the CPU, one thread
+at a time; `crates/hearth-frontend/tests/pp_workers_host.rs` runs every task of the gcc
+corpus, of `tests/data/macros.c` and of units with headers and `#line` over exactly
+sized storage, which Miri checks, and compares the expansion with the walk's.
+`hearth-bench pp-expand` compares the device's expansion with the walk's on a GPU.
 
 ## Toolchain constraints
 

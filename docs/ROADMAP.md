@@ -59,10 +59,19 @@ walk is the reference for the GPU passes.
 - [x] Every file of a translation unit lexed as one slab, each file a region start and
       restarting the lexical state; `hearth-bench slab --verify` on the corpus in the
       Kaggle test mode.
-- [ ] The GPU passes (directive decode, skeleton walk, expansion workers) and their
-      output compared with the host walk on a T4.
-- [ ] The stage measured on a T4 and compared with the reference's preprocessing in
-      the same session.
+- [x] The directive pass on the T4, equal to the host's decoding on every input of the
+      test mode (`hearth-bench pp-decode`, `results/20270101T013442Z-a1-test`).
+- [x] The expansion workers on the T4: `hearth-bench pp-expand` matches the host walk
+      token for token on `tests/data/macros.c` (ranges 8 and 64) and on the test mode's
+      input, with compute-sanitizer's memcheck clean (`results/20270101T030113Z-a1-test`:
+      9.0 ms for 247 tokens in two waves, 4.2 ms for 359 tokens in one). The worker is
+      checked on the host under Miri against the walk (`pp_workers_host`).
+- [ ] The skeleton walk (pass B) on the device, its segments and events compared with
+      the host walk's.
+- [ ] `__COUNTER__` units expanded in order by the host when a worker reports
+      `Sequential`; `__has_include` resolved on the device.
+- [ ] The stage measured on a T4 on the SQLite amalgamation and compared with the
+      reference's preprocessing in the same session.
 
 ## M3 — Structural index and declaration pass
 
