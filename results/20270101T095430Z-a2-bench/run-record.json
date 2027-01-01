@@ -1,0 +1,28 @@
+{
+ "run_id": "20270101T095430Z-a2-bench",
+ "account": 2,
+ "username": "heicfast",
+ "commit": "8a5dc4e",
+ "snapshot_match": true,
+ "config": {
+  "mode": "bench",
+  "inputs": [
+   "tests/data/boundary.c",
+   "tests/data/boundary_offsets.c",
+   "tests/data/comments_literals.c",
+   "tests/data/whitespace_runs.c",
+   "tests/data/realistic.c:1",
+   "tests/data/realistic.c:4",
+   "tests/data/realistic.c:16",
+   "tests/data/realistic.c:64",
+   "tests/data/realistic.c:256"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "cursor",
+  "commit": "8a5dc4e"
+ },
+ "status": "COMPLETE",
+ "wall_seconds": 302.6,
+ "runner_seconds": 418.2
+}

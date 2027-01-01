@@ -370,44 +370,71 @@ pub enum ExpandError {
 /// as a chain of invocations crosses task boundaries, far below this for any range.
 pub const MAX_ROUNDS: usize = 1000;
 
-/// The tasks whose run does not stand after a wave, each with the start it must be
-/// run from, with their runs dropped. A task's run stands when it started where the
-/// accepted task before it stopped reading; a task the reading passed over entirely
-/// produces nothing.
-///
-/// A task that must run again is assumed to stop at its limit, and the tasks after it
-/// in the segment are judged as if it had: most do, and a run that the assumption
-/// kept is judged again against where the reading really stopped. A segment whose
-/// invocations hold macro names in their arguments then settles in three waves, not
-/// one per invocation.
+/// What becomes of a task's run under the settling rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    /// The run started where the accepted task before it stopped reading: its output
+    /// is the expansion's.
+    Stands,
+    /// The reading of the task before it passed over the task's whole range, so the
+    /// run produces nothing. It is kept: once the task before it runs again from a
+    /// later start, its reading may stop short of this task, which then stands as it
+    /// ran, where a dropped run would have had to run again, and may pass over
+    /// others in its turn.
+    PassedOver,
+    /// The run started somewhere else than where the reading stopped before it: the
+    /// task runs again from this start.
+    Again(u32),
+}
+
+/// Judges every task's run; see [`Verdict`]. A task that must run again is assumed to
+/// stop at its limit, and the tasks after it in the segment are judged as if it had:
+/// most do, and a run that the assumption kept is judged again against where the
+/// reading really stopped. A segment whose invocations hold macro names in their
+/// arguments then settles in three waves, not one per invocation.
 ///
 /// The tasks of a segment lie together in `tasks`, as [`tasks`] lists them.
-pub fn unsettled(data: &WorkerData, tasks: &[Task], runs: &mut [Option<Run>]) -> Vec<(usize, Task)> {
+pub fn judge(data: &WorkerData, tasks: &[Task], runs: &[Option<Run>]) -> Vec<Verdict> {
     debug_assert_eq!(tasks.len(), runs.len(), "one run per task");
-    let mut pending = Vec::new();
-    let (mut rest, mut runs) = (tasks, &mut runs[..]);
+    let mut verdicts = Vec::with_capacity(tasks.len());
+    let (mut rest, mut runs) = (tasks, runs);
     while !rest.is_empty() {
         let segment = rest[0].segment as usize;
         let count = rest.partition_point(|task| task.segment as usize == segment);
-        let (here, below) = runs.split_at_mut(count);
+        let (here, below) = runs.split_at(count);
         let mut expected = data.segments[segment].tokens[0];
-        let first = tasks.len() - rest.len();
-        for (at, (task, run)) in rest[..count].iter().zip(here).enumerate() {
+        for (task, run) in rest[..count].iter().zip(here) {
             if expected >= task.limit {
-                *run = None;
+                verdicts.push(Verdict::PassedOver);
                 continue;
             }
-            match &*run {
-                Some(run) if run.start == expected => expected = run.consumed,
+            match run {
+                Some(run) if run.start == expected => {
+                    expected = run.consumed;
+                    verdicts.push(Verdict::Stands);
+                }
                 _ => {
-                    *run = None;
-                    pending.push((first + at, Task { start: expected, ..*task }));
+                    verdicts.push(Verdict::Again(expected));
                     expected = task.limit;
                 }
             }
         }
         rest = &rest[count..];
         runs = below;
+    }
+    verdicts
+}
+
+/// The tasks that run again after a wave, each with the start it must run from,
+/// with those runs dropped; see [`judge`]. The other runs stay, the passed over ones
+/// too.
+pub fn unsettled(data: &WorkerData, tasks: &[Task], runs: &mut [Option<Run>]) -> Vec<(usize, Task)> {
+    let mut pending = Vec::new();
+    for (index, (verdict, task)) in judge(data, tasks, runs).iter().zip(tasks).enumerate() {
+        if let Verdict::Again(start) = *verdict {
+            runs[index] = None;
+            pending.push((index, Task { start, ..*task }));
+        }
     }
     pending
 }
@@ -430,11 +457,12 @@ pub fn pack_offsets(results: &[WorkerResult], kept: &[bool]) -> (Vec<u32>, Vec<u
     (tokens, arenas, token_total, arena_total)
 }
 
-/// The accepted tasks' outputs, segment by segment, in order.
+/// The tasks whose runs stand, segment by segment, in order; see [`judge`]. A run
+/// that stands holds its output.
 pub fn accepted(data: &WorkerData, tasks: &[Task], runs: &[Option<Run>]) -> Vec<Vec<TaskOutput>> {
     let mut segments = vec![Vec::new(); data.segments.len()];
-    for (task, run) in tasks.iter().zip(runs) {
-        if let Some(run) = run {
+    for ((verdict, task), run) in judge(data, tasks, runs).into_iter().zip(tasks).zip(runs) {
+        if let (Verdict::Stands, Some(run)) = (verdict, run) {
             segments[task.segment as usize].push(TaskOutput { tokens: run.tokens.clone(), arena: run.arena.clone() });
         }
     }

@@ -19,6 +19,6 @@ pub use pp_gpu::{
     device_shapes, model_decode, walk_shapes,
 };
 pub use pp_workers::{
-    ExpandError, Layout, MAX_ROUNDS, NO_TOKEN, RETRY_WORKERS, Run, TaskOutput, WORKER_STACK, WORKERS, WorkerCapacity,
-    WorkerData, accepted, cuts, macro_at, pack_offsets, tasks, unsettled, worker_data,
+    ExpandError, Layout, MAX_ROUNDS, NO_TOKEN, RETRY_WORKERS, Run, TaskOutput, Verdict, WORKER_STACK, WORKERS,
+    WorkerCapacity, WorkerData, accepted, cuts, judge, macro_at, pack_offsets, tasks, unsettled, worker_data,
 };
