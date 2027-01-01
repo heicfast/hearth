@@ -772,8 +772,12 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
         return Err("not a pp-expand command".into());
     };
     let main = inputs.canonicalize()?;
+    // Headers resolve as they do for gcc: beside the main file, then where gcc searches.
     let mut directories = vec![main.parent().map_or_else(|| PathBuf::from("."), ToOwned::to_owned)];
-    directories.push(PathBuf::from("/usr/include"));
+    directories.extend(
+        hearth_frontend::pp::gcc_include_directories()
+            .map_err(|error| format!("gcc's include directories: {error}"))?,
+    );
     let walking = Instant::now();
     let (expansion, walk) =
         hearth_frontend::pp::preprocess_with(Box::new(DiskHeaders { directories }), &main.to_string_lossy(), &[])

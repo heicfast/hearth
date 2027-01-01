@@ -1078,6 +1078,28 @@ impl HostContext {
 /// Preprocesses a translation unit whose main file is read through `headers` under
 /// `main`, answering every `__has_*` query with false. Returns the expansion and the
 /// context, for inspection.
+/// The directories `gcc -E` searches for `<...>` headers, in its order, which makes
+/// `<stdarg.h>` and `#include_next` resolve as they do for gcc. Requires gcc.
+pub fn gcc_include_directories() -> std::io::Result<Vec<std::path::PathBuf>> {
+    let output = std::process::Command::new("gcc").args(["-E", "-Wp,-v", "-"]).output()?;
+    let listing = String::from_utf8_lossy(&output.stderr);
+    let mut directories = Vec::new();
+    let mut in_list = false;
+    for line in listing.lines() {
+        if line.starts_with("#include <...> search starts here:") {
+            in_list = true;
+        } else if line.starts_with("End of search list.") {
+            in_list = false;
+        } else if in_list {
+            directories.push(std::path::PathBuf::from(line.trim()));
+        }
+    }
+    if directories.is_empty() {
+        return Err(std::io::Error::other(format!("gcc listed no include directories:\n{listing}")));
+    }
+    Ok(directories)
+}
+
 pub fn preprocess(headers: Box<dyn Headers>, main: &str) -> Result<(Expansion, HostContext), PpError> {
     preprocess_with(headers, main, &[])
 }

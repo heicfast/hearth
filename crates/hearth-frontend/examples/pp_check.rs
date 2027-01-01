@@ -142,27 +142,9 @@ fn run(file: &Path, standard: &str) -> Result<usize, String> {
     let expected = tokens_of(&gcc);
 
     let started = std::time::Instant::now();
-    // The directories gcc searches, in its order, so that the two resolve
-    // `<...>` names and `#include_next` alike.
-    let search = Command::new("gcc")
-        .args(["-E", "-Wp,-v", &format!("-std={standard}"), "-"])
-        .output()
-        .map_err(|error| format!("cannot run gcc: {error}"))?;
-    let listing = String::from_utf8_lossy(&search.stderr);
     let mut headers = pp::DiskHeaders::default();
-    let mut in_list = false;
-    for line in listing.lines() {
-        if line.starts_with("#include <...> search starts here:") {
-            in_list = true;
-        } else if line.starts_with("End of search list.") {
-            in_list = false;
-        } else if in_list {
-            headers.directories.push(PathBuf::from(line.trim()));
-        }
-    }
-    if headers.directories.is_empty() {
-        return Err(format!("gcc listed no include directories:\n{listing}"));
-    }
+    headers.directories =
+        pp::gcc_include_directories().map_err(|error| format!("cannot list gcc's include directories: {error}"))?;
     let supported: Vec<&str> = supported.iter().map(String::as_str).collect();
     let (expansion, context) = pp::preprocess_with(Box::new(headers), &main.to_string_lossy(), &supported)
         .map_err(|error| format!("hearth: {error:?}"))?;
