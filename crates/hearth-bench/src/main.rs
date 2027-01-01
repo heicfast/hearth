@@ -356,8 +356,8 @@ fn failed_variant(differences: Vec<String>, setting: Setting) -> Variant {
         rounds: 0,
         difference_count: differences.len(),
         differences,
-        device_ns: SingleCall { upload_ns: 0, kernels_ns: 0, download_ns: 0, total_ns: 0 },
-        steady_ns: SingleCall { upload_ns: 0, kernels_ns: 0, download_ns: 0, total_ns: 0 },
+        device_ns: SingleCall { upload_ns: 0, marks_ns: 0, kernels_ns: 0, download_ns: 0, total_ns: 0 },
+        steady_ns: SingleCall { upload_ns: 0, marks_ns: 0, kernels_ns: 0, download_ns: 0, total_ns: 0 },
         init_ticks: 0,
         expand_ticks: 0,
         op_ticks: [0; OP_KINDS],
@@ -571,6 +571,7 @@ struct KernelTimes {
 #[derive(Serialize, Default)]
 struct SingleCall {
     upload_ns: u128,
+    marks_ns: u128,
     kernels_ns: u128,
     download_ns: u128,
     total_ns: u128,
@@ -592,6 +593,7 @@ fn kernel_times(bench: &BenchRun) -> Vec<KernelTimes> {
 fn single_call(timing: hearth_frontend::Timing) -> SingleCall {
     SingleCall {
         upload_ns: nanos(timing.upload),
+        marks_ns: nanos(timing.marks),
         kernels_ns: nanos(timing.kernels),
         download_ns: nanos(timing.download),
         total_ns: nanos(timing.total),
@@ -775,6 +777,7 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
                 tokens: bench.token_count as usize,
                 single_call_ns: SingleCall {
                     upload_ns: nanos(single.timing.upload),
+                    marks_ns: nanos(single.timing.marks),
                     kernels_ns: nanos(single.timing.kernels),
                     download_ns: nanos(single.timing.download),
                     total_ns: nanos(single.timing.total),
@@ -1016,6 +1019,7 @@ fn slab(cli: &Cli) -> Result<SlabReport, Box<dyn std::error::Error>> {
         .collect();
     let single_call_ns = Some(SingleCall {
         upload_ns: nanos(output.timing.upload),
+        marks_ns: nanos(output.timing.marks),
         kernels_ns: nanos(output.timing.kernels),
         download_ns: nanos(output.timing.download),
         total_ns: nanos(output.timing.total),
@@ -1206,7 +1210,7 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
         .collect();
     let difference_count: usize = variants.iter().map(|variant| variant.difference_count).sum();
     Ok(ExpandReport {
-        schema: 3,
+        schema: 4,
         path: main.display().to_string(),
         range: *range,
         segments: walk.segments().len(),

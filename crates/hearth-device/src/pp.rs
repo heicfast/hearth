@@ -25,9 +25,9 @@ use hearth_abi::pp::hide;
 #[cfg(feature = "host")]
 use hearth_abi::pp::worker::Task;
 use hearth_abi::pp::worker::{
-    ARENA_SLACK, EventKind, GatherParams, HasIncludeAnswer, OP_ARGUMENT, OP_BOUNDS, OP_GENERATED, OP_HIDE, OP_INPUT,
-    OP_KINDS, OP_LOOKUP, OP_NAME, OP_PASTE, OP_SMALL, OP_SPELL, OP_STRINGIZE, OP_WRITE, SegmentRecord, Span,
-    WorkerParams, WorkerResult, WorkerStatus, name_slot,
+    ARENA_SLACK, CutParams, EventKind, GatherParams, HasIncludeAnswer, OP_ARGUMENT, OP_BOUNDS, OP_GENERATED, OP_HIDE,
+    OP_INPUT, OP_KINDS, OP_LOOKUP, OP_NAME, OP_PASTE, OP_SMALL, OP_SPELL, OP_STRINGIZE, OP_WRITE, SegmentRecord, Span,
+    WorkerParams, WorkerResult, WorkerStatus, macro_at, name_slot,
 };
 use hearth_abi::tokenizer;
 use hearth_abi::tokenizer::Source as _;
@@ -110,12 +110,11 @@ unsafe fn token_at(p: PpParams, index: u32) -> Token {
     }
 }
 
-#[cfg(not(feature = "host"))]
-/// The [`hearth_abi::pp::expand::name_hash`] of the spelling of the token at `index`,
-/// read from the source without spliced line endings.
-unsafe fn token_name(p: PpParams, token: Token) -> u64 {
+/// The [`hearth_abi::pp::expand::name_hash`] of a token's spelling, read from the
+/// source without spliced line endings.
+unsafe fn token_name(src: *const u8, token: Token) -> u64 {
     unsafe {
-        let mut src = DeviceSource::new(p.src);
+        let mut src = DeviceSource::new(src);
         let mut hasher = NameHasher::new();
         let end = token.off + token.len;
         let mut i = token.off;
@@ -196,7 +195,7 @@ pub extern "ptx-kernel" fn hearth_pp_decode_directives(p: PpParams) {
         };
         let word = if hash + 1 < end {
             let token = *p.tokens.add((hash + 1) as usize);
-            Some((token_name(p, token), token.kind == TokenKind::Number))
+            Some((token_name(p.src, token), token.kind == TokenKind::Number))
         } else {
             None
         };
@@ -216,7 +215,7 @@ pub extern "ptx-kernel" fn hearth_pp_decode_directives(p: PpParams) {
                     stored += 1;
                     base + stored - 1
                 },
-                |at| token_name(p, token_at(p, at)),
+                |at| token_name(p.src, token_at(p, at)),
                 hash,
                 end,
             );
@@ -1079,6 +1078,73 @@ pub extern "ptx-kernel" fn hearth_pp_expand(p: WorkerParams) {
 #[cfg(feature = "host")]
 pub unsafe fn hearth_pp_expand(p: &WorkerParams) {
     unsafe { expand_tasks(p) }
+}
+
+/// Marks where a worker's task may start: one thread per token of the unit. A token
+/// of an active segment that names a macro in force there is a start, a
+/// function-like one only when `(` follows it; see
+/// [`hearth_abi::pp::worker::macro_at`]. An expansion then begins where its task
+/// does, and a heavy invocation does not hold its neighbours' work.
+///
+/// # Safety
+///
+/// `src` must address every token's spelling, `tokens` and `cuts` `token_count`
+/// entries, `segments` `segment_count` records whose token ranges lie in order,
+/// `events` `event_count` records grouped by name as the host groups them, and
+/// `names` a power of two of entries.
+#[cfg(not(feature = "host"))]
+#[unsafe(no_mangle)]
+pub extern "ptx-kernel" fn hearth_pp_cuts(p: CutParams) {
+    unsafe { cuts(p) }
+}
+
+/// The host build's entry point of the kernel marking where tasks may start.
+///
+/// # Safety
+///
+/// As for the device's `hearth_pp_cuts`, run for the thread's position.
+#[cfg(feature = "host")]
+pub unsafe fn hearth_pp_cuts(p: &CutParams) {
+    unsafe { cuts(*p) }
+}
+
+unsafe fn cuts(p: CutParams) {
+    unsafe { *p.cuts.add(thread_idx() as usize + block_idx() as usize * block_dim() as usize) = 0 };
+    let marked = unsafe { marks(p, block_idx() * block_dim() + thread_idx()) };
+    if marked {
+        let at = (block_idx() * block_dim() + thread_idx()) as usize;
+        unsafe { *p.cuts.add(at) = 1 };
+    }
+}
+
+/// Whether the token `t` is a start, as [`hearth_pp_cuts`] counts one.
+unsafe fn marks(p: CutParams, t: u32) -> bool {
+    unsafe {
+        if t >= p.token_count {
+            return false;
+        }
+        let token = *p.tokens.add(t as usize);
+        if token.kind != TokenKind::Identifier {
+            return false;
+        }
+        // The segment holding the token: the last whose tokens begin at or before it.
+        let segments = core::slice::from_raw_parts(p.segments, p.segment_count as usize);
+        let Some(segment) = segments.partition_point(|segment| segment.tokens[0] <= t).checked_sub(1) else {
+            return false;
+        };
+        let segment = &segments[segment];
+        let end = segment.tokens[1];
+        if t >= end {
+            return false;
+        }
+        let hash = token_name(p.src, token);
+        let events = core::slice::from_raw_parts(p.events, p.event_count as usize);
+        let names = core::slice::from_raw_parts(p.names, p.name_slots as usize);
+        let Some(function_like) = macro_at(events, names, hash, segment.position) else {
+            return false;
+        };
+        !function_like || (t + 1 < end && (*p.tokens.add(t as usize + 1)).kind == TokenKind::LParen)
+    }
 }
 
 /// The worker of the calling thread, or nothing when the thread has no task.

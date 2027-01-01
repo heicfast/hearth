@@ -7,11 +7,13 @@ use std::time::Duration;
 
 use hearth_abi::Token;
 use hearth_abi::pp::expand::PpToken;
-use hearth_abi::pp::worker::{ARENA_SLACK, GatherParams, OP_KINDS, Task, WorkerParams, WorkerResult, WorkerStatus};
+use hearth_abi::pp::worker::{
+    ARENA_SLACK, CutParams, GatherParams, OP_KINDS, Task, WorkerParams, WorkerResult, WorkerStatus,
+};
 use hearth_frontend::pp::{self, MemoryHeaders};
 use hearth_frontend::{
     DeviceExpansion, Layout, MAX_ROUNDS, NO_TOKEN, Run, Shape, Slab, Timing, WorkerCapacity, WorkerData, accepted,
-    device_shapes, pack_offsets, reference, unsettled, walk_shapes, worker_data,
+    cuts, device_shapes, pack_offsets, reference, tasks, unsettled, walk_shapes, worker_data,
 };
 
 #[path = "common/corpus.rs"]
@@ -150,13 +152,22 @@ fn run_once(
     (result, tokens, arena)
 }
 
+/// The workers' data for `unit`, and its tasks cut every `range` tokens and where
+/// the host's model of the cuts says.
+fn planned(unit: &Unit, range: u32) -> (WorkerData, Vec<Task>) {
+    let data = worker_data(&unit.walk, unit.tokens.len() as u32, &unit.slab.starts).expect("the workers' data");
+    let cuts = cuts(&unit.tokens, &unit.slab.bytes, &data);
+    let tasks = tasks(&data, &cuts, range);
+    (data, tasks)
+}
+
 /// The workers' expansion of `unit` with tasks of `range` tokens, run as the GPU
 /// driver runs them: a wave over every task, then waves over those unsettled.
 fn expand(unit: &Unit, range: u32) -> DeviceExpansion {
-    let data = worker_data(&unit.walk, unit.tokens.len() as u32, range, &unit.slab.starts).expect("the workers' data");
+    let (data, tasks) = planned(unit, range);
     let capacity = WorkerCapacity::default();
-    let mut runs: Vec<Option<Run>> = vec![None; data.tasks.len()];
-    let mut pending: Vec<(usize, Task)> = data.tasks.iter().enumerate().map(|(index, &task)| (index, task)).collect();
+    let mut runs: Vec<Option<Run>> = vec![None; tasks.len()];
+    let mut pending: Vec<(usize, Task)> = tasks.iter().enumerate().map(|(index, &task)| (index, task)).collect();
     let mut rounds = 0;
     while !pending.is_empty() {
         rounds += 1;
@@ -167,7 +178,7 @@ fn expand(unit: &Unit, range: u32) -> DeviceExpansion {
             assert!(flags.is_empty(), "task {index} {task:?} stopped with {flags:?}");
             runs[index] = Some(Run::new(task.start, result.consumed, tokens, arena));
         }
-        pending = unsettled(&data, &mut runs);
+        pending = unsettled(&data, &tasks, &mut runs);
     }
     DeviceExpansion {
         init_ticks: 0,
@@ -181,11 +192,12 @@ fn expand(unit: &Unit, range: u32) -> DeviceExpansion {
         overflows: [0; 32],
         heaviest_retried: None,
         waves: Vec::new(),
-        segments: accepted(&data, &runs),
+        segments: accepted(&data, &tasks, &runs),
         shared: data.shared,
         rounds,
         timing: Timing {
             upload: Duration::ZERO,
+            marks: Duration::ZERO,
             kernels: Duration::ZERO,
             download: Duration::ZERO,
             total: Duration::ZERO,
@@ -259,12 +271,13 @@ fn a_unit_with_line_directives_and_undefinitions_expands_like_the_walk() {
 #[test]
 fn counter_reports_sequential() {
     let unit = unit("file.c", "#define C __COUNTER__\nint a = C;\n", &[]);
-    let data = worker_data(&unit.walk, unit.tokens.len() as u32, 64, &unit.slab.starts).expect("the workers' data");
+    let (data, tasks) = planned(&unit, 64);
     let statuses: Vec<u32> =
-        data.tasks.iter().map(|&task| run(&unit, &data, WorkerCapacity::default(), task).0.status).collect();
+        tasks.iter().map(|&task| run(&unit, &data, WorkerCapacity::default(), task).0.status).collect();
     let sequential = WorkerStatus::Sequential as u32;
-    assert!(statuses.iter().all(|&status| status & sequential != 0), "{statuses:#x?}");
-    assert!(statuses.iter().any(|&status| status != sequential), "{statuses:#x?}");
+    // The task that starts at `C` meets the counter; the one before it has no macro.
+    assert!(statuses.iter().any(|&status| status & sequential != 0), "{statuses:#x?}");
+    assert!(statuses.iter().all(|&status| status == 0 || status & sequential != 0), "{statuses:#x?}");
 }
 
 /// `__has_include` is answered from the walk's table of answers, by file and operand;
@@ -288,10 +301,9 @@ fn has_include_is_answered_from_the_walks_table() {
     }
     // A query the walk never made is outside the table.
     let outside = unit("main.c", "#if __has_include(\"b.h\")\nint b = 1;\n#endif\n", &[]);
-    let data =
-        worker_data(&outside.walk, outside.tokens.len() as u32, 64, &outside.slab.starts).expect("the workers' data");
+    let (data, tasks) = planned(&outside, 64);
     let statuses: Vec<u32> =
-        data.tasks.iter().map(|&task| run(&outside, &data, WorkerCapacity::default(), task).0.status).collect();
+        tasks.iter().map(|&task| run(&outside, &data, WorkerCapacity::default(), task).0.status).collect();
     let sequential = WorkerStatus::Sequential as u32;
     assert!(statuses.iter().all(|&status| status & sequential != 0), "{statuses:#x?}");
 }
@@ -306,9 +318,9 @@ fn the_gather_packs_the_kept_outputs_of_a_wave() {
         "#define twice(x) ((x) + (x))\n#define paste(a, b) a ## b\nint a = twice(1); int b = twice(paste(1, 2)); int c = twice(3);\n",
         &[],
     );
-    let data = worker_data(&unit.walk, unit.tokens.len() as u32, 7, &unit.slab.starts).expect("the workers' data");
-    assert!(data.tasks.len() >= 3, "the unit has three tasks at least: {}", data.tasks.len());
-    let tasks: Vec<Task> = data.tasks.iter().take(3).copied().collect();
+    let (data, tasks) = planned(&unit, 7);
+    assert!(tasks.len() >= 3, "the unit has three tasks at least: {}", tasks.len());
+    let tasks: Vec<Task> = tasks.iter().take(3).copied().collect();
     let capacity = WorkerCapacity::default();
     let slots = tasks.len();
     let mut work = vec![NO_TOKEN; slots * capacity.work as usize];
@@ -404,6 +416,46 @@ fn the_gather_packs_the_kept_outputs_of_a_wave() {
     }
 }
 
+/// The kernel marking where tasks may start marks what the host's model of it marks:
+/// every name of a macro in force, a function-like one only before `(`, and nothing
+/// in an inactive region or after an `#undef`.
+#[test]
+fn the_kernel_marks_the_starts_the_model_marks() {
+    let headers = [("lib.h", "#define USED 1\n#define CALL(x) ((x) + 1)\n#define GONE 2\n")];
+    let source = "#include \"lib.h\"\nint a = USED; int b = CALL(USED); int c = CALL; CALL;\n#undef GONE\nint d = GONE;\n#if 0\nint e = USED;\n#endif\nint f = CALL(\n    USED);\n";
+    let unit = unit("main.c", source, &headers);
+    let data = worker_data(&unit.walk, unit.tokens.len() as u32, &unit.slab.starts).expect("the workers' data");
+    let model = cuts(&unit.tokens, &unit.slab.bytes, &data);
+    let mut marked = vec![1u8; unit.tokens.len()];
+    let params = CutParams {
+        src: unit.slab.bytes.as_ptr(),
+        tokens: unit.tokens.as_ptr(),
+        token_count: unit.tokens.len() as u32,
+        segments: data.segments.as_ptr(),
+        segment_count: data.segments.len() as u32,
+        events: data.events.as_ptr(),
+        event_count: data.events.len() as u32,
+        names: data.names.as_ptr(),
+        name_slots: data.names.len() as u32,
+        cuts: marked.as_mut_ptr(),
+    };
+    for t in 0..unit.tokens.len() as u32 {
+        hearth_device::simt::as_thread(0, t, 256, 1, || unsafe { hearth_device::pp::hearth_pp_cuts(&params) });
+    }
+    assert_eq!(marked, model);
+    let spelled = |t: usize| {
+        std::str::from_utf8(
+            &unit.slab.bytes[unit.tokens[t].off as usize..(unit.tokens[t].off + unit.tokens[t].len) as usize],
+        )
+        .unwrap_or("?")
+    };
+    let starts: Vec<&str> = (0..unit.tokens.len()).filter(|&t| model[t] == 1).map(spelled).collect();
+    // `a`'s use; `b`'s call and the use inside its arguments; the call across a line
+    // end and the use inside its arguments. A function-like name without `(` after
+    // it, a name past its `#undef` and a name in a false branch start nothing.
+    assert_eq!(starts, ["USED", "CALL", "USED", "CALL", "USED"]);
+}
+
 /// The SQLite amalgamation with the system headers, as gcc reads it, through the
 /// workers task by task; needs the amalgamation at the path below and gcc.
 ///     cargo test --release -p hearth-frontend --test pp_workers_host -- --ignored
@@ -441,9 +493,8 @@ fn a_task_that_overflows_its_storage_runs_again_over_the_large_storage() {
     }
     source.push_str("int v = a7;\n");
     let unit = unit("file.c", &source, &[]);
-    let data = worker_data(&unit.walk, unit.tokens.len() as u32, 64, &unit.slab.starts).expect("the workers' data");
-    let cascade = data
-        .tasks
+    let (data, tasks) = planned(&unit, 64);
+    let cascade = tasks
         .iter()
         .copied()
         .find(|task| {
@@ -475,10 +526,10 @@ fn the_expansion_is_the_same_however_the_storage_lies() {
         "#define twice(x) ((x) + (x))\n#define paste(a, b) a ## b\n#define str(s) # s\n#define show(fmt, ...) printf(fmt __VA_OPT__(,) __VA_ARGS__)\nint a = twice(1); int b = twice(paste(1, 2)); int c = str(twice(3));\nshow(a) show(a, b)\n",
         &[],
     );
-    let data = worker_data(&unit.walk, unit.tokens.len() as u32, 12, &unit.slab.starts).expect("the workers' data");
+    let (data, tasks) = planned(&unit, 12);
     let capacity = WorkerCapacity::medium();
-    let slots = data.tasks.len();
-    let tasks: Vec<Task> = data.tasks.clone();
+    let slots = tasks.len();
+    let tasks: Vec<Task> = tasks.clone();
     // Interleaved with one stride more than there are workers: no worker may take the
     // stride for their number.
     // Packed, a worker's part is `capacity` elements whatever the stride says.

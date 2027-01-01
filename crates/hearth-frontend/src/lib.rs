@@ -20,5 +20,5 @@ pub use pp_gpu::{
 };
 pub use pp_workers::{
     ExpandError, Layout, MAX_ROUNDS, NO_TOKEN, RETRY_WORKERS, Run, TaskOutput, WORKER_STACK, WORKERS, WorkerCapacity,
-    WorkerData, accepted, pack_offsets, unsettled, worker_data,
+    WorkerData, accepted, cuts, macro_at, pack_offsets, tasks, unsettled, worker_data,
 };

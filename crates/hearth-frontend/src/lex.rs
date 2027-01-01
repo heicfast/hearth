@@ -251,6 +251,9 @@ fn check_status(status: u32, count: u32, capacity: u32) -> Result<()> {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Timing {
     pub upload: Duration,
+    /// The kernel marking where the expansion's tasks may start, with the download
+    /// of its marks; zero for the lexer.
+    pub marks: Duration,
     pub kernels: Duration,
     pub download: Duration,
     pub total: Duration,
@@ -554,7 +557,12 @@ impl GpuLexer {
         let warnings = self.file_warnings()?;
         let download = download_start.elapsed();
         let total = start.elapsed();
-        Ok(LexOutput { tokens, slab: slab.clone(), warnings, timing: Timing { upload, kernels, download, total } })
+        Ok(LexOutput {
+            tokens,
+            slab: slab.clone(),
+            warnings,
+            timing: Timing { upload, marks: Duration::ZERO, kernels, download, total },
+        })
     }
 
     /// The files whose last lexical state is not the normal one.

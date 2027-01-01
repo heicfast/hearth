@@ -338,6 +338,51 @@ pub struct GatherParams {
     pub arena_total: u32,
 }
 
+/// Whether the macro a name stands for at macro table position `position` is
+/// function-like: the latest of the name's events at or before the position, found
+/// through the table of `names` over `events` as [`worker_data`] groups them.
+/// `None` when no definition of the name is in force.
+pub fn macro_at(events: &[EventRecord], names: &[NameEntry], name: u64, position: u32) -> Option<bool> {
+    let slots = names.len() as u32;
+    let mut slot = name_slot(name, slots) as usize;
+    let entry = loop {
+        let entry = &names[slot];
+        if entry.name == name {
+            break entry;
+        }
+        if entry.name == 0 {
+            return None;
+        }
+        slot = (slot + 1) & (slots as usize - 1);
+    };
+    let events = events.get(entry.first as usize..(entry.first + entry.count) as usize)?;
+    let index = events.partition_point(|event| event.position <= position);
+    let event = events.get(index.checked_sub(1)?)?;
+    match EventKind::from_code(event.kind)? {
+        EventKind::Undef => None,
+        _ => Some(event.function_like != 0),
+    }
+}
+
+/// What the kernel that marks where tasks may start reads: the unit's tokens and
+/// their source, the segments and the macro table as the workers read them, and
+/// where to write one byte per token.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct CutParams {
+    pub src: *const u8,
+    pub tokens: *const Token,
+    pub token_count: u32,
+    pub segments: *const SegmentRecord,
+    pub segment_count: u32,
+    pub events: *const EventRecord,
+    pub event_count: u32,
+    pub names: *const NameEntry,
+    pub name_slots: u32,
+    /// One byte per token: 1 where a task may start, at the token.
+    pub cuts: *mut u8,
+}
+
 /// The slot a name's entry is probed at first: the upper and lower halves of the
 /// hash mixed, over the slot count, which is a power of two, so that the probe is a
 /// mask: a remainder would be a long sequence on the device, spilling at the

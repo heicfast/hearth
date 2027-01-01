@@ -10,15 +10,15 @@ use hearth_abi::pp::MAX_PARAMS;
 use hearth_abi::pp::directive::DirectiveRecord;
 use hearth_abi::pp::expand::{PpToken, SPELLING_ARENA};
 use hearth_abi::pp::worker::{
-    ARENA_SLACK, EventRecord, GatherParams, HasIncludeAnswer, NameEntry, OP_KINDS, SegmentRecord, Span, Task,
-    WorkerResult, WorkerStatus,
+    ARENA_SLACK, CutParams, EventRecord, GatherParams, HasIncludeAnswer, NameEntry, OP_KINDS, SegmentRecord, Span,
+    Task, WorkerResult, WorkerStatus,
 };
 use hearth_gpu::{Context, DeviceBuffer, Function, Module};
 
 use crate::lex::{Error, GpuLexer, Slab, Timing};
 use crate::pp_workers::{
     ExpandError, Layout, MAX_ROUNDS, NO_TOKEN, RETRY_WORKERS, Run, TaskOutput, WORKER_STACK, WORKERS, WorkerCapacity,
-    accepted, pack_offsets, unsettled, worker_data,
+    WorkerData, accepted, pack_offsets, tasks, unsettled, worker_data,
 };
 
 /// Entry names of the directive pass, in launch order.
@@ -34,6 +34,7 @@ struct Kernels {
     decode: Function,
     expand: Function,
     gather: Function,
+    cuts: Function,
 }
 
 impl Kernels {
@@ -44,6 +45,7 @@ impl Kernels {
             decode: module.function(c"hearth_pp_decode_directives")?,
             expand: module.function(c"hearth_pp_expand")?,
             gather: module.function(c"hearth_pp_gather")?,
+            cuts: module.function(c"hearth_pp_cuts")?,
         })
     }
 }
@@ -241,6 +243,7 @@ impl GpuPreprocessor {
             lex: lexed.timing,
             decode: Timing {
                 upload: Duration::ZERO,
+                marks: Duration::ZERO,
                 kernels,
                 download: download_started.elapsed(),
                 total: decode_started.elapsed(),
@@ -665,6 +668,8 @@ struct WorkerScratch {
     param_hashes: Grown<u64>,
     supported: Grown<u64>,
     has_includes: Grown<HasIncludeAnswer>,
+    /// One byte per token of the unit: where a task may start.
+    cuts: Grown<u8>,
     tasks: Grown<Task>,
     results: Grown<WorkerResult>,
     /// The packing of a wave's kept outputs.
@@ -681,6 +686,38 @@ struct WorkerScratch {
 }
 
 impl WorkerScratch {
+    /// Runs the kernel marking where tasks may start over the unit's tokens, and
+    /// returns its byte per token.
+    fn mark_cuts(
+        &mut self,
+        context: &Arc<Context>,
+        kernel: &Function,
+        src: *const u8,
+        tokens: *const Token,
+        token_count: u32,
+        data: &WorkerData,
+    ) -> std::result::Result<Vec<u8>, ExpandError> {
+        self.cuts.ensure(context, token_count as usize)?;
+        let params = CutParams {
+            src,
+            tokens,
+            token_count,
+            segments: self.segments.as_ptr(),
+            segment_count: data.segments.len() as u32,
+            events: self.events.as_ptr(),
+            event_count: data.events.len() as u32,
+            names: self.names.as_ptr(),
+            name_slots: data.names.len() as u32,
+            cuts: self.cuts.as_ptr(),
+        };
+        let blocks = token_count.div_ceil(BLOCK).max(1);
+        unsafe { kernel.launch(blocks, BLOCK, 0, &params)? };
+        context.synchronize()?;
+        let mut cuts = vec![0u8; token_count as usize];
+        self.cuts.buffer.download_prefix(&mut cuts)?;
+        Ok(cuts)
+    }
+
     fn new(context: &Arc<Context>, capacity: WorkerCapacity) -> hearth_gpu::Result<Self> {
         Ok(Self {
             capacity,
@@ -693,6 +730,7 @@ impl WorkerScratch {
             param_hashes: Grown::new(context)?,
             supported: Grown::new(context)?,
             has_includes: Grown::new(context)?,
+            cuts: Grown::new(context)?,
             tasks: Grown::new(context)?,
             results: Grown::new(context)?,
             token_offsets: Grown::new(context)?,
@@ -811,7 +849,7 @@ impl GpuPreprocessor {
         let started = Instant::now();
         let sources = walk.file_sources();
         let decoded = self.decode(&sources)?;
-        let data = worker_data(walk, decoded.tokens.len() as u32, range_len, &decoded.slab.starts)?;
+        let data = worker_data(walk, decoded.tokens.len() as u32, &decoded.slab.starts)?;
         let context = Arc::clone(&self.context);
         let scratch = match &mut self.workers {
             Some(scratch) => scratch,
@@ -871,12 +909,22 @@ impl GpuPreprocessor {
             }
         };
         let uploaded = started.elapsed();
+        let marked = Instant::now();
+        let cuts = scratch.mark_cuts(
+            &context,
+            &self.kernels.cuts,
+            self.lexer.device_source(),
+            self.lexer.device_tokens(),
+            decoded.tokens.len() as u32,
+            &data,
+        )?;
+        let marked = marked.elapsed();
+        let tasks = tasks(&data, &cuts, range_len);
         let mut kernels = Duration::ZERO;
         let mut downloads = Duration::ZERO;
         let kernel = &self.kernels.expand;
-        let mut runs: Vec<Option<Run>> = vec![None; data.tasks.len()];
-        let mut pending: Vec<(usize, Task)> =
-            data.tasks.iter().enumerate().map(|(index, &task)| (index, task)).collect();
+        let mut runs: Vec<Option<Run>> = vec![None; tasks.len()];
+        let mut pending: Vec<(usize, Task)> = tasks.iter().enumerate().map(|(index, &task)| (index, task)).collect();
         let (mut init_ticks, mut expand_ticks, mut retries, mut alone) = (0u128, 0u128, 0usize, 0usize);
         let mut heaviest_retried = None;
         let (mut op_ticks, mut ops) = ([0u128; OP_KINDS], [0u128; OP_KINDS]);
@@ -1032,7 +1080,7 @@ impl GpuPreprocessor {
                 }
                 // Which of the wave's runs stand is decided before their outputs
                 // leave the device: only those are packed and downloaded.
-                unsettled(&data, &mut runs);
+                unsettled(&data, &tasks, &mut runs);
                 let kept: Vec<bool> = chunk
                     .iter()
                     .enumerate()
@@ -1099,9 +1147,9 @@ impl GpuPreprocessor {
                 waves.push(wave);
                 downloads += downloading.elapsed();
             }
-            pending = unsettled(&data, &mut runs);
+            pending = unsettled(&data, &tasks, &mut runs);
         }
-        let segments = accepted(&data, &runs);
+        let segments = accepted(&data, &tasks, &runs);
         let kernel = self.kernels.expand.resources()?;
         let kernel_blocks_per_multiprocessor = self.kernels.expand.max_blocks_per_multiprocessor(BLOCK, 0)?;
         Ok(DeviceExpansion {
@@ -1118,7 +1166,7 @@ impl GpuPreprocessor {
             waves,
             shared: data.shared,
             rounds,
-            timing: Timing { upload: uploaded, kernels, download: downloads, total: started.elapsed() },
+            timing: Timing { upload: uploaded, marks: marked, kernels, download: downloads, total: started.elapsed() },
         })
     }
 }

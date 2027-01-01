@@ -3,11 +3,12 @@
 //! stands, and the errors. The GPU driver (`pp_gpu.rs`) and the host build of the worker
 //! share them, so that the latter is checked under Miri against the walk's expansion.
 
-use hearth_abi::Token;
 use hearth_abi::pp::expand::{NO_HIDE, PpToken, name_hash};
 use hearth_abi::pp::worker::{
-    EventKind, EventRecord, HasIncludeAnswer, NameEntry, SegmentRecord, Span, Task, WorkerResult, name_slot,
+    EventKind, EventRecord, HasIncludeAnswer, NameEntry, SegmentRecord, Span, Task, WorkerResult, macro_at as macro_in,
+    name_slot,
 };
+use hearth_abi::{Token, TokenKind};
 
 /// The expansion workers' view of the unit, built from the host walk's records.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -30,8 +31,6 @@ pub struct WorkerData {
     pub supported: Vec<u64>,
     /// The walk's answers to `__has_include`, sorted as the workers search them.
     pub has_includes: Vec<HasIncludeAnswer>,
-    /// One task per range of `range_len` tokens of every segment.
-    pub tasks: Vec<Task>,
     pub base_file: Span,
     pub counter_name: u64,
     pub has_include_name: u64,
@@ -40,11 +39,10 @@ pub struct WorkerData {
 /// Builds the workers' data from the walk: `unit_tokens` is the number of tokens the
 /// lexer produced for the unit's files in the walk's order, which is the index space
 /// of the device; the walk's own indices count each file's parameter names too and
-/// are moved into it.
+/// are moved into it. The tasks come from [`tasks`].
 pub fn worker_data(
     walk: &crate::pp::HostContext,
     unit_tokens: u32,
-    range_len: u32,
     file_starts: &[u32],
 ) -> std::result::Result<WorkerData, ExpandError> {
     let mut data = WorkerData { shared: walk.arena()[..walk.shared_len() as usize].to_vec(), ..WorkerData::default() };
@@ -160,19 +158,67 @@ pub fn worker_data(
         }
         data.names[slot as usize] = group;
     }
-    data.tasks = Vec::new();
+    data.counter_name = name_hash(b"__COUNTER__");
+    data.has_include_name = name_hash(b"__has_include");
+    Ok(data)
+}
+
+/// Whether the macro a name stands for at macro table position `position` is
+/// function-like, as the workers find it; `None` when no definition is in force.
+pub fn macro_at(data: &WorkerData, name: u64, position: u32) -> Option<bool> {
+    macro_in(&data.events, &data.names, name, position)
+}
+
+/// Where a task may start among the unit's tokens, as the device's kernel marks
+/// them: before every token of an active segment that names a macro in force
+/// there, a function-like one only when `(` follows it. A task then begins where
+/// an expansion begins, and a heavy invocation does not hold its neighbours'
+/// work; a name inside another invocation's arguments marks a start the settling
+/// rule passes over. `cuts[t]` is 1 at such a token `t`.
+pub fn cuts(tokens: &[Token], slab: &[u8], data: &WorkerData) -> Vec<u8> {
+    let mut cuts = vec![0u8; tokens.len()];
+    for (segment, record) in data.segments.iter().enumerate() {
+        let [start, end] = record.tokens;
+        for t in start..end {
+            let token = &tokens[t as usize];
+            if token.kind != TokenKind::Identifier {
+                continue;
+            }
+            let hash = name_hash(&slab[token.off as usize..(token.off + token.len) as usize]);
+            let function_like = match macro_at(data, hash, record.position) {
+                Some(function_like) => function_like,
+                None => continue,
+            };
+            let followed = t + 1 < end && tokens[t as usize + 1].kind == TokenKind::LParen;
+            if function_like && !followed {
+                continue;
+            }
+            cuts[t as usize] = 1;
+            let _ = segment;
+        }
+    }
+    cuts
+}
+
+/// The workers' tasks: spans of the segments that end at the next of the unit's
+/// [`cuts`] or at the next multiple of `range_len`, whichever comes first. Every
+/// task starts at a cut or at a multiple, so that a task the reading passed over
+/// starts again where the accepted task before it stopped.
+pub fn tasks(data: &WorkerData, cuts: &[u8], range_len: u32) -> Vec<Task> {
+    let range_len = range_len.max(1);
+    let mut tasks = Vec::new();
     for (segment, record) in data.segments.iter().enumerate() {
         let (start, end) = (record.tokens[0], record.tokens[1]);
         let mut start = start;
         while start < end {
-            let limit = (start / range_len + 1) * range_len;
-            data.tasks.push(Task { segment: segment as u32, start, limit: limit.min(end) });
-            start = limit.min(end);
+            let aligned = (start / range_len + 1) * range_len;
+            let cut = (start + 1..aligned.min(end)).find(|t| cuts.get(*t as usize) == Some(&1));
+            let limit = cut.unwrap_or(aligned).min(end);
+            tasks.push(Task { segment: segment as u32, start, limit });
+            start = limit;
         }
     }
-    data.counter_name = name_hash(b"__COUNTER__");
-    data.has_include_name = name_hash(b"__has_include");
-    Ok(data)
+    tasks
 }
 
 /// A token of no spelling, for fields an event does not use and for the download
@@ -320,18 +366,18 @@ pub const MAX_ROUNDS: usize = 1000;
 /// produces nothing; and the tasks after the first unsettled one of a segment wait
 /// for its run.
 ///
-/// The tasks of a segment lie together in `data.tasks`, as [`worker_data`] lists them.
-pub fn unsettled(data: &WorkerData, runs: &mut [Option<Run>]) -> Vec<(usize, Task)> {
-    debug_assert_eq!(data.tasks.len(), runs.len(), "one run per task");
+/// The tasks of a segment lie together in `tasks`, as [`tasks`] lists them.
+pub fn unsettled(data: &WorkerData, tasks: &[Task], runs: &mut [Option<Run>]) -> Vec<(usize, Task)> {
+    debug_assert_eq!(tasks.len(), runs.len(), "one run per task");
     let mut pending = Vec::new();
-    let (mut tasks, mut runs) = (&data.tasks[..], &mut runs[..]);
-    while !tasks.is_empty() {
-        let segment = tasks[0].segment as usize;
-        let count = tasks.partition_point(|task| task.segment as usize == segment);
+    let (mut rest, mut runs) = (tasks, &mut runs[..]);
+    while !rest.is_empty() {
+        let segment = rest[0].segment as usize;
+        let count = rest.partition_point(|task| task.segment as usize == segment);
         let (here, below) = runs.split_at_mut(count);
         let mut expected = data.segments[segment].tokens[0];
-        let first = data.tasks.len() - tasks.len();
-        for (at, (task, run)) in tasks[..count].iter().zip(here).enumerate() {
+        let first = tasks.len() - rest.len();
+        for (at, (task, run)) in rest[..count].iter().zip(here).enumerate() {
             if expected >= task.limit {
                 *run = None;
                 continue;
@@ -345,7 +391,7 @@ pub fn unsettled(data: &WorkerData, runs: &mut [Option<Run>]) -> Vec<(usize, Tas
                 }
             }
         }
-        tasks = &tasks[count..];
+        rest = &rest[count..];
         runs = below;
     }
     pending
@@ -370,12 +416,11 @@ pub fn pack_offsets(results: &[WorkerResult], kept: &[bool]) -> (Vec<u32>, Vec<u
 }
 
 /// The accepted tasks' outputs, segment by segment, in order.
-pub fn accepted(data: &WorkerData, runs: &[Option<Run>]) -> Vec<Vec<TaskOutput>> {
+pub fn accepted(data: &WorkerData, tasks: &[Task], runs: &[Option<Run>]) -> Vec<Vec<TaskOutput>> {
     let mut segments = vec![Vec::new(); data.segments.len()];
-    for (index, run) in runs.iter().enumerate() {
+    for (task, run) in tasks.iter().zip(runs) {
         if let Some(run) = run {
-            segments[data.tasks[index].segment as usize]
-                .push(TaskOutput { tokens: run.tokens.clone(), arena: run.arena.clone() });
+            segments[task.segment as usize].push(TaskOutput { tokens: run.tokens.clone(), arena: run.arena.clone() });
         }
     }
     segments

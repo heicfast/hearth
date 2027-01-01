@@ -368,13 +368,11 @@ def main() -> int:
                     expand_json = WORKING / f"{name}.json"
                     gpu_step(name, [bench, "--device", "0", "--trace", "--json", str(expand_json), "pp-expand", "--input", str(sqlite), "--range", task_range, *settings.get(task_range, [])], timeout=1800)
                     summary[name] = json.loads(expand_json.read_text())
-                # How many threads share a multiprocessor, and how the workers'
-                # storage lies: the same tasks in blocks of 32 threads, in waves of
-                # 10,240 tasks (256 threads on every multiprocessor) and of 1,280
-                # (32 threads on each), with each worker's storage contiguous and
-                # interleaved with the others'.
+                # The tasks cut at macro names as well as every 256 tokens, in blocks
+                # of 32 threads: in a wave of 10,240 tasks and in one of 32,768, which
+                # holds nearly every task of the amalgamation at once.
                 residency_json = WORKING / "expand-sqlite-residency.json"
-                gpu_step("expand-sqlite-residency", [bench, "--device", "0", "--trace", "--json", str(residency_json), "pp-expand", "--input", str(sqlite), "--range", "256", "--workers", "10240,1280", "--block", "32", "--layout", "interleaved,packed"], timeout=1800)
+                gpu_step("expand-sqlite-residency", [bench, "--device", "0", "--trace", "--json", str(residency_json), "pp-expand", "--input", str(sqlite), "--range", "256", "--workers", "10240,32768", "--block", "32"], timeout=1800)
                 summary["expand-sqlite-residency"] = json.loads(residency_json.read_text())
         comparison = None
         if find_baseline() is not None:
