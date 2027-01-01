@@ -832,16 +832,14 @@ impl Context for WorkerContext<'_> {
 /// As for the device's `hearth_pp_expand`, for the one worker of slot `slot`.
 #[cfg(feature = "host")]
 pub unsafe fn worker_report_of(p: &WorkerParams, slot: usize, segment: &SegmentRecord, task: Task) -> WorkerResult {
-    unsafe {
-        let mut context = WorkerContext::new(p, slot, segment);
-        let expanded = Expander::new(&mut context).expand_range(task.start, task.limit, segment.tokens[1]);
-        let (consumed, error, status) = match expanded {
-            Ok(consumed) if context.status == 0 => (consumed, None, 0),
-            Ok(consumed) => (consumed, None, context.status),
-            Err(error) => (task.start, Some(error), context.status | WorkerStatus::Failed as u32),
-        };
-        report(&context, consumed, error, status)
-    }
+    let mut context = WorkerContext::new(p, slot, segment);
+    let expanded = Expander::new(&mut context).expand_range(task.start, task.limit, segment.tokens[1]);
+    let (consumed, error, status) = match expanded {
+        Ok(consumed) if context.status == 0 => (consumed, None, 0),
+        Ok(consumed) => (consumed, None, context.status),
+        Err(error) => (task.start, Some(error), context.status | WorkerStatus::Failed as u32),
+    };
+    report(&context, consumed, error, status)
 }
 
 /// The worker's report: what it read and produced, and the storage it needed.
