@@ -5,7 +5,7 @@
 //! includes are not part of these sources: they belong to the walk (ADR 0005).
 
 use hearth_abi::TokenKind;
-use hearth_frontend::pp::{expand, prepare, render};
+use hearth_frontend::pp::render;
 use hearth_frontend::reference;
 
 /// Sources that use only `#define` and `#undef`. Every one is expanded by `gcc`
@@ -123,20 +123,9 @@ fn gcc(source: &str) -> String {
 }
 
 fn hearth(source: &str) -> Result<Vec<(TokenKind, String)>, hearth_abi::pp::expand::PpError> {
-    let prepared = prepare(source.as_bytes())?;
-    let expansion = expand(&prepared)?;
-    Ok(expansion
-        .output
-        .iter()
-        .map(|token| {
-            let kind = TokenKind::from_raw(token.kind).expect("the lexer's kinds are representable");
-            let text = render(
-                &hearth_frontend::pp::Expansion { output: vec![*token], arena: expansion.arena.clone() },
-                &prepared,
-            );
-            (kind, text)
-        })
-        .collect())
+    let mut files = std::collections::HashMap::new();
+    files.insert("file.c".to_string(), source.as_bytes().to_vec());
+    unit_tokens("file.c", hearth_frontend::pp::MemoryHeaders { files, directories: Vec::new() })
 }
 
 #[test]
@@ -155,4 +144,150 @@ fn every_source_expands_like_gcc_does() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A source with headers beside it, written to a directory before `gcc` and Hearth
+/// read it.
+struct WithHeaders {
+    source: &'static str,
+    /// Path relative to the directory, and contents.
+    headers: &'static [(&'static str, &'static str)],
+}
+
+const HEADER_CASES: &[WithHeaders] = &[
+    WithHeaders { source: "#include \"a.h\"\nint after;\n", headers: &[("a.h", "int from_a;\n")] },
+    WithHeaders {
+        source: "#include \"a.h\"\n#include \"a.h\"\nint after;\n",
+        headers: &[("a.h", "#pragma once\nint from_a;\n")],
+    },
+    WithHeaders {
+        source: "#include \"a.h\"\n#include \"a.h\"\nint after;\n",
+        headers: &[("a.h", "#ifndef A_H\n#define A_H\nint from_a;\n#endif\n")],
+    },
+    WithHeaders {
+        source: "#include \"a.h\"\nint x = A + B;\n",
+        headers: &[("a.h", "#include \"b.h\"\n#define A (B + 1)\n"), ("b.h", "#define B 2\n")],
+    },
+    WithHeaders { source: "#include <c.h>\nint x = C;\n", headers: &[("c.h", "#define C 3\n")] },
+    WithHeaders {
+        source: "#if __has_include(\"a.h\") && !__has_include(\"nope.h\")\nint found;\n#endif\n",
+        headers: &[("a.h", "")],
+    },
+    WithHeaders {
+        source: "#include \"d.h\"\nint after;\n",
+        headers: &[
+            ("d.h", "#define NAME d\n#include \"e.h\"\nint in_d = NAME_LEN;\n"),
+            ("e.h", "#define NAME_LEN 1\n"),
+        ],
+    },
+    WithHeaders {
+        source: "#define HEADER \"a.h\"\n#include HEADER\nint after;\n",
+        headers: &[("a.h", "int from_a;\n")],
+    },
+    WithHeaders {
+        source: "#include \"sub/a.h\"\nint after;\n",
+        headers: &[("sub/a.h", "#include \"b.h\"\n"), ("sub/b.h", "int from_b;\n")],
+    },
+    WithHeaders {
+        source: "#include \"a.h\"\nint after;\n",
+        headers: &[("a.h", "#if 0\nint skipped;\n#endif\nint from_a;\n")],
+    },
+    WithHeaders {
+        source: "#ifndef OUTER\n#define OUTER 1\n#include \"a.h\"\nint after = FROM_A;\n#endif\n",
+        headers: &[("a.h", "#ifdef OUTER\n#define FROM_A 1\n#endif\n")],
+    },
+    WithHeaders {
+        source: "#include \"lines.h\"\nint line = __LINE__;\nconst char *file = __FILE__;\n",
+        headers: &[(
+            "lines.h",
+            "#line 100 \"renamed\"\nint a = __LINE__;\nconst char *inside = __FILE__;\n#line 7\nint b = __LINE__;\n",
+        )],
+    },
+];
+
+fn memory_headers(
+    main: &str,
+    source: &str,
+    headers: &[(&str, &str)],
+    directory: &str,
+) -> hearth_frontend::pp::MemoryHeaders {
+    let mut set = hearth_frontend::pp::MemoryHeaders::default();
+    set.files.insert(main.to_string(), source.as_bytes().to_vec());
+    for (path, contents) in headers {
+        set.files.insert(format!("{directory}/{path}"), contents.as_bytes().to_vec());
+    }
+    set.directories.push(directory.to_string());
+    set
+}
+
+/// Hearth's tokens for a unit read through `headers`, main file `main`.
+fn unit_tokens(
+    main: &str,
+    headers: hearth_frontend::pp::MemoryHeaders,
+) -> Result<Vec<(TokenKind, String)>, hearth_abi::pp::expand::PpError> {
+    let (expansion, _) = hearth_frontend::pp::preprocess(Box::new(headers), main)?;
+    Ok(expansion
+        .output
+        .iter()
+        .map(|token| {
+            let kind = TokenKind::from_raw(token.kind).expect("the lexer's kinds are representable");
+            let text = render(&hearth_frontend::pp::Expansion {
+                output: vec![*token],
+                arena: expansion.arena.clone(),
+                slabs: expansion.slabs.clone(),
+            });
+            (kind, text)
+        })
+        .collect())
+}
+
+#[test]
+fn headers_are_included_as_gcc_includes_them() {
+    let dir = std::env::temp_dir().join(format!("hearth-pp-headers-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temporary directory");
+    let directory = dir.to_string_lossy().into_owned();
+    let mut failures = Vec::new();
+    for (index, case) in HEADER_CASES.iter().enumerate() {
+        for (path, contents) in case.headers {
+            let target = dir.join(path);
+            std::fs::create_dir_all(target.parent().expect("a directory")).expect("directory for a header");
+            std::fs::write(&target, contents).expect("write a header");
+        }
+        let main = dir.join(format!("main{index}.c"));
+        std::fs::write(&main, case.source).expect("write the main file");
+        let output = std::process::Command::new("gcc")
+            .args(["-E", "-P", "-std=gnu99", "-Wall", "-I", &directory])
+            .arg(&main)
+            .output()
+            .expect("gcc is installed");
+        assert!(output.status.success(), "gcc failed: {}", String::from_utf8_lossy(&output.stderr));
+        let expected = tokens_of(&String::from_utf8(output.stdout).expect("gcc output is UTF-8"));
+        let main_path = main.to_string_lossy().into_owned();
+        let actual = std::panic::catch_unwind(|| {
+            unit_tokens(&main_path, memory_headers(&main_path, case.source, case.headers, &directory))
+        });
+        match actual {
+            Ok(Ok(actual)) if actual == expected => {}
+            Ok(Ok(actual)) => failures.push(format!(
+                "case {index} differs\n  gcc:    {expected:?}\n  hearth: {actual:?}\n  source: {}",
+                case.source
+            )),
+            Ok(Err(error)) => failures.push(format!("case {index} failed: {error:?}\n  source: {}", case.source)),
+            Err(_) => failures.push(format!("case {index} panicked\n  source: {}", case.source)),
+        }
+    }
+    std::fs::remove_dir_all(&dir).ok();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_missing_header_is_reported() {
+    let mut files = std::collections::HashMap::new();
+    files.insert("main.c".to_string(), b"#include \"nope.h\"\n".to_vec());
+    let headers = hearth_frontend::pp::MemoryHeaders { files, directories: Vec::new() };
+    assert_eq!(
+        hearth_frontend::pp::preprocess(Box::new(headers), "main.c").err(),
+        Some(hearth_abi::pp::expand::PpError::MissingHeader { line: 1 })
+    );
 }

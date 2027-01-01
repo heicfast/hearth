@@ -178,5 +178,5 @@ pub fn decode_define(
 }
 
 fn is_name(token: Token) -> bool {
-    (token.kind as u16) < TokenKind::LBracket as u16
+    (token.kind as u16) <= TokenKind::Imaginary as u16
 }

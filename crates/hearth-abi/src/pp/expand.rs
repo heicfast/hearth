@@ -31,6 +31,10 @@ pub const MAX_RUNS: usize = 64;
 pub const MAX_PARAMS: usize = 64;
 /// `__VA_OPT__` groups open at once in one replacement list.
 pub const MAX_VA_OPT: usize = 16;
+/// Files a translation unit may hold: a token's `file` is a `u16`.
+pub const MAX_FILES: usize = u16::MAX as usize;
+/// The most nested `#include`s.
+pub const MAX_INCLUDE_DEPTH: u32 = 200;
 
 /// A token as the preprocessor handles it.
 #[repr(C)]
@@ -53,7 +57,7 @@ pub struct PpToken {
 impl PpToken {
     /// Identifiers and keywords: the preprocessor treats both as names.
     pub fn is_name(self) -> bool {
-        self.kind < TokenKind::LBracket as u16
+        self.kind <= TokenKind::Imaginary as u16
     }
 
     pub fn is(self, kind: TokenKind) -> bool {
@@ -184,6 +188,14 @@ pub enum PpError {
     ConditionalStructure { line: u32 },
     /// An `#error` directive in an active region.
     ErrorDirective { line: u32 },
+    /// An included file was not found; the host names it in its diagnostic.
+    MissingHeader { line: u32 },
+    /// More files than a token's `file` can tell apart.
+    TooManyFiles,
+    /// `#include` nested more than 200 deep.
+    IncludeTooDeep { line: u32 },
+    /// A directive the language does not define, in an active region.
+    UnknownDirective { line: u32 },
 }
 
 /// The hash that names a macro: the same arithmetic on every platform, with a final

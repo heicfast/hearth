@@ -1,16 +1,18 @@
-//! Host side of the preprocessor's expansion: the [`HostContext`] over one lexed
-//! file, the decoding of the file's directives into a macro table, and a sequential
-//! driver that applies the definitions between the expansions of the file's segments.
+//! Host side of the preprocessor: the [`HostContext`], which owns the files of a
+//! translation unit as one token stream, the macro table and the storage of an
+//! expansion; and the sequential walk over a unit's directives that is the reference
+//! for the GPU stage (ADR 0005).
 //!
-//! The expansion itself is the shared engine in `hearth_abi::pp::expand`. This module
-//! is the reference for the GPU stage's output and the base of its tests against
-//! `gcc -E`.
+//! The expansion, the decoding of directives and the evaluation of controlling
+//! expressions are the shared code in `hearth_abi::pp`. The host supplies what the
+//! device cannot: the contents of header files, through [`Headers`].
 
 use std::collections::HashMap;
 
 use hearth_abi::pp::directive::{DirectiveKind, decode_define};
 use hearth_abi::pp::expand::{
-    Builtin, Context, Expander, Macro, NO_HIDE, PpError, PpToken, SPELLING_ARENA, TokenList, name_hash,
+    Builtin, Context, Expander, MAX_FILES, MAX_INCLUDE_DEPTH, Macro, NO_HIDE, PpError, PpToken, SPELLING_ARENA,
+    TokenList, name_hash,
 };
 use hearth_abi::pp::expr::{self, MAX_LITERAL, Part};
 use hearth_abi::{FLAG_STARTS_LINE, Token, TokenKind, lex_state};
@@ -31,6 +33,63 @@ const BUILTINS: [(&str, Builtin); 12] = [
     ("__has_builtin", Builtin::Has),
 ];
 
+/// The host's part of include processing: which file a header name denotes, and its
+/// bytes.
+pub trait Headers {
+    /// The file that `name` denotes when included from the file called `from`
+    /// (`None` for the main file). `angled` selects the search of `<...` names;
+    /// quoted names may also be found next to the including file. `after` names a
+    /// directory to skip, for `#include_next`. Returns the file's name and bytes.
+    fn resolve(&mut self, name: &str, angled: bool, from: Option<&str>, after: Option<&str>) -> Option<Header>;
+}
+
+/// A resolved header.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Header {
+    /// The name the file is known by from now on.
+    pub name: String,
+    /// The directory it was found in, for `#include_next`.
+    pub directory: String,
+    pub bytes: Vec<u8>,
+}
+
+/// Headers held in memory, for tests: a quoted name is looked up next to the
+/// including file and then in the search directories; an angled name in the search
+/// directories only. Names use `/` as separator.
+#[derive(Debug, Default)]
+pub struct MemoryHeaders {
+    /// Path to contents.
+    pub files: HashMap<String, Vec<u8>>,
+    pub directories: Vec<String>,
+}
+
+impl Headers for MemoryHeaders {
+    fn resolve(&mut self, name: &str, angled: bool, from: Option<&str>, after: Option<&str>) -> Option<Header> {
+        let lookup = |path: String, directory: String| {
+            self.files.get(&path).map(|bytes| Header { name: path, directory, bytes: bytes.clone() })
+        };
+        // A name that is itself a path needs no directory.
+        if after.is_none()
+            && let Some(found) = lookup(name.to_string(), String::new())
+        {
+            return Some(found);
+        }
+        let mut directories: Vec<String> = Vec::new();
+        if !angled {
+            directories.extend(from.and_then(|from| from.rsplit_once('/')).map(|(directory, _)| directory.to_string()));
+        }
+        directories.extend(self.directories.iter().cloned());
+        // With `after`, the search starts in the directory after the one named.
+        let start = after
+            .and_then(|skip| directories.iter().position(|directory| directory == skip))
+            .map_or(0, |position| position + 1);
+        directories.into_iter().skip(start).find_map(|directory| {
+            let path = if directory.is_empty() { name.to_string() } else { format!("{directory}/{name}") };
+            lookup(path, directory)
+        })
+    }
+}
+
 /// The directives of a file between its segments of ordinary tokens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Directive {
@@ -42,7 +101,7 @@ pub struct Directive {
     pub define: Option<hearth_abi::pp::directive::Define>,
 }
 
-/// A file lexed and decoded, ready to be expanded.
+/// A file lexed and decoded, with indices into its own token list.
 #[derive(Debug)]
 pub struct Prepared {
     pub slab: Vec<u8>,
@@ -55,12 +114,15 @@ pub struct Prepared {
     pub directives: Vec<Directive>,
 }
 
-/// The expansion of one file, and the context that produced it.
+/// The result of preprocessing a translation unit.
+#[derive(Debug)]
 pub struct Expansion {
     /// The resulting tokens in order.
     pub output: Vec<PpToken>,
     /// The spelling arena the output's generated tokens refer to.
     pub arena: Vec<u8>,
+    /// The files the output's other tokens refer to, by their `file` index.
+    pub slabs: Vec<Vec<u8>>,
 }
 
 /// Lexes `source` and decodes its directives.
@@ -193,146 +255,45 @@ struct Group {
     line: u32,
 }
 
-/// Expands a prepared file in order, as the sequential walk of ADR 0005 does on
-/// the device: a segment, then the directive after it, and so on. Conditional
-/// groups decide which segments and definitions are active; a `#define` adds its
-/// macro to the table and an `#undef` removes one. `#line`, `#pragma`, `#warning`
-/// and markers have no effect here, and includes are not followed: the host walk
-/// is the reference for one file.
-pub fn expand(prepared: &Prepared) -> Result<Expansion, PpError> {
-    let mut context = HostContext::new(&prepared.slab, &prepared.tokens, "file.c", "file.c");
-    for (name, builtin) in BUILTINS {
-        context.define_builtin(name, builtin)?;
-    }
-    let mut groups: Vec<Group> = Vec::new();
-    for (index, segment) in prepared.segments.iter().enumerate() {
-        let around = groups.last().is_none_or(|group| group.active);
-        if around {
-            Expander::new(&mut context).expand(*segment)?;
-        }
-        let Some(directive) = prepared.directives.get(index) else { continue };
-        let line = prepared.tokens[(directive.operands.start().saturating_sub(2)) as usize].line;
-        match directive.kind {
-            DirectiveKind::Define if around => {
-                let define = directive.define.ok_or(PpError::MalformedDirective { line })?;
-                context.define(define)?;
-            }
-            DirectiveKind::Undef if around => {
-                let name = context.input(directive.operands.start());
-                context.undefine(name);
-            }
-            DirectiveKind::If | DirectiveKind::Ifdef | DirectiveKind::Ifndef => {
-                let active = around && directive_condition(&mut context, directive.kind, directive.operands)?;
-                groups.push(Group { taken: active, active, else_seen: false, line });
-            }
-            DirectiveKind::Elif => {
-                let parent = groups.get(groups.len().wrapping_sub(2)).is_none_or(|group| group.active);
-                let group = groups.last_mut().ok_or(PpError::ConditionalStructure { line })?;
-                let active =
-                    parent && !group.taken && directive_condition(&mut context, directive.kind, directive.operands)?;
-                group.taken |= active;
-                group.active = active;
-            }
-            DirectiveKind::Else => {
-                let parent = groups.get(groups.len().wrapping_sub(2)).is_none_or(|group| group.active);
-                let group = groups.last_mut().ok_or(PpError::ConditionalStructure { line })?;
-                if group.else_seen {
-                    return Err(PpError::ConditionalStructure { line });
-                }
-                group.active = parent && !group.taken;
-                group.taken = true;
-                group.else_seen = true;
-            }
-            DirectiveKind::Endif => {
-                if groups.pop().is_none() {
-                    return Err(PpError::ConditionalStructure { line });
-                }
-            }
-            DirectiveKind::Error if around => return Err(PpError::ErrorDirective { line }),
-            _ => {}
-        }
-    }
-    if let Some(group) = groups.last() {
-        return Err(PpError::ConditionalStructure { line: group.line });
-    }
-    Ok(Expansion { output: std::mem::take(&mut context.output), arena: std::mem::take(&mut context.arena) })
+/// A file of the unit as the context holds it.
+struct File {
+    name: String,
+    directory: String,
+    slab: Vec<u8>,
+    /// Segments and directives as [`prepare`] found them, shifted into the unit's
+    /// token stream.
+    segments: Vec<TokenList>,
+    directives: Vec<Directive>,
+    /// The file carries `#pragma once`.
+    once: bool,
+    /// The file has been entered before.
+    entered: bool,
 }
 
-/// The truth of an `#if` or `#elif` expression, or of an `#ifdef` or `#ifndef`
-/// test.
-fn directive_condition(
-    context: &mut HostContext<'_>,
-    kind: DirectiveKind,
-    operands: TokenList,
-) -> Result<bool, PpError> {
-    match kind {
-        DirectiveKind::If | DirectiveKind::Elif => condition(context, operands),
-        DirectiveKind::Ifdef | DirectiveKind::Ifndef => {
-            let name = context.input(operands.start());
-            let defined = match name.is_name().then(|| context.name_of(name)) {
-                Some(hash) => context.lookup(hash).is_some(),
-                None => false,
-            };
-            Ok(if kind == DirectiveKind::Ifndef { !defined } else { defined })
-        }
-        // The walk asks only about directives that open or continue a group.
-        _ => Err(PpError::ConditionalStructure { line: context.input(operands.start()).line }),
-    }
+/// The line numbering a `#line` directive sets: from physical line `from` on, lines
+/// count from `to`, and the file is called `name` when that is set.
+#[derive(Debug, Clone)]
+struct LineMap {
+    from: u32,
+    to: u32,
+    name: Option<String>,
 }
 
-/// Evaluates a controlling expression: the operands of `defined` are replaced while
-/// the expression is as written, the rest is expanded with the table as it stands,
-/// and the result is evaluated.
-fn condition(context: &mut HostContext<'_>, operands: TokenList) -> Result<bool, PpError> {
-    let start = context.generated_len();
-    expr::replace_defined(context, operands.start(), operands.len(), |context, part| match part {
-        Part::Token(token) => context.push(token),
-        Part::Digit(digit, at) => {
-            let token = context.number(u64::from(digit), at)?;
-            context.push(token)
-        }
-    })?;
-    let expression = TokenList::Generated { start, end: context.generated_len() };
-    let output_start = context.output.len();
-    Expander::new(&mut *context).expand(expression)?;
-    let expanded = context.output.split_off(output_start);
-    evaluate(context, &expanded)
-}
-
-/// Evaluates expanded expression tokens against a context's spellings.
-fn evaluate(context: &HostContext<'_>, tokens: &[PpToken]) -> Result<bool, PpError> {
-    expr::evaluate(
-        |index| tokens[index as usize],
-        tokens.len() as u32,
-        |token, buffer: &mut [u8; MAX_LITERAL]| {
-            let bytes = spelling(context.slab, context.arena.as_slice(), token);
-            let len = bytes.len().min(buffer.len());
-            buffer[..len].copy_from_slice(&bytes[..len]);
-            len
-        },
-    )
-}
-
-/// The expansion's spellings separated by single spaces, whatever whitespace they
-/// had. Stringizing results keep their inner spaces; comparisons with `gcc` are made
-/// on this form.
-pub fn render(expansion: &Expansion, prepared: &Prepared) -> String {
-    expansion
-        .output
-        .iter()
-        .map(|token| String::from_utf8_lossy(&spelling(&prepared.slab, &expansion.arena, *token)).into_owned())
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-/// The expansion [`Context`] on the host: vectors for the storage, the spelling
-/// arena, the hide sets and the macro table.
-pub struct HostContext<'a> {
-    slab: &'a [u8],
-    /// The file's tokens, then the parameter names of the definitions.
-    tokens: &'a [Token],
-    file_name: &'a str,
-    base_file: &'a str,
+/// The context of the host preprocessor: the unit's files, the macro table and the
+/// storage of the expansion in progress.
+pub struct HostContext {
+    headers: Box<dyn Headers>,
+    files: Vec<File>,
+    /// Where each file's tokens begin in `tokens`.
+    file_starts: Vec<u32>,
+    /// The tokens of every file in order, then the parameter names of the
+    /// definitions.
+    tokens: Vec<Token>,
+    /// The file whose tokens are being read, and its line numbering.
+    current: usize,
+    line_map: Option<LineMap>,
+    base_file: String,
+    include_depth: u32,
     generated: Vec<PpToken>,
     arena: Vec<u8>,
     /// Hide-set nodes: the node before each one and the name it adds.
@@ -345,13 +306,18 @@ pub struct HostContext<'a> {
     counter: u32,
 }
 
-impl<'a> HostContext<'a> {
-    pub fn new(slab: &'a [u8], tokens: &'a [Token], file_name: &'a str, base_file: &'a str) -> Self {
+impl HostContext {
+    /// A context for a unit whose main file is read through `headers` under `main`.
+    pub fn new(headers: Box<dyn Headers>, main: &str) -> Self {
         Self {
-            slab,
-            tokens,
-            file_name,
-            base_file,
+            headers,
+            files: Vec::new(),
+            file_starts: Vec::new(),
+            tokens: Vec::new(),
+            current: 0,
+            line_map: None,
+            base_file: main.to_string(),
+            include_depth: 0,
             generated: Vec::new(),
             arena: Vec::new(),
             hides: Vec::new(),
@@ -362,22 +328,76 @@ impl<'a> HostContext<'a> {
         }
     }
 
-    fn pp_token(&self, token: Token) -> PpToken {
+    /// Adds a file to the unit and returns its index.
+    fn add_file(&mut self, header: Header) -> Result<usize, PpError> {
+        if self.files.len() == MAX_FILES {
+            return Err(PpError::TooManyFiles);
+        }
+        let prepared = prepare(&header.bytes)?;
+        let start = self.tokens.len() as u32;
+        let shift = |list: TokenList| match list {
+            TokenList::Input { start: from, end } => TokenList::Input { start: from + start, end: end + start },
+            TokenList::Generated { start, end } => TokenList::Generated { start, end },
+        };
+        let file = File {
+            name: header.name,
+            directory: header.directory,
+            slab: prepared.slab,
+            segments: prepared.segments.iter().map(|list| shift(*list)).collect(),
+            directives: prepared
+                .directives
+                .iter()
+                .map(|directive| Directive {
+                    operands: shift(directive.operands),
+                    define: directive.define.map(|define| hearth_abi::pp::directive::Define {
+                        name: define.name + start,
+                        function_like: define.function_like,
+                        parameters: shift(define.parameters),
+                        variadic: define.variadic,
+                        body: shift(define.body),
+                    }),
+                    kind: directive.kind,
+                })
+                .collect(),
+            once: false,
+            entered: false,
+        };
+        self.file_starts.push(start);
+        self.tokens.extend(prepared.tokens);
+        self.files.push(file);
+        Ok(self.files.len() - 1)
+    }
+
+    fn current_name(&self) -> &str {
+        match &self.line_map {
+            Some(LineMap { name: Some(name), .. }) => name,
+            _ => &self.files[self.current].name,
+        }
+    }
+
+    /// A token of the stream, with the file it belongs to and the line numbering in
+    /// force for that file.
+    fn pp_token(&self, index: u32, token: Token) -> PpToken {
+        let file = self.file_starts.partition_point(|&start| start <= index).saturating_sub(1);
         let space = token.flags & FLAG_STARTS_LINE != 0
-            || (token.off > 0 && lex_state::is_space(self.slab[token.off as usize - 1]));
+            || (token.off > 0 && lex_state::is_space(self.files[file].slab[token.off as usize - 1]));
+        let line = match &self.line_map {
+            Some(map) if token.line >= map.from => token.line - map.from + map.to,
+            _ => token.line,
+        };
         PpToken {
             off: token.off,
             len: token.len,
-            line: token.line,
+            line,
             kind: token.kind as u16,
-            file: 0,
+            file: file as u16,
             hide: NO_HIDE,
             space,
         }
     }
 
     /// Registers a macro decoded from a `#define` line.
-    pub fn define(&mut self, define: hearth_abi::pp::directive::Define) -> Result<(), PpError> {
+    fn define(&mut self, define: hearth_abi::pp::directive::Define) -> Result<(), PpError> {
         let name = self.input(define.name);
         let macro_ = Macro {
             name,
@@ -393,7 +413,7 @@ impl<'a> HostContext<'a> {
         Ok(())
     }
 
-    pub fn define_builtin(&mut self, name: &str, builtin: Builtin) -> Result<(), PpError> {
+    fn define_builtin(&mut self, name: &str, builtin: Builtin) -> Result<(), PpError> {
         let hash = name_hash(name.as_bytes());
         let off = self.arena.len() as u32;
         self.arena.extend_from_slice(name.as_bytes());
@@ -421,7 +441,7 @@ impl<'a> HostContext<'a> {
         Ok(())
     }
 
-    pub fn undefine(&mut self, name: PpToken) {
+    fn undefine(&mut self, name: PpToken) {
         let hash = self.name_of(name);
         self.macros.remove(&hash);
     }
@@ -439,13 +459,338 @@ impl<'a> HostContext<'a> {
             space: at.space,
         })
     }
+
+    /// Token `index` of a list.
+    fn token_at(&mut self, list: TokenList, index: u32) -> PpToken {
+        match list {
+            TokenList::Input { start, .. } => self.input(start + index),
+            TokenList::Generated { start, .. } => self.generated(start + index),
+        }
+    }
+
+    /// The text of a list's tokens, with a space where a token had whitespace
+    /// before it. For header names, pragmas and the arguments of `#line`.
+    fn text_of(&mut self, list: TokenList) -> String {
+        let mut text = String::new();
+        for index in 0..list.len() {
+            let token = self.token_at(list, index);
+            if index > 0 && token.space {
+                text.push(' ');
+            }
+            text.push_str(&String::from_utf8_lossy(&self.spelling_of(token)));
+        }
+        text
+    }
+
+    /// The header name an `#include` line names and whether it was angled. A name
+    /// that is not written as `<...` or `"..."` is expanded first.
+    fn header_name(&mut self, operands: TokenList) -> Result<Option<(String, bool)>, PpError> {
+        if operands.is_empty() {
+            return Err(PpError::MalformedDirective { line: self.line_of(operands.start()) });
+        }
+        let first = self.input(operands.start());
+        let text = if first.is(TokenKind::Less) || first.kind == TokenKind::StringLiteral as u16 {
+            self.text_of(operands)
+        } else {
+            // A computed include: the line is expanded, and the result is read.
+            let output_start = self.output.len();
+            Expander::new(&mut *self).expand(operands)?;
+            let expanded = self.output.split_off(output_start);
+            let mut text = String::new();
+            for token in &expanded {
+                text.push_str(&String::from_utf8_lossy(&self.spelling_of(*token)));
+            }
+            text
+        };
+        let text = text.trim();
+        if text.starts_with('<') {
+            return match text.strip_suffix('>') {
+                Some(name) => Ok(Some((name[1..].to_string(), true))),
+                None => Err(PpError::MalformedDirective { line: first.line }),
+            };
+        }
+        if text.starts_with('"') && text.ends_with('"') && text.len() >= 2 {
+            return Ok(Some((text[1..text.len() - 1].to_string(), false)));
+        }
+        Err(PpError::MalformedDirective { line: first.line })
+    }
+
+    fn line_of(&self, index: u32) -> u32 {
+        self.tokens.get(index as usize).map_or(0, |token| token.line)
+    }
+
+    /// The file an include names, resolved through the headers; `None` when the
+    /// file is not to be entered again because of `#pragma once`.
+    fn resolve_include(&mut self, directive: &Directive, next: bool) -> Result<Option<usize>, PpError> {
+        let Some((name, angled)) = self.header_name(directive.operands)? else { return Ok(None) };
+        let from = Some(self.files[self.current].name.clone());
+        let after = if next { Some(self.files[self.current].directory.clone()) } else { None };
+        let line = self.line_of(directive.operands.start());
+        let Some(header) = self.headers.resolve(&name, angled, from.as_deref(), after.as_deref()) else {
+            return Err(PpError::MissingHeader { line });
+        };
+        if let Some(found) = self.files.iter().position(|file| file.name == header.name) {
+            if self.files[found].once && self.files[found].entered {
+                return Ok(None);
+            }
+            if self.files.len() == MAX_FILES {
+                return Err(PpError::TooManyFiles);
+            }
+            // The file is known; its bytes do not change.
+            return Ok(Some(found));
+        }
+        Ok(Some(self.add_file(header)?))
+    }
+
+    /// Walks a file: a segment, then the directive after it, and so on. Conditional
+    /// groups decide which segments and definitions are active; `#include` enters
+    /// another file before the walk continues.
+    fn walk(&mut self, file: usize) -> Result<(), PpError> {
+        if self.include_depth == MAX_INCLUDE_DEPTH {
+            return Err(PpError::IncludeTooDeep { line: 0 });
+        }
+        self.include_depth += 1;
+        self.files[file].entered = true;
+        let (segments, directives) = (self.files[file].segments.clone(), self.files[file].directives.clone());
+        let saved = (self.current, self.line_map.take());
+        self.current = file;
+        self.line_map = None;
+        let mut groups: Vec<Group> = Vec::new();
+        for (index, segment) in segments.iter().enumerate() {
+            let around = groups.last().is_none_or(|group| group.active);
+            if around {
+                Expander::new(&mut *self).expand(*segment)?;
+            }
+            let Some(directive) = directives.get(index) else { continue };
+            let line = self.line_of(directive.operands.start().saturating_sub(2));
+            match directive.kind {
+                DirectiveKind::Define if around => {
+                    let define = directive.define.ok_or(PpError::MalformedDirective { line })?;
+                    self.define(define)?;
+                }
+                DirectiveKind::Undef if around => {
+                    let name = self.input(directive.operands.start());
+                    self.undefine(name);
+                }
+                DirectiveKind::If | DirectiveKind::Ifdef | DirectiveKind::Ifndef => {
+                    let active = around && self.directive_condition(directive.kind, directive.operands)?;
+                    groups.push(Group { taken: active, active, else_seen: false, line });
+                }
+                DirectiveKind::Elif | DirectiveKind::Elifdef | DirectiveKind::Elifndef => {
+                    let parent = groups.get(groups.len().wrapping_sub(2)).is_none_or(|group| group.active);
+                    let taken = groups.last().is_some_and(|group| group.taken);
+                    let active = parent && !taken && self.directive_condition(directive.kind, directive.operands)?;
+                    let group = groups.last_mut().ok_or(PpError::ConditionalStructure { line })?;
+                    group.taken |= active;
+                    group.active = active;
+                }
+                DirectiveKind::Else => {
+                    let parent = groups.get(groups.len().wrapping_sub(2)).is_none_or(|group| group.active);
+                    let group = groups.last_mut().ok_or(PpError::ConditionalStructure { line })?;
+                    if group.else_seen {
+                        return Err(PpError::ConditionalStructure { line });
+                    }
+                    group.active = parent && !group.taken;
+                    group.taken = true;
+                    group.else_seen = true;
+                }
+                DirectiveKind::Endif => {
+                    if groups.pop().is_none() {
+                        return Err(PpError::ConditionalStructure { line });
+                    }
+                }
+                DirectiveKind::Include if around => {
+                    if let Some(target) = self.resolve_include(directive, false)? {
+                        self.walk(target)?;
+                        self.current = file;
+                    }
+                }
+                DirectiveKind::IncludeNext if around => {
+                    if let Some(target) = self.resolve_include(directive, true)? {
+                        self.walk(target)?;
+                        self.current = file;
+                    }
+                }
+                DirectiveKind::Line if around => self.apply_line(directive.operands)?,
+                DirectiveKind::Pragma if around => self.files[file].once |= self.pragma_is_once(directive.operands),
+                DirectiveKind::Error if around => return Err(PpError::ErrorDirective { line }),
+                // In an active region these have no effect on the token stream; in an
+                // inactive one nothing has.
+                DirectiveKind::Marker | DirectiveKind::Null | DirectiveKind::Warning => {}
+                DirectiveKind::Error | DirectiveKind::Pragma => {}
+                DirectiveKind::Define
+                | DirectiveKind::Undef
+                | DirectiveKind::Include
+                | DirectiveKind::IncludeNext
+                | DirectiveKind::Line => {}
+                DirectiveKind::Unknown if around => return Err(PpError::UnknownDirective { line }),
+                DirectiveKind::Unknown => {}
+            }
+        }
+        if let Some(group) = groups.last() {
+            return Err(PpError::ConditionalStructure { line: group.line });
+        }
+        self.current = saved.0;
+        self.line_map = saved.1;
+        self.include_depth -= 1;
+        Ok(())
+    }
+
+    fn pragma_is_once(&mut self, operands: TokenList) -> bool {
+        self.text_of(operands).trim() == "once"
+    }
+
+    /// Applies `#line N` or `#line N "file"` to the lines that follow.
+    fn apply_line(&mut self, operands: TokenList) -> Result<(), PpError> {
+        let line = self.line_of(operands.start());
+        if operands.is_empty() {
+            return Err(PpError::MalformedDirective { line });
+        }
+        let first = self.input(operands.start());
+        if first.is_name() {
+            // A computed `#line`: expanded first.
+            let output_start = self.output.len();
+            Expander::new(&mut *self).expand(operands)?;
+            let expanded = self.output.split_off(output_start);
+            let start = self.generated_len();
+            for token in &expanded {
+                self.push(*token)?;
+            }
+            return self.apply_line(TokenList::Generated { start, end: self.generated_len() });
+        }
+        let number = self.input(operands.start());
+        if number.kind != TokenKind::Number as u16 {
+            return Err(PpError::MalformedDirective { line });
+        }
+        let to = self.text_of(TokenList::Input { start: operands.start(), end: operands.start() + 1 });
+        let Ok(to) = to.trim().parse::<u32>() else {
+            return Err(PpError::MalformedDirective { line });
+        };
+        let rest = TokenList::Input { start: operands.start() + 1, end: operands.start() + operands.len() };
+        let name = if rest.is_empty() {
+            None
+        } else {
+            let text = self.text_of(rest);
+            let trimmed = text.trim();
+            if !(trimmed.starts_with('"') && trimmed.ends_with('"') && trimmed.len() >= 2) {
+                return Err(PpError::MalformedDirective { line });
+            }
+            Some(trimmed[1..trimmed.len() - 1].to_string())
+        };
+        // The next line is numbered `to`.
+        self.line_map = Some(LineMap { from: line + 1, to, name });
+        Ok(())
+    }
+
+    fn spelling_of(&self, token: PpToken) -> Vec<u8> {
+        spelling(self.slab_of(token), self.arena.as_slice(), token)
+    }
+
+    fn slab_of(&self, token: PpToken) -> &[u8] {
+        if token.file == SPELLING_ARENA { &[] } else { self.files[token.file as usize].slab.as_slice() }
+    }
+
+    /// The truth of an `#if` or `#elif` expression, or of an `#ifdef` or `#ifndef`
+    /// test.
+    fn directive_condition(&mut self, kind: DirectiveKind, operands: TokenList) -> Result<bool, PpError> {
+        match kind {
+            DirectiveKind::If | DirectiveKind::Elif => self.condition(operands),
+            DirectiveKind::Ifdef | DirectiveKind::Ifndef | DirectiveKind::Elifdef | DirectiveKind::Elifndef => {
+                let name = self.input(operands.start());
+                let defined = match name.is_name().then(|| self.name_of(name)) {
+                    Some(hash) => self.lookup(hash).is_some(),
+                    None => false,
+                };
+                Ok(match kind {
+                    DirectiveKind::Ifndef | DirectiveKind::Elifndef => !defined,
+                    _ => defined,
+                })
+            }
+            // The walk asks only about directives that open or continue a group.
+            _ => Err(PpError::ConditionalStructure { line: self.line_of(operands.start()) }),
+        }
+    }
+
+    /// Evaluates a controlling expression: the operands of `defined` are replaced
+    /// while the expression is as written, the rest is expanded with the table as
+    /// it stands, and the result is evaluated.
+    fn condition(&mut self, operands: TokenList) -> Result<bool, PpError> {
+        let start = self.generated_len();
+        expr::replace_defined(self, operands.start(), operands.len(), |context, part| match part {
+            Part::Token(token) => context.push(token),
+            Part::Digit(digit, at) => {
+                let token = context.number(u64::from(digit), at)?;
+                context.push(token)
+            }
+        })?;
+        let expression = TokenList::Generated { start, end: self.generated_len() };
+        let output_start = self.output.len();
+        Expander::new(&mut *self).expand(expression)?;
+        let expanded = self.output.split_off(output_start);
+        let copy = |token: PpToken, buffer: &mut [u8; MAX_LITERAL]| {
+            let bytes = self.spelling_of(token);
+            let len = bytes.len().min(buffer.len());
+            buffer[..len].copy_from_slice(&bytes[..len]);
+            len
+        };
+        expr::evaluate(|index| expanded[index as usize], expanded.len() as u32, copy)
+    }
 }
 
-impl Context for HostContext<'_> {
+/// Preprocesses a translation unit whose main file is read through `headers` under
+/// `main`. Returns the expansion and the context, for inspection.
+pub fn preprocess(headers: Box<dyn Headers>, main: &str) -> Result<(Expansion, HostContext), PpError> {
+    let mut context = HostContext::new(headers, main);
+    for (name, builtin) in BUILTINS {
+        context.define_builtin(name, builtin)?;
+    }
+    let header = match context.headers.resolve(main, false, None, None) {
+        Some(header) => header,
+        None => return Err(PpError::MissingHeader { line: 0 }),
+    };
+    let file = context.add_file(header)?;
+    context.walk(file)?;
+    let expansion = Expansion {
+        output: std::mem::take(&mut context.output),
+        arena: std::mem::take(&mut context.arena),
+        slabs: context.files.iter().map(|file| file.slab.clone()).collect(),
+    };
+    Ok((expansion, context))
+}
+
+/// Preprocesses one source with no headers reachable: the entry point of the
+/// tests.
+pub fn expand(prepared: &Prepared) -> Result<Expansion, PpError> {
+    let mut headers = MemoryHeaders::default();
+    headers.files.insert("file.c".to_string(), prepared.slab.clone());
+    let (expansion, _) = preprocess(Box::new(headers), "file.c")?;
+    Ok(expansion)
+}
+
+/// The expansion's spellings separated by single spaces, whatever whitespace they
+/// had. Stringizing results keep their inner spaces; comparisons with `gcc` are made
+/// on this form.
+pub fn render(expansion: &Expansion) -> String {
+    expansion
+        .output
+        .iter()
+        .map(|token| {
+            String::from_utf8_lossy(&spelling(
+                expansion.slabs.get(token.file as usize).map_or(&[], |slab| slab.as_slice()),
+                &expansion.arena,
+                *token,
+            ))
+            .into_owned()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+impl Context for HostContext {
     fn input(&mut self, index: u32) -> PpToken {
         match self.tokens.get(index as usize) {
-            Some(token) => self.pp_token(*token),
-            None => hearth_abi::pp::expr::END,
+            Some(token) => self.pp_token(index, *token),
+            None => expr::END,
         }
     }
 
@@ -488,16 +833,16 @@ impl Context for HostContext<'_> {
     }
 
     fn name_of(&mut self, token: PpToken) -> u64 {
-        name_hash(&spelling(self.slab, &self.arena, token))
+        name_hash(&self.spelling_of(token))
     }
 
     fn same_spelling(&mut self, a: PpToken, b: PpToken) -> bool {
-        spelling(self.slab, &self.arena, a) == spelling(self.slab, &self.arena, b)
+        self.spelling_of(a) == self.spelling_of(b)
     }
 
     fn paste(&mut self, left: PpToken, right: PpToken) -> Result<PpToken, PpError> {
-        let mut bytes = spelling(self.slab, &self.arena, left);
-        bytes.extend_from_slice(&spelling(self.slab, &self.arena, right));
+        let mut bytes = self.spelling_of(left);
+        bytes.extend_from_slice(&self.spelling_of(right));
         let mut lexed = Vec::new();
         let count = unsafe {
             hearth_abi::tokenizer::walk_region(
@@ -523,12 +868,12 @@ impl Context for HostContext<'_> {
         for index in 0..tokens.len() {
             let token = match tokens {
                 TokenList::Generated { start, .. } => self.generated(start + index),
-                TokenList::Input { start, .. } => self.pp_token(self.tokens[start as usize + index as usize]),
+                TokenList::Input { start, .. } => self.input(start + index),
             };
             if !first && token.space {
                 bytes.push(b' ');
             }
-            let spelling = spelling(self.slab, &self.arena, token);
+            let spelling = self.spelling_of(token);
             let literal_kind =
                 token.kind == TokenKind::StringLiteral as u16 || token.kind == TokenKind::CharLiteral as u16;
             for &byte in &spelling {
@@ -593,9 +938,9 @@ impl Context for HostContext<'_> {
     fn builtin(&mut self, builtin: Builtin, operand: Option<TokenList>, at: PpToken) -> Result<PpToken, PpError> {
         let text = match builtin {
             Builtin::Line => at.line.to_string(),
-            Builtin::File => format!("\"{}\"", self.file_name),
+            Builtin::File => format!("\"{}\"", self.current_name()),
             Builtin::BaseFile => format!("\"{}\"", self.base_file),
-            Builtin::IncludeLevel => "0".to_string(),
+            Builtin::IncludeLevel => (self.include_depth.saturating_sub(1)).to_string(),
             Builtin::Counter => {
                 let value = self.counter;
                 self.counter += 1;
@@ -604,11 +949,23 @@ impl Context for HostContext<'_> {
             Builtin::Date => "\"Jan  1 2027\"".to_string(),
             Builtin::Time => "\"00:00:00\"".to_string(),
             Builtin::Timestamp => "\"Fri Jan  1 00:00:00 2027\"".to_string(),
-            // The host expansion has no header table; the walk answers these.
-            Builtin::HasInclude { .. } => return Err(PpError::InvalidBody { line: at.line }),
+            Builtin::HasInclude { next } => {
+                // The operand is a header name, taken as written.
+                let operand = operand.ok_or(PpError::InvalidBody { line: at.line })?;
+                let found = match self.header_name(operand)? {
+                    Some((name, angled)) => {
+                        let from = Some(self.files[self.current].name.clone());
+                        let after = if next { Some(self.files[self.current].directory.clone()) } else { None };
+                        self.headers.resolve(&name, angled, from.as_deref(), after.as_deref()).is_some()
+                    }
+                    None => false,
+                };
+                u8::from(found).to_string()
+            }
+            // The tables of attributes, builtins and features do not exist yet;
+            // every such query is false until they do.
             Builtin::Has => "0".to_string(),
         };
-        let _ = operand;
         let kind = if text.starts_with('"') { TokenKind::StringLiteral } else { TokenKind::Number };
         self.literal(text.as_bytes(), kind, at)
     }
@@ -626,7 +983,7 @@ mod tests {
     fn expand_source(source: &str) -> String {
         let prepared = prepare(source.as_bytes()).expect("directives decode");
         let expansion = expand(&prepared).expect("expansion succeeds");
-        render(&expansion, &prepared)
+        render(&expansion)
     }
 
     #[test]
