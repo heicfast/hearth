@@ -255,6 +255,10 @@ pub struct Timing {
     /// zero for the lexer itself.
     pub lex: Duration,
     pub decode: Duration,
+    /// Of the decoding: its kernels, with the launches and waits around them, and
+    /// its downloads; zero for the lexer.
+    pub decode_kernels: Duration,
+    pub decode_download: Duration,
     /// The kernel marking where the expansion's tasks may start, with the download
     /// of its marks; zero for the lexer.
     pub marks: Duration,
@@ -592,6 +596,8 @@ impl GpuLexer {
                 upload,
                 lex: Duration::ZERO,
                 decode: Duration::ZERO,
+                decode_kernels: Duration::ZERO,
+                decode_download: Duration::ZERO,
                 marks: Duration::ZERO,
                 kernels,
                 download,

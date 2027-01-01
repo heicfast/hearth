@@ -474,6 +474,8 @@ fn failed_variant(differences: Vec<String>, setting: Setting, clock: ClockReport
             upload_ns: 0,
             lex_ns: 0,
             decode_ns: 0,
+            decode_kernels_ns: 0,
+            decode_download_ns: 0,
             marks_ns: 0,
             kernels_ns: 0,
             download_ns: 0,
@@ -483,6 +485,8 @@ fn failed_variant(differences: Vec<String>, setting: Setting, clock: ClockReport
             upload_ns: 0,
             lex_ns: 0,
             decode_ns: 0,
+            decode_kernels_ns: 0,
+            decode_download_ns: 0,
             marks_ns: 0,
             kernels_ns: 0,
             download_ns: 0,
@@ -705,6 +709,9 @@ struct SingleCall {
     /// Of the upload: the lexing and the directive decoding.
     lex_ns: u128,
     decode_ns: u128,
+    /// Of the decoding: its kernels and its downloads.
+    decode_kernels_ns: u128,
+    decode_download_ns: u128,
     marks_ns: u128,
     kernels_ns: u128,
     download_ns: u128,
@@ -729,6 +736,8 @@ fn single_call(timing: hearth_frontend::Timing) -> SingleCall {
         upload_ns: nanos(timing.upload),
         lex_ns: nanos(timing.lex),
         decode_ns: nanos(timing.decode),
+        decode_kernels_ns: nanos(timing.decode_kernels),
+        decode_download_ns: nanos(timing.decode_download),
         marks_ns: nanos(timing.marks),
         kernels_ns: nanos(timing.kernels),
         download_ns: nanos(timing.download),
@@ -915,6 +924,8 @@ fn run(cli: Cli) -> Result<Report, Box<dyn std::error::Error>> {
                     upload_ns: nanos(single.timing.upload),
                     lex_ns: nanos(single.timing.lex),
                     decode_ns: nanos(single.timing.decode),
+                    decode_kernels_ns: nanos(single.timing.decode_kernels),
+                    decode_download_ns: nanos(single.timing.decode_download),
                     marks_ns: nanos(single.timing.marks),
                     kernels_ns: nanos(single.timing.kernels),
                     download_ns: nanos(single.timing.download),
@@ -1159,6 +1170,8 @@ fn slab(cli: &Cli) -> Result<SlabReport, Box<dyn std::error::Error>> {
         upload_ns: nanos(output.timing.upload),
         lex_ns: nanos(output.timing.lex),
         decode_ns: nanos(output.timing.decode),
+        decode_kernels_ns: nanos(output.timing.decode_kernels),
+        decode_download_ns: nanos(output.timing.decode_download),
         marks_ns: nanos(output.timing.marks),
         kernels_ns: nanos(output.timing.kernels),
         download_ns: nanos(output.timing.download),
@@ -1368,8 +1381,11 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
         // The load that raises the GPU's clock: the unit's lexing, run after run.
         let slab = Slab::new(&walk.file_sources())?;
         let mut lexer = GpuLexer::new(&context, &module)?;
+        // A step of the load: the lexing kernels alone, over the slab uploaded once,
+        // for 400 ms. Lexing the slab again would upload the source every time, and
+        // leave the GPU idle for most of each step.
         let load = Box::new(move || {
-            let _ = lexer.lex_slab_counted(&slab);
+            let _ = lexer.bench_slab(&slab, 0, Duration::from_millis(400));
         });
         let mut clocking = Clocking { bus_id: context.device().pci_bus_id()?, policy: *clock, load };
         for wave in &waves {

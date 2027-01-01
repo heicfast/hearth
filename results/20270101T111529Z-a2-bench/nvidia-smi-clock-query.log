@@ -1,0 +1,3 @@
+timestamp, index, clocks.current.sm [MHz], clocks.current.memory [MHz], power.draw [W], temperature.gpu, utilization.gpu [%], clocks_event_reasons.active
+2027/01/01 11:17:53.480, 0, 300 MHz, 405 MHz, 10.60 W, 48, 0 %, 0x0000000000000001
+2027/01/01 11:17:53.521, 1, 300 MHz, 405 MHz, 10.31 W, 45, 0 %, 0x0000000000000001

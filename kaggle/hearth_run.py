@@ -423,13 +423,12 @@ def main() -> int:
                 # reference compiler is measured in below: on an idle GPU and on one
                 # kept under load, so that the two compilers are compared alike. Under
                 # load, with the workers' storage interleaved and with each worker's
-                # part of it contiguous, and with the kernel at the assembler's choice
-                # of registers and held to 128 a thread, which lets a multiprocessor
-                # keep twice as many threads resident.
+                # part of it contiguous, in a wave of 10,240 tasks and in one of
+                # 32,768, which holds nearly every task of the amalgamation at once.
                 for state in ("cold", "warm"):
-                    variants = ["--layout", "interleaved,packed", "--max-registers", "0,128"] if state == "warm" else []
+                    variants = ["--workers", "10240,32768", "--layout", "interleaved,packed"] if state == "warm" else ["--workers", "10240"]
                     clock_json = WORKING / f"expand-sqlite-{state}.json"
-                    gpu_step(f"expand-sqlite-{state}", [bench, "--device", "0", "--trace", "--json", str(clock_json), "pp-expand", "--input", str(sqlite), "--range", "256", "--workers", "10240", "--block", "32", "--clock", state, *variants], timeout=1800)
+                    gpu_step(f"expand-sqlite-{state}", [bench, "--device", "0", "--trace", "--json", str(clock_json), "pp-expand", "--input", str(sqlite), "--range", "256", "--block", "32", "--clock", state, *variants], timeout=1800)
                     summary[f"expand-sqlite-{state}"] = json.loads(clock_json.read_text())
         comparison = None
         if find_baseline() is not None:
