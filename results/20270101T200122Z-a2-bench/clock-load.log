@@ -1,0 +1,3 @@
+Tesla T4 (sm_75, 40 SMs), driver 13000, kernels for sm_75
+/tmp/hearth/tests/data/realistic.c:1: 70952 bytes, 16516 tokens; median 119 us (0.59 GB/s), best 118 us (0.60 GB/s), single call 412 us
+  kernels (median us): hearth_lex_scan_chunks 11, hearth_lex_scan_blocks 6, hearth_lex_safe_points 12, hearth_lex_safe_blocks 5, hearth_lex_count_tokens 34, hearth_lex_scan_counts 4, hearth_lex_emit_tokens 41
