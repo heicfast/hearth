@@ -109,6 +109,14 @@ pub struct GpuPreprocessor {
     kernels: Kernels,
     scratch: Scratch,
     pub lexer: GpuLexer,
+    /// The unit's files laid out as one slab, kept from one expansion to the next:
+    /// the buffer is refilled where it is large enough, and its pages stay mapped.
+    slab: Slab,
+    /// The buffers of the expansion before this one, for the outputs of the next:
+    /// taken by [`Self::expand`] and given back by [`Self::recycle`]. Their pages
+    /// stay mapped, where faulting fresh pages in is the cost of filling new ones.
+    outputs: Vec<PpToken>,
+    spellings: Vec<u8>,
     /// The expansion workers' arrays, allocated with the first expansion.
     workers: Option<WorkerScratch>,
     /// The medium storage of a wave's overflowing tasks, run together; and the largest
@@ -163,6 +171,9 @@ impl GpuPreprocessor {
             kernels: Kernels::load(module)?,
             scratch: Scratch::new(context)?,
             lexer: GpuLexer::new(context, module)?,
+            slab: Slab::new(&[])?,
+            outputs: Vec::new(),
+            spellings: Vec::new(),
             workers: None,
             medium: None,
             large: None,
@@ -170,6 +181,14 @@ impl GpuPreprocessor {
             block: BLOCK,
             layout: Layout::Interleaved,
         })
+    }
+
+    /// Takes an expansion's output buffers back, to hold the outputs of the next
+    /// expansion; the expansion's outputs are empty from then on, so the caller
+    /// reads them first. Its records are untouched.
+    pub fn recycle(&mut self, expansion: &mut DeviceExpansion) {
+        self.outputs = std::mem::take(&mut expansion.outputs);
+        self.spellings = std::mem::take(&mut expansion.spellings);
     }
 
     /// Sets how many tasks run in one wave.
@@ -195,10 +214,10 @@ impl GpuPreprocessor {
     /// Lexes the files as one slab, leaving the tokens on the device where the
     /// expansion workers read them; the host receives their number, the slab and the
     /// lexing's timing. The workers take the directives and the macros from the walk.
-    pub fn lex(&mut self, sources: &[&[u8]]) -> Result<(Slab, u32, Timing)> {
-        let slab = Slab::new(sources)?;
-        let lexed = self.lexer.lex_slab_counted(&slab)?;
-        Ok((lexed.slab, lexed.tokens, lexed.timing))
+    pub fn lex(&mut self, sources: &[&[u8]]) -> Result<(Vec<u32>, u32, Timing)> {
+        self.slab.relayout(sources)?;
+        let lexed = self.lexer.lex_slab_counted(&self.slab)?;
+        Ok((self.slab.starts.clone(), lexed.tokens, lexed.timing))
     }
 
     /// Lexes the files as one slab and decodes their directives, downloading the
@@ -905,9 +924,9 @@ impl GpuPreprocessor {
         }
         let started = Instant::now();
         let sources = walk.file_sources();
-        let (slab, token_count, lex) = self.lex(&sources)?;
+        let (file_starts, token_count, lex) = self.lex(&sources)?;
         let planning = Instant::now();
-        let data = worker_data(walk, token_count, &slab.starts)?;
+        let data = worker_data(walk, token_count, &file_starts)?;
         let planned = planning.elapsed();
         let context = Arc::clone(&self.context);
         let scratch = match &mut self.workers {
@@ -988,8 +1007,11 @@ impl GpuPreprocessor {
         let mut runs: Vec<Option<Run>> = vec![None; tasks.len()];
         let mut pending: Vec<(usize, Task)> = tasks.iter().enumerate().map(|(index, &task)| (index, task)).collect();
         let (mut init_ticks, mut expand_ticks, mut retries, mut alone) = (0u128, 0u128, 0usize, 0usize);
-        // The outputs of every kept run, in the order the waves kept them.
-        let (mut outputs, mut spellings) = (Vec::<PpToken>::new(), Vec::<u8>::new());
+        // The outputs of every kept run, in the order the waves kept them, in the
+        // buffers of the expansion before this one where there was one.
+        let (mut outputs, mut spellings) = (std::mem::take(&mut self.outputs), std::mem::take(&mut self.spellings));
+        outputs.clear();
+        spellings.clear();
         let mut heaviest_retried = None;
         let (mut op_ticks, mut ops) = ([0u128; OP_KINDS], [0u128; OP_KINDS]);
         let mut overflows = [0usize; 32];

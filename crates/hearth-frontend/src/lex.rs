@@ -278,11 +278,11 @@ pub enum LexWarning {
     UnterminatedComment { file: usize },
 }
 
-/// A lexing that left its tokens on the device: how many there are.
+/// A lexing that left its tokens on the device: how many there are. The slab stays
+/// the caller's.
 #[derive(Debug)]
 pub struct LexCount {
     pub tokens: u32,
-    pub slab: Slab,
     pub warnings: Vec<LexWarning>,
     pub timing: Timing,
 }
@@ -311,17 +311,30 @@ impl Slab {
     /// Lays out `files` in the given order. A file is never empty of padding, so
     /// that the newline after it is always there.
     pub fn new(files: &[&[u8]]) -> Result<Self> {
-        let mut bytes = Vec::new();
-        let mut starts = Vec::with_capacity(files.len());
+        let mut slab = Self { bytes: Vec::new(), starts: Vec::new() };
+        slab.relayout(files)?;
+        Ok(slab)
+    }
+
+    /// Lays the files out again in the buffer the slab already holds: where it is
+    /// large enough, nothing is allocated, and the pages are already the slab's.
+    /// Faulting fresh pages in is what laying out a large slab costs.
+    pub fn relayout(&mut self, files: &[&[u8]]) -> Result<()> {
+        let padded = |file: &[u8]| file.len() + LEX_CHUNK as usize - file.len() % LEX_CHUNK as usize;
+        let total: usize = files.iter().map(|file| padded(file)).sum();
+        if total > GpuLexer::max_input() {
+            return Err(Error::InputTooLarge { len: total, limit: GpuLexer::max_input() });
+        }
+        self.bytes.clear();
+        self.bytes.reserve(total);
+        self.starts.clear();
+        self.starts.reserve(files.len());
         for file in files {
-            starts.push(bytes.len() as u32);
-            bytes.extend_from_slice(file);
-            bytes.extend(std::iter::repeat_n(b'\n', LEX_CHUNK as usize - file.len() % LEX_CHUNK as usize));
+            self.starts.push(self.bytes.len() as u32);
+            self.bytes.extend_from_slice(file);
+            self.bytes.extend(std::iter::repeat_n(b'\n', padded(file) - file.len()));
         }
-        if bytes.len() > GpuLexer::max_input() {
-            return Err(Error::InputTooLarge { len: bytes.len(), limit: GpuLexer::max_input() });
-        }
-        Ok(Self { bytes, starts })
+        Ok(())
     }
 
     /// The file that holds `offset`.
@@ -551,14 +564,14 @@ impl GpuLexer {
 
     /// Tokenizes the files, laid out as one slab, in one run of the kernels.
     pub fn lex_slab(&mut self, slab: &Slab) -> Result<LexOutput> {
-        let LexCount { tokens, slab, warnings, timing } = self.lex_slab_counted(slab)?;
+        let LexCount { tokens, warnings, timing } = self.lex_slab_counted(slab)?;
         let download_start = Instant::now();
         self.stage("download tokens");
         let tokens = self.download_tokens(tokens)?;
         let mut timing = timing;
         timing.download += download_start.elapsed();
         timing.total += download_start.elapsed();
-        Ok(LexOutput { tokens, slab, warnings, timing })
+        Ok(LexOutput { tokens, slab: slab.clone(), warnings, timing })
     }
 
     /// Tokenizes the files as [`Self::lex_slab`] does, leaving the tokens on the
@@ -594,7 +607,6 @@ impl GpuLexer {
         let total = start.elapsed();
         Ok(LexCount {
             tokens: counters[0],
-            slab: slab.clone(),
             warnings,
             timing: Timing {
                 upload,

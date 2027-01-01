@@ -1270,7 +1270,7 @@ fn variant(
     let Setting { max_registers, workers, block, layout } = setting;
     let (settled_mhz, waited_ms) = settle_clock(&clocking.bus_id, clocking.policy, &mut clocking.load);
     let before = sm_clock(&clocking.bus_id);
-    let device = match preprocessor.expand(walk, range) {
+    let mut device = match preprocessor.expand(walk, range) {
         Ok(device) => device,
         Err(error) => {
             let clock = ClockReport {
@@ -1292,9 +1292,10 @@ fn variant(
         blocks_per_multiprocessor: device.kernel_blocks_per_multiprocessor,
     };
     let (found, difference_count) = differences(&device, expected, slabs);
+    preprocessor.recycle(&mut device);
     // Again, with the device's arrays allocated: what a later translation unit costs.
     let before_steady = sm_clock(&clocking.bus_id);
-    let again = match preprocessor.expand(walk, range) {
+    let mut again = match preprocessor.expand(walk, range) {
         Ok(again) => again,
         Err(error) => {
             let clock = ClockReport {
@@ -1309,6 +1310,7 @@ fn variant(
     };
     let after_steady = sm_clock(&clocking.bus_id);
     let (found_again, again_count) = differences(&again, expected, slabs);
+    preprocessor.recycle(&mut again);
     let differences: Vec<String> = found.into_iter().chain(found_again).take(16).collect();
     Ok(Variant {
         max_registers,
