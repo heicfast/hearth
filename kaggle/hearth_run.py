@@ -354,7 +354,7 @@ def main() -> int:
             if sqlite.is_file():
                 # The whole of stage 2 on the amalgamation: the host walk, then the
                 # expansion workers over the walk's segments, at two task ranges.
-                for name, task_range in (("expand-sqlite-256", "256"), ("expand-sqlite-64", "64")):
+                for name, task_range in (("expand-sqlite-256", "256"), ("expand-sqlite-1024", "1024"), ("expand-sqlite-64", "64")):
                     expand_json = WORKING / f"{name}.json"
                     gpu_step(name, [bench, "--device", "0", "--trace", "--json", str(expand_json), "pp-expand", "--input", str(sqlite), "--range", task_range], timeout=1800)
                     summary[name] = json.loads(expand_json.read_text())

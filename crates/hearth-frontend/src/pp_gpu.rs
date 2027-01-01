@@ -619,6 +619,11 @@ impl WorkerScratch {
 pub struct DeviceExpansion {
     /// Per segment, its accepted tasks in order.
     pub segments: Vec<Vec<TaskOutput>>,
+    /// Over every task run: the workers' clock ticks spent setting up their engines
+    /// and expanding, and the tasks run again over the large storage.
+    pub init_ticks: u128,
+    pub expand_ticks: u128,
+    pub retries: usize,
     /// The shared spellings the workers read.
     pub shared: Vec<u8>,
     /// How many waves of tasks ran.
@@ -705,6 +710,7 @@ impl GpuPreprocessor {
         let mut runs: Vec<Option<Run>> = vec![None; data.tasks.len()];
         let mut pending: Vec<(usize, Task)> =
             data.tasks.iter().enumerate().map(|(index, &task)| (index, task)).collect();
+        let (mut init_ticks, mut expand_ticks, mut retries) = (0u128, 0u128, 0usize);
         let mut rounds = 0;
         while !pending.is_empty() {
             rounds += 1;
@@ -752,6 +758,7 @@ impl GpuPreprocessor {
                         }
                         results[slot] = retry;
                         retried[slot] = Some((tokens, arena));
+                        retries += 1;
                         continue;
                     }
                     if result.status != 0 {
@@ -763,6 +770,10 @@ impl GpuPreprocessor {
                             status: result.status,
                         });
                     }
+                }
+                for result in &results {
+                    init_ticks += u128::from(result.init_ticks);
+                    expand_ticks += u128::from(result.expand_ticks);
                 }
                 for (slot, (_, task)) in chunk.iter().enumerate() {
                     runs[chunk[slot].0] = Some(Run::new(task.start, results[slot].consumed, Vec::new(), Vec::new()));
@@ -823,6 +834,9 @@ impl GpuPreprocessor {
         let segments = accepted(&data, &runs);
         Ok(DeviceExpansion {
             segments,
+            init_ticks,
+            expand_ticks,
+            retries,
             shared: data.shared,
             rounds,
             timing: Timing { upload: uploaded, kernels, download: downloads, total: started.elapsed() },

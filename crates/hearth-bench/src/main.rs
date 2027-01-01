@@ -128,6 +128,11 @@ struct ExpandReport {
     device_ns: SingleCall,
     /// Wall time of the host walk that produced the workers' input.
     walk_ns: u128,
+    /// The workers' clock ticks over every task run: setting up the engines, and
+    /// expanding; and the tasks run again over the large storage.
+    init_ticks: u128,
+    expand_ticks: u128,
+    retries: usize,
     ok: bool,
 }
 
@@ -795,6 +800,9 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
                 difference_count: 1,
                 device_ns: SingleCall { upload_ns: 0, kernels_ns: 0, download_ns: 0, total_ns: 0 },
                 walk_ns,
+                init_ticks: 0,
+                expand_ticks: 0,
+                retries: 0,
                 ok: false,
             });
         }
@@ -835,6 +843,9 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
             total_ns: nanos(device.timing.total),
         },
         walk_ns,
+        init_ticks: device.init_ticks,
+        expand_ticks: device.expand_ticks,
+        retries: device.retries,
         ok: actual == expected,
     })
 }

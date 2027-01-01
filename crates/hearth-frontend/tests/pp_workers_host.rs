@@ -161,6 +161,9 @@ fn expand(unit: &Unit, range: u32) -> DeviceExpansion {
         pending = unsettled(&data, &mut runs);
     }
     DeviceExpansion {
+        init_ticks: 0,
+        expand_ticks: 0,
+        retries: 0,
         segments: accepted(&data, &runs),
         shared: data.shared,
         rounds,

@@ -114,6 +114,11 @@ pub struct WorkerResult {
     /// The kind and the line of the error that ended the worker, when `Failed` is set.
     pub error: u8,
     pub error_line: u32,
+    /// The worker's clock ticks while its engine's storage was set up, and while it
+    /// expanded, for the host to see where a worker's time goes. Saturated at
+    /// [`u32::MAX`].
+    pub init_ticks: u64,
+    pub expand_ticks: u64,
     /// The most work-list, argument-result and hide-set entries the worker held at
     /// once, for sizing the storage.
     pub work: u32,
@@ -130,6 +135,8 @@ impl WorkerResult {
         arena: 0,
         error: 0,
         error_line: 0,
+        init_ticks: 0,
+        expand_ticks: 0,
         work: 0,
         arguments: 0,
         hides: 0,

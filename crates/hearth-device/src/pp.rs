@@ -245,6 +245,10 @@ pub struct WorkerContext<'a> {
     status: u32,
     /// The most entries each storage held at once.
     work_peak: u32,
+    /// Clock readings: at the worker's start, when its engine is ready, and at its end.
+    born: u64,
+    started: core::cell::Cell<u64>,
+    ended: core::cell::Cell<u64>,
     arguments_peak: u32,
     hides_peak: u32,
     position: u32,
@@ -268,6 +272,9 @@ impl<'a> WorkerContext<'a> {
             arena_len: 0,
             status: 0,
             work_peak: 0,
+            born: crate::simt::clock64(),
+            started: core::cell::Cell::new(0),
+            ended: core::cell::Cell::new(0),
             arguments_peak: 0,
             hides_peak: 0,
             position: segment.position,
@@ -834,7 +841,13 @@ impl Context for WorkerContext<'_> {
 #[cfg(feature = "host")]
 pub unsafe fn worker_report_of(p: &WorkerParams, slot: usize, segment: &SegmentRecord, task: Task) -> WorkerResult {
     let mut context = WorkerContext::new(p, slot, segment);
-    let expanded = Expander::new(&mut context).expand_range(task.start, task.limit, segment.tokens[1]);
+    let mut expander = Expander::new(&mut context);
+    let started = crate::simt::clock64();
+    let expanded = expander.expand_range(task.start, task.limit, segment.tokens[1]);
+    let ended = crate::simt::clock64();
+    drop(expander);
+    context.started.set(started);
+    context.ended.set(ended);
     let (consumed, error, status) = match expanded {
         Ok(consumed) if context.status == 0 => (consumed, None, 0),
         Ok(consumed) => (consumed, None, context.status),
@@ -852,6 +865,8 @@ fn report(context: &WorkerContext<'_>, consumed: u32, error: Option<PpError>, st
         arena: context.arena_len,
         error: code,
         error_line,
+        init_ticks: context.started.get().saturating_sub(context.born).min(u64::from(u32::MAX)),
+        expand_ticks: context.ended.get().saturating_sub(context.started.get()).min(u64::from(u32::MAX)),
         work: context.work_peak,
         arguments: context.arguments_peak,
         hides: context.hides_peak,
@@ -893,7 +908,13 @@ unsafe fn expand_tasks(p: &WorkerParams) {
         let task = *p.tasks.add(w as usize);
         let segment = *p.segments.add(task.segment as usize);
         let mut context = WorkerContext::new(p, w as usize, &segment);
-        let expanded = Expander::new(&mut context).expand_range(task.start, task.limit, segment.tokens[1]);
+        let mut expander = Expander::new(&mut context);
+        let started = crate::simt::clock64();
+        let expanded = expander.expand_range(task.start, task.limit, segment.tokens[1]);
+        let ended = crate::simt::clock64();
+        drop(expander);
+        context.started.set(started);
+        context.ended.set(ended);
         let (consumed, error, status) = match expanded {
             Ok(consumed) if context.status == 0 => (consumed, None, 0),
             Ok(consumed) => (consumed, None, context.status),
