@@ -26,7 +26,7 @@ use hearth_abi::pp::expand::PpToken;
 
 use crate::lex::scan::{self, ScanItem};
 use crate::simt::{
-    FULL_MASK, atomic_max, atomic_or, barrier, block_idx, shfl_u64, shfl_up_u64, smem_u32, smem_u64, thread_idx,
+    FULL_MASK, atomic_min, atomic_or, barrier, block_idx, shfl_u64, shfl_up_u64, smem_u32, smem_u64, thread_idx,
 };
 
 /// The threads of a block of the index's kernels.
@@ -317,7 +317,7 @@ pub extern "ptx-kernel" fn hearth_index_declarations(p: IndexParams) {
 
 /// For every block and every nesting below [`MAX_NESTING`], the last token of the
 /// block at that nesting: one block a token block, its entries in shared memory by
-/// an atomic maximum each, then written out.
+/// an atomic minimum each from `NO_TOKEN`, then written out.
 ///
 /// # Safety
 ///
@@ -333,7 +333,9 @@ pub extern "ptx-kernel" fn hearth_index_open_table(p: IndexParams) {
         if at < p.token_count {
             let depth = *p.depth.add(at as usize);
             if depth < MAX_NESTING {
-                atomic_max(table.add(depth as usize), at);
+                // The least token index at the nesting, as the entries start at
+                // `NO_TOKEN`.
+                atomic_min(table.add(depth as usize), at);
             }
         }
         barrier();

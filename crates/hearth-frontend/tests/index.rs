@@ -179,12 +179,12 @@ fn device_arithmetic(tokens: &[PpToken]) -> (Vec<u32>, Vec<u32>) {
         transitions.push((total, floor));
     }
     let mut before = (0i32, 0i32);
-    for b in 0..blocks {
+    for (b, &transition) in transitions.iter().enumerate() {
         let (first, last) = ((b as u32 * BLOCK) as usize, ((b as u32 + 1) * BLOCK).min(count) as usize);
         for at in first..last {
             depth[at] = (before.0 + depth[at] as i32).max(floors[at]) as u32;
         }
-        before = combine(before, transitions[b]);
+        before = combine(before, transition);
     }
     let mut table = vec![NO_TOKEN; blocks * MAX_NESTING as usize];
     for at in 0..count as usize {

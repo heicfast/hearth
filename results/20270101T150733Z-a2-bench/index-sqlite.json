@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "path": "/kaggle/working/sqlite-amalgamation-3470200/sqlite3.c",
+  "tokens": 688156,
+  "declarations": 7072,
+  "functions": 2544,
+  "model_ns": 11439705,
+  "kernels": [
+    "hearth_index_scan",
+    "hearth_index_blocks",
+    "hearth_index_place",
+    "hearth_index_candidate_blocks",
+    "hearth_index_candidates",
+    "hearth_index_starts",
+    "hearth_index_declarations",
+    "hearth_index_open_table",
+    "hearth_index_braces",
+    "hearth_index_unmatched",
+    "hearth_index_bodies"
+  ],
+  "clock": {
+    "policy": "warm",
+    "settled_mhz": 585,
+    "waited_ms": 2507,
+    "first": [
+      585,
+      585
+    ],
+    "steady": [
+      585,
+      585
+    ]
+  },
+  "ok": false,
+  "differences": [
+    "indexing 0: the unit's structure: a `{` without a `}`",
+    "indexing 1: the unit's structure: a `{` without a `}`",
+    "indexing 2: the unit's structure: a `{` without a `}`",
+    "indexing 3: the unit's structure: a `{` without a `}`",
+    "indexing 4: the unit's structure: a `{` without a `}`",
+    "indexing 5: the unit's structure: a `{` without a `}`",
+    "indexing 6: the unit's structure: a `{` without a `}`",
+    "indexing 7: the unit's structure: a `{` without a `}`",
+    "indexing 8: the unit's structure: a `{` without a `}`",
+    "indexing 9: the unit's structure: a `{` without a `}`",
+    "indexing 10: the unit's structure: a `{` without a `}`",
+    "indexing 11: the unit's structure: a `{` without a `}`",
+    "indexing 12: the unit's structure: a `{` without a `}`",
+    "indexing 13: the unit's structure: a `{` without a `}`",
+    "indexing 14: the unit's structure: a `{` without a `}`",
+    "indexing 15: the unit's structure: a `{` without a `}`"
+  ],
+  "calls": []
+}
