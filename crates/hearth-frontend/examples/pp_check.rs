@@ -142,9 +142,9 @@ fn run(file: &Path, standard: &str) -> Result<usize, String> {
     let expected = tokens_of(&gcc);
 
     let started = std::time::Instant::now();
-    let mut headers = pp::DiskHeaders::default();
-    headers.directories =
+    let directories =
         pp::gcc_include_directories().map_err(|error| format!("cannot list gcc's include directories: {error}"))?;
+    let headers = pp::DiskHeaders { directories };
     let supported: Vec<&str> = supported.iter().map(String::as_str).collect();
     let (expansion, context) = pp::preprocess_with(Box::new(headers), &main.to_string_lossy(), &supported)
         .map_err(|error| format!("hearth: {error:?}"))?;
