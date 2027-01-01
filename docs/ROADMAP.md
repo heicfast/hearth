@@ -93,8 +93,14 @@ walk is the reference for the GPU passes.
       comparison no longer allocates a spelling per token, which the next call paid for:
       the steady call of the amalgamation is 37 to 43 ms against 44.6 to 58.0 ms
       (`results/20270101T184656Z-a3-bench`).
-- [ ] The expansion's own arrays in page-locked memory: the first wave of a call resizes
-      them, and faulting the new pages is 2 to 11 ms of the call (`alloc_ns`).
+- [x] The expansion's outputs in page-locked memory (`hearth_frontend::Lease`): the
+      device's copy appends to an array kept from one call to the next, and the slab is
+      written once into the buffer the upload reads. The steady call of the amalgamation
+      is 31.7 to 34.8 ms at the settings above, its kernels 12 to 14.4 of it
+      (`results/20270101T194747Z-a3-bench`).
+- [ ] The rest of the call besides the kernels, 20 ms: the lexing's launches and counter
+      reads (2.4 ms), the per-wave host work (3 to 4 ms), the worker data (1 ms), the
+      reports and retries (1.5 ms), and the slab's copy (3.5 ms).
 - [ ] The skeleton walk (pass B) on the device, its segments and events compared with
       the host walk's.
 - [x] `__COUNTER__` units expanded in order by the host when a worker reports

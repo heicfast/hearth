@@ -104,6 +104,20 @@ methods take it unchanged. `Staging::receive` returns the elements themselves an
 
 ## Disposition
 
-Fixed in the commits that add this record. Open after them, in `docs/ROADMAP.md`: the
-expansion's own arrays in page-locked memory (its `alloc` of 2 to 10 ms a call is
-the faulting of new pages), and the engine's scan.
+Fixed in the commits that add this record. Two decisions above were reversed by the
+next measurement, `results/20270101T194747Z-a3-bench`, and both are recorded here:
+
+- A wave's outputs do go through page-locked memory after all — not by way of a host
+  copy but by landing in the expansion's own array, a `Lease` the preprocessor keeps
+  from one call to the next: the copies fell from 3.9 to 1.4 ms and the faulting of
+  fresh arrays from 2.1 to 0.1 ms. The staging copy was the wrong shape of the right
+  idea; the array itself was the place.
+- The slab is laid out in page-locked memory directly, each byte written once, instead
+  of being built in a vector and copied: 3.5 ms against 4.7. The first version filled
+  the whole buffer with newlines before writing the files over most of it, which
+  wrote the source twice; it now fills the padding between the files only.
+
+The run's record says that the device declaration reader's step was skipped by name:
+it fails on the T4 in its author's run as in this one, and is not this work's. Open
+after this record, in `docs/ROADMAP.md`: the 20 ms of the call besides the kernels,
+and the engine's scan.
