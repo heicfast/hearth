@@ -1164,6 +1164,18 @@ impl<C: Context> Parser<'_, C> {
         })
     }
 
+    /// Reads a type name, as a cast, a `sizeof` or a compound literal names one: a
+    /// specifier list and an abstract declarator, which may be absent. Returns the two
+    /// records' indices, the declarator's [`NO_NODE`] when none was written. The parser
+    /// stands at the token after the type name.
+    pub fn type_name(&mut self) -> Result<(u32, u32), DeclareError> {
+        let specs = self.specifiers()?;
+        if matches!(self.here(), TokenKind::RParen | TokenKind::LBrace | TokenKind::Comma) {
+            return Ok((specs, NO_NODE));
+        }
+        Ok((specs, self.declarator(true)?.index))
+    }
+
     /// Whether the tokens at the parser's position are the declarations of the old
     /// style's parameters, each ended by a `;`, followed by a body: declarations
     /// between a declarator and a `{`.
