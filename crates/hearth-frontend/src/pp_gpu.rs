@@ -20,7 +20,7 @@ use crate::pp_workers::{
     ExpandError, Layout, MAX_ROUNDS, NO_TOKEN, RETRY_WORKERS, Run, TaskOutput, WORKER_STACK, WORKERS, WorkerCapacity,
     WorkerData, accepted, pack_offsets, tasks, unsettled, worker_data,
 };
-use crate::staging::Staging;
+use crate::staging::{Lease, Staging};
 
 /// Entry names of the directive pass, in launch order.
 pub const DECODE_KERNEL_NAMES: [&str; 3] =
@@ -114,11 +114,12 @@ pub struct GpuPreprocessor {
     /// expansion to the next: the buffer is refilled where it is large enough, and
     /// its pages stay locked.
     slab: Staging<u8>,
-    /// The buffers of the expansion before this one, for the outputs of the next:
-    /// taken by [`Self::expand`] and given back by [`Self::recycle`]. Their pages
-    /// stay mapped, where faulting fresh pages in is the cost of filling new ones.
-    outputs: Vec<PpToken>,
-    spellings: Vec<u8>,
+    /// The page-locked buffers of the expansion before this one, for the outputs of
+    /// the next: a [`Lease`] on each is taken by [`Self::expand`] and released by
+    /// [`Self::recycle`]. Their pages stay locked, where locking them and faulting
+    /// fresh ones is the cost of a new buffer.
+    outputs: Staging<PpToken>,
+    spellings: Staging<u8>,
     /// The expansion workers' arrays, allocated with the first expansion.
     workers: Option<WorkerScratch>,
     /// The medium storage of a wave's overflowing tasks, run together; and the largest
@@ -174,8 +175,8 @@ impl GpuPreprocessor {
             scratch: Scratch::new(context)?,
             lexer: GpuLexer::new(context, module)?,
             slab: Staging::new(context)?,
-            outputs: Vec::new(),
-            spellings: Vec::new(),
+            outputs: Staging::new(context)?,
+            spellings: Staging::new(context)?,
             workers: None,
             medium: None,
             large: None,
@@ -189,8 +190,8 @@ impl GpuPreprocessor {
     /// expansion; the expansion's outputs are empty from then on, so the caller
     /// reads them first. Its records are untouched.
     pub fn recycle(&mut self, expansion: &mut DeviceExpansion) {
-        self.outputs = std::mem::take(&mut expansion.outputs);
-        self.spellings = std::mem::take(&mut expansion.spellings);
+        expansion.outputs.release();
+        expansion.spellings.release();
     }
 
     /// Sets how many tasks run in one wave.
@@ -903,9 +904,10 @@ pub struct DeviceExpansion {
     /// Per segment, its accepted tasks in order, as ranges into `outputs` and
     /// `spellings`.
     pub segments: Vec<Vec<TaskOutput>>,
-    /// Every kept run's tokens, and every kept run's spellings.
-    pub outputs: Vec<PpToken>,
-    pub spellings: Vec<u8>,
+    /// Every kept run's tokens, and every kept run's spellings, in the page-locked
+    /// memory the device copied them into.
+    pub outputs: Lease<PpToken>,
+    pub spellings: Lease<u8>,
     /// Over every task run: the workers' clock ticks spent setting up their engines
     /// and expanding, and the tasks run again over the large storage.
     pub init_ticks: u128,
@@ -1039,9 +1041,8 @@ impl GpuPreprocessor {
         let (mut init_ticks, mut expand_ticks, mut retries, mut alone) = (0u128, 0u128, 0usize, 0usize);
         // The outputs of every kept run, in the order the waves kept them, in the
         // buffers of the expansion before this one where there was one.
-        let (mut outputs, mut spellings) = (std::mem::take(&mut self.outputs), std::mem::take(&mut self.spellings));
-        outputs.clear();
-        spellings.clear();
+        let mut outputs = Lease::new(&self.outputs, &context, 1)?;
+        let mut spellings = Lease::new(&self.spellings, &context, 1)?;
         let mut heaviest_retried = None;
         let (mut op_ticks, mut ops) = ([0u128; OP_KINDS], [0u128; OP_KINDS]);
         let mut overflows = [0usize; 32];
@@ -1250,15 +1251,13 @@ impl GpuPreprocessor {
                     } else {
                         (u64::from(token_total), u64::from(arena_total))
                     };
-                    outputs.reserve(room_tokens as usize);
-                    spellings.reserve(room_arena as usize);
+                    outputs.reserve(&context, room_tokens as usize)?;
+                    spellings.reserve(&context, room_arena as usize)?;
                     scratch.token_offsets.upload(&context, &token_offsets)?;
                     scratch.arena_offsets.upload(&context, &arena_offsets)?;
                     scratch.packed_tokens.ensure(&context, token_total as usize)?;
                     scratch.packed_arena.ensure(&context, arena_total as usize)?;
                 }
-                outputs.resize(tokens_from + token_total as usize, NO_TOKEN);
-                spellings.resize(spellings_from + arena_total as usize, 0);
                 wave.alloc_ns = nanos(part.elapsed());
                 let part = Instant::now();
                 if token_total + arena_total > 0 {
@@ -1283,30 +1282,30 @@ impl GpuPreprocessor {
                 }
                 wave.gather_ns = nanos(part.elapsed());
                 let part = Instant::now();
-                if token_total + arena_total > 0 {
-                    // Straight into the expansion's arrays, which are warm from the
-                    // expansion before: a copy through page-locked memory would cost
-                    // more on the host than it saves on the bus at a wave's size.
-                    let (tokens, spellings) = (&mut outputs[tokens_from..], &mut spellings[spellings_from..]);
-                    scratch.packed_tokens.buffer.download_prefix(tokens)?;
-                    scratch.packed_arena.buffer.download_prefix(spellings)?;
+                if token_total > 0 {
+                    outputs.receive_append(&context, &scratch.packed_tokens.buffer, token_total as usize)?;
+                }
+                if arena_total > 0 {
+                    spellings.receive_append(&context, &scratch.packed_arena.buffer, arena_total as usize)?;
                 }
                 wave.packed_ns = nanos(part.elapsed());
                 let part = Instant::now();
                 // Each kept run's record names its output: where the wave's packed
                 // outputs lie in the expansion's buffers, or, for a task run again
                 // over larger storage, the copy of that run's output appended here.
-                let mut keep = |tokens: &[PpToken], arena: &[u8], run: &mut Run| {
-                    let at = (outputs.len(), spellings.len());
-                    outputs.extend_from_slice(tokens);
-                    spellings.extend_from_slice(arena);
-                    run.set_output(at.0..at.0 + tokens.len(), at.1..at.1 + arena.len());
-                };
+                let mut keep =
+                    |tokens: &[PpToken], arena: &[u8], run: &mut Run| -> std::result::Result<(), ExpandError> {
+                        let at = (outputs.len(), spellings.len());
+                        outputs.extend_from_slice(&context, tokens)?;
+                        spellings.extend_from_slice(&context, arena)?;
+                        run.set_output(at.0..at.0 + tokens.len(), at.1..at.1 + arena.len());
+                        Ok(())
+                    };
                 for (slot, (index, _)) in chunk.iter().enumerate() {
                     let Some(run) = &mut runs[*index] else { continue };
                     let result = results[slot];
                     match retried[slot].take() {
-                        Some((tokens, arena)) => keep(&tokens, &arena, run),
+                        Some((tokens, arena)) => keep(&tokens, &arena, run)?,
                         None => {
                             run.set_output(
                                 tokens_from + token_offsets[slot] as usize
@@ -1416,15 +1415,30 @@ fn worker_spelling_into(token: PpToken, slabs: &[Vec<u8>], shared: &[u8], arena:
 /// per token and frees them all before the next call, which the host's allocator
 /// then charges to that call.
 pub struct DeviceShapes<'a> {
-    expansion: &'a DeviceExpansion,
+    outputs: &'a [PpToken],
+    spellings: &'a [u8],
+    shared: &'a [u8],
     slabs: &'a [Vec<u8>],
     tasks: std::iter::Flatten<std::slice::Iter<'a, Vec<TaskOutput>>>,
     task: Option<(&'a TaskOutput, &'a [PpToken], usize)>,
 }
 
 impl<'a> DeviceShapes<'a> {
+    /// An expansion's shapes.
     pub fn new(expansion: &'a DeviceExpansion, slabs: &'a [Vec<u8>]) -> Self {
-        Self { expansion, slabs, tasks: expansion.segments.iter().flatten(), task: None }
+        Self::from_parts(&expansion.segments, &expansion.outputs, &expansion.spellings, &expansion.shared, slabs)
+    }
+
+    /// The shapes of an expansion's parts: its segments' task records, its outputs,
+    /// its spellings and the shared spellings.
+    pub fn from_parts(
+        segments: &'a [Vec<TaskOutput>],
+        outputs: &'a [PpToken],
+        spellings: &'a [u8],
+        shared: &'a [u8],
+        slabs: &'a [Vec<u8>],
+    ) -> Self {
+        Self { outputs, spellings, shared, slabs, tasks: segments.iter().flatten(), task: None }
     }
 
     /// Writes the next shape into `shape` and returns whether there was one.
@@ -1433,8 +1447,8 @@ impl<'a> DeviceShapes<'a> {
             if let Some((task, tokens, at)) = &mut self.task {
                 if let Some(&token) = tokens.get(*at) {
                     *at += 1;
-                    let arena = &self.expansion.spellings[task.arena.clone()];
-                    worker_spelling_into(token, self.slabs, &self.expansion.shared, arena, &mut shape.spelling);
+                    let arena = &self.spellings[task.arena.clone()];
+                    worker_spelling_into(token, self.slabs, self.shared, arena, &mut shape.spelling);
                     shape.kind = token.kind;
                     shape.line = token.line;
                     shape.file = token.file;
@@ -1445,7 +1459,7 @@ impl<'a> DeviceShapes<'a> {
             }
             match self.tasks.next() {
                 Some(task) => {
-                    let tokens = &self.expansion.outputs[task.tokens.clone()];
+                    let tokens = &self.outputs[task.tokens.clone()];
                     self.task = Some((task, tokens, 0));
                 }
                 None => return false,
@@ -1455,7 +1469,19 @@ impl<'a> DeviceShapes<'a> {
 }
 
 pub fn device_shapes(expansion: &DeviceExpansion, slabs: &[Vec<u8>]) -> Vec<Shape> {
-    let mut shapes = DeviceShapes::new(expansion, slabs);
+    device_shapes_of(&expansion.segments, &expansion.outputs, &expansion.spellings, &expansion.shared, slabs)
+}
+
+/// The device's shapes in order, from an expansion's parts, as
+/// [`DeviceShapes::from_parts`] takes them.
+pub fn device_shapes_of(
+    segments: &[Vec<TaskOutput>],
+    outputs: &[PpToken],
+    spellings: &[u8],
+    shared: &[u8],
+    slabs: &[Vec<u8>],
+) -> Vec<Shape> {
+    let mut shapes = DeviceShapes::from_parts(segments, outputs, spellings, shared, slabs);
     let mut shape = Shape { kind: 0, spelling: Vec::new(), line: 0, file: 0, space: false };
     let mut all = Vec::new();
     while shapes.next_into(&mut shape) {

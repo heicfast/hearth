@@ -3,17 +3,15 @@
 //! every address the worker forms:
 //! `cargo +nightly miri test -p hearth-frontend --test pp_workers_host`.
 
-use std::time::Duration;
-
 use hearth_abi::Token;
 use hearth_abi::pp::expand::PpToken;
 use hearth_abi::pp::worker::{
-    ARENA_SLACK, CutParams, GatherParams, OP_KINDS, Task, WorkerOps, WorkerParams, WorkerResult, WorkerStatus,
+    ARENA_SLACK, CutParams, GatherParams, Task, WorkerOps, WorkerParams, WorkerResult, WorkerStatus,
 };
 use hearth_frontend::pp::{self, MemoryHeaders};
 use hearth_frontend::{
-    DeviceExpansion, Layout, MAX_ROUNDS, NO_TOKEN, Run, Shape, Slab, Timing, WorkerCapacity, WorkerData, accepted,
-    cuts, device_shapes, pack_offsets, reference, tasks, unsettled, walk_shapes, worker_data,
+    Layout, NO_TOKEN, Run, Shape, Slab, TaskOutput, WorkerCapacity, WorkerData, accepted, cuts, device_shapes_of,
+    pack_offsets, reference, tasks, unsettled, walk_shapes, worker_data,
 };
 
 #[path = "common/corpus.rs"]
@@ -164,18 +162,23 @@ fn planned(unit: &Unit, range: u32) -> (WorkerData, Vec<Task>) {
     (data, tasks)
 }
 
+/// The parts of an expansion the shapes are read from.
+struct HostExpansion {
+    segments: Vec<Vec<TaskOutput>>,
+    outputs: Vec<PpToken>,
+    spellings: Vec<u8>,
+    shared: Vec<u8>,
+}
+
 /// The workers' expansion of `unit` with tasks of `range` tokens, run as the GPU
 /// driver runs them: a wave over every task, then waves over those unsettled.
-fn expand(unit: &Unit, range: u32) -> DeviceExpansion {
+fn expand(unit: &Unit, range: u32) -> HostExpansion {
     let (data, tasks) = planned(unit, range);
     let capacity = WorkerCapacity::default();
     let mut runs: Vec<Option<Run>> = vec![None; tasks.len()];
     let (mut outputs, mut spellings) = (Vec::<PpToken>::new(), Vec::<u8>::new());
     let mut pending: Vec<(usize, Task)> = tasks.iter().enumerate().map(|(index, &task)| (index, task)).collect();
-    let mut rounds = 0;
     while !pending.is_empty() {
-        rounds += 1;
-        assert!(rounds <= MAX_ROUNDS, "the tasks did not settle in {rounds} waves");
         for &(index, task) in &pending {
             let (result, tokens, arena) = run(unit, &data, capacity, task);
             let flags: Vec<WorkerStatus> = WorkerStatus::flags(result.status).collect();
@@ -191,48 +194,14 @@ fn expand(unit: &Unit, range: u32) -> DeviceExpansion {
         }
         pending = unsettled(&data, &tasks, &mut runs);
     }
-    DeviceExpansion {
-        init_ticks: 0,
-        expand_ticks: 0,
-        op_ticks: [0; OP_KINDS],
-        ops: [0; OP_KINDS],
-        retries: 0,
-        // The host build has no kernel to ask.
-        kernel: hearth_gpu::Resources { registers: 0, local_bytes: 0, shared_bytes: 0, max_threads_per_block: 0 },
-        kernel_blocks_per_multiprocessor: 0,
-        overflows: [0; 32],
-        heaviest_retried: None,
-        waves: Vec::new(),
-        segments: accepted(&data, &tasks, &runs),
-        outputs,
-        spellings,
-        shared: data.shared,
-        rounds,
-        timing: Timing {
-            upload: Duration::ZERO,
-            lex: Duration::ZERO,
-            decode: Duration::ZERO,
-            decode_kernels: Duration::ZERO,
-            decode_download: Duration::ZERO,
-            plan: Duration::ZERO,
-            tables: Duration::ZERO,
-            collected: Duration::ZERO,
-            slab: Duration::ZERO,
-            slab_copy: Duration::ZERO,
-            lexed: Duration::ZERO,
-            marks: Duration::ZERO,
-            kernels: Duration::ZERO,
-            download: Duration::ZERO,
-            locked: Duration::ZERO,
-            total: Duration::ZERO,
-        },
-    }
+    HostExpansion { segments: accepted(&data, &tasks, &runs), outputs, spellings, shared: data.shared }
 }
 
 fn assert_matches_walk(unit: &Unit, range: u32, what: &str) {
     let expansion = expand(unit, range);
     let expected = walk_shapes(&unit.output, unit.walk.arena(), &unit.slabs);
-    let actual = device_shapes(&expansion, &unit.slabs);
+    let actual =
+        device_shapes_of(&expansion.segments, &expansion.outputs, &expansion.spellings, &expansion.shared, &unit.slabs);
     let shapes = |tokens: &[Shape]| {
         tokens
             .iter()
