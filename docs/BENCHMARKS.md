@@ -282,3 +282,51 @@ reading back of its result 9.1, the plan and the tables 1.2, the marks 0.7, the 
 16.9 and the download of the outputs 13.7. The transfers of the source up and the
 outputs down are 30 ms of the 51, at the rate of a pageable transfer; the kernels are
 a third of the call.
+
+### 2027-01-01 — The production expansion, the index on the device, and register limits
+
+`results/20270101T143951Z-a2-bench` is the first run of the workers built without their
+operation counting (`--no-count`): the figures are of the code a compile runs. The SQLite
+amalgamation, 688,156 tokens, 0 differences in every variant, on a GPU sustained at
+1590 MHz (`expand-sqlite-warm`, the steady call):
+
+| Workers a wave, block, layout | Upload and lexing | Kernels | Download and host work | Whole call |
+| --- | ---: | ---: | ---: | ---: |
+| 10,240, 32 threads, interleaved | 34.6 ms | 14.9 ms | 13.7 ms | 58.0 ms |
+| 10,240, 32 threads, packed | 27.4 ms | 14.4 ms | 11.8 ms | 48.4 ms |
+| 32,768, 32 threads, interleaved | 26.6 ms | 12.4 ms | 11.1 ms | 44.8 ms |
+| 32,768, 32 threads, packed | 27.3 ms | 11.9 ms | 10.7 ms | 44.6 ms |
+
+The reference compiler in the same clock state took 49.25 ms for its preprocessing
+kernel and 55.6 ms with its transfers (`20270101T115239Z-a2-bench`; this session's host
+was slower than that one's, so the whole-call figures do not compare across the two
+sessions, and the kernels' do within a margin). Hearth's kernels are a quarter of the
+reference's; the rest of Hearth's call is the host's: the upload of the source, the
+lexing and the reading back of the lexed tokens, and the per-wave work between the
+kernels. From an idle GPU the packed call takes 73.3 ms, its kernels 32.5.
+
+The operation counting costs the kernels about 2.5 ms: the same variants took 16.9 and
+16.3 ms with it (`20270101T133829Z-a2-bench`).
+
+**Register limits** (`expand-sqlite-registers`, waves of 10,240, 20,480 and 40,960 tasks
+over blocks of 256 threads): the kernel as the assembler lays it out holds 255 registers
+a thread, 11,440 bytes of local memory, and one block a multiprocessor. Assembled under
+a limit of 128 registers it holds 11,872 bytes of local memory and two blocks a
+multiprocessor, and its time is 18.6, 16.5 and 16.1 ms; under 96, 19.4, 17.7 and
+17.6 ms; under 64, 21.0, 19.5 and 23.4 ms. Every limit makes it slower: what the extra
+resident threads hide is less than what the spills cost. The engine's cost is not
+waiting that more threads would hide; it is the traffic through the local frame, which
+the limits only grow.
+
+**The structural index on the device** (`index-sqlite`, the same run): the kernels'
+index equals the host's model on the amalgamation — 688,156 tokens, 7,073 declarations,
+2,544 of them functions — and takes 46.7 ms, against the model's 18.5 ms on the host.
+Two kernels hold 40 of the 46: `hearth_index_declarations` (31.0 ms) and
+`hearth_index_braces` (9.3 ms), each one block reading the unit's tokens in order, a
+thread at a time. The seven others take 0.4 ms together. Both are made parallel in the
+next change: the partner of a `}` is the last `{` before it at the same nesting, which
+the nesting array answers block by block, and a function's body is found among the
+declaration's top-level tokens alone, by the partners.
+
+`results/20270101T143951Z-a1-bench` ran the same steps on `tests/data/realistic.c`, as
+the amalgamation's download failed there; its index of that file agrees with the model's.
