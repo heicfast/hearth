@@ -336,10 +336,13 @@ def main() -> int:
                     expand_json = WORKING / f"{name}.json"
                     command = [bench, "--device", "0", "--trace", "--json", str(expand_json), "pp-expand", "--input", source, "--range", task_range]
                     sanitizer = find_compute_sanitizer()
-                    if sanitizer is not None:
+                    if sanitizer is not None and name == "expand8":
                         # The memory checker names the kernel, thread and address of
-                        # every faulty access, before the driver reports the fault.
+                        # every faulty access, before the driver reports the fault. It
+                        # slows the kernel many times over, so only this step runs
+                        # under it, and its timings are not the expansion's.
                         command = [sanitizer, "--tool", "memcheck", "--error-exitcode", "99", *command]
+                        summary["expand_memcheck"] = True
                     gpu_step(name, command, timeout=900)
                     summary[name] = json.loads(expand_json.read_text())
 

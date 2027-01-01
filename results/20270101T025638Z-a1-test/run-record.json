@@ -1,0 +1,23 @@
+{
+ "run_id": "20270101T025638Z-a1-test",
+ "account": 1,
+ "username": "umar0x",
+ "commit": "3d6d510",
+ "snapshot_match": true,
+ "config": {
+  "mode": "test",
+  "inputs": [
+   "tests/data/boundary.c",
+   "tests/data/boundary_offsets.c",
+   "tests/data/comments_literals.c",
+   "tests/data/whitespace_runs.c"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "pass-c-workers",
+  "commit": "3d6d510"
+ },
+ "status": "COMPLETE",
+ "wall_seconds": 143.9,
+ "runner_seconds": 252.3
+}

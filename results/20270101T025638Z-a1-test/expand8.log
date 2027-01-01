@@ -1,0 +1,21 @@
+========= COMPUTE-SANITIZER
+{
+  "schema": 1,
+  "path": "/tmp/hearth/tests/data/macros.c",
+  "range": 8,
+  "segments": 2,
+  "tasks": 31,
+  "rounds": 9,
+  "tokens": 247,
+  "differences": [],
+  "difference_count": 0,
+  "device_ns": {
+    "upload_ns": 12999541,
+    "kernels_ns": 1079802694,
+    "download_ns": 866336,
+    "total_ns": 1093750375
+  },
+  "walk_ns": 99,
+  "ok": true
+}
+========= ERROR SUMMARY: 0 errors
