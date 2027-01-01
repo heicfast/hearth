@@ -9,6 +9,7 @@ pub mod bind;
 pub mod declare;
 pub mod expr;
 pub mod index;
+pub mod init;
 pub mod lex_state;
 pub mod pp;
 pub mod tokenizer;

@@ -68,7 +68,12 @@ runs the unit again with more: the rule the expansion workers already follow.
    by the type's structure, designators name members and elements, and the constant
    expressions of an object with static storage duration are evaluated here; the
    initializers of automatic objects are expressions of the body's scope and are parsed
-   with it.
+   with it. Built as `hearth_abi::init`: the writer keeps a frame per aggregate it is
+   inside, and an item goes to the next slot the frame on top offers — a braced item
+   opens a list of its own, an unbraced one descends into sub-aggregates until a scalar
+   takes it, and a designator moves the cursor to the slot it names, the items after it
+   following that slot as GCC has them follow it. The same writer without an image
+   counts the elements an initializer gives an array of unknown size.
 
 The fold is sequential and cheap: thousands of declarations against millions of tokens.
 It runs on one device thread, as the skeleton walk of the preprocessor does.
@@ -133,6 +138,17 @@ ranges counting a nested structure's members twice, `__int128`'s kind indexing p
 basic types, a qualifier after a `*` applied to the pointee, `typedef unsigned long X`
 read as a declaration without a declarator, and glibc's `register_t`, whose
 `__attribute__((mode(__word__)))` the pass now honours.
+
+The initializers are checked against GCC's object file: the host compiles the unit and
+compares each initialized object's bytes and relocations. On the amalgamation, 98
+objects and 650 relocations agree. The rules GCC applied that the writer follows: a
+tentative definition of an array of unknown size is an array of one element, which a
+later declaration may complete; a string longer than its array is cut to it; the items
+after a designator continue inside the designated object, then after it; a bit-field of
+width zero ends its storage unit at its declared type's boundary, packed or not; an
+address constant may have an integer added, scaled by the pointed-to type; and a symbol
+with an assembler name is relocated against that name, as glibc's `stat` is against
+`stat64`.
 
 ## Consequences
 

@@ -349,6 +349,8 @@ the bound tables and compiled with `gcc -std=gnu99 -fsyntax-only`.
 | Declarations bound (`hearth_frontend::bind`) | 7,115 in 4.4 ms, 0 errors |
 | Symbols / types / members / parameters / enumerators | 5,873 / 8,652 / 2,708 / 14,748 / 377 |
 | Static assertions generated and accepted by GCC | 5,825, 0 rejected |
+| Static initializers written (`hearth_frontend::init`) | 98 objects, 242 strings, 650 relocations in 1.3 ms, 0 errors |
+| Objects and relocations byte-for-byte GCC's object file (`gcc -c`, `readelf`, `objcopy`) | 98 and 650, 0 differ |
 
 The assertions cover the `sizeof` of every complete structure, union and enumeration by
 tag and by typedef, the `offsetof` of every named member that is not a bit-field, the

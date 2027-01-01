@@ -314,7 +314,9 @@ pub fn layout(members: &mut [Member], types: &[Type], union: bool, packed: bool)
             if union {
                 bit = 0;
             } else if width == 0 {
-                bit = round_up(bit, unit);
+                // A width of zero ends the storage unit: the next bit-field starts at
+                // the declared type's next boundary, packed or not, as GCC lays it out.
+                bit = round_up(bit, alignment);
                 member.bit_offset = 0;
             } else {
                 if bit % unit + width > unit {

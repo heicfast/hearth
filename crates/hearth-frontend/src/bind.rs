@@ -2,11 +2,11 @@
 //! table a vector and every name a map; the pass over a unit; and the types of GCC's
 //! predefined typedefs that Hearth has kinds for.
 
-use hearth_abi::bind::{BindError, Symbol, Tables};
+use hearth_abi::bind::{BindError, BindErrorKind, Symbol, Tables};
 use hearth_abi::declare::{self, NO_NAME};
 use hearth_abi::expr::Value;
 use hearth_abi::pp::expand::name_hash;
-use hearth_abi::types::{self, Enumerator, Member, NO_TYPE, Param, Type, TypeId, TypeKind};
+use hearth_abi::types::{self, Enumerator, INCOMPLETE, Member, NO_TYPE, Param, Type, TypeId, TypeKind};
 
 use crate::declare::Unit;
 
@@ -22,14 +22,17 @@ pub struct Bound {
 
 impl Unit<'_> {
     /// Appends a type to the table: a structure, union or enumeration is a type of
-    /// its own, and every other type declared again is the one declared before.
+    /// its own, and every other type declared again is the one declared before, except
+    /// an array of unknown size, which an initializer may complete.
     fn insert_type(&mut self, ty: Type) -> TypeId {
         if let Some(&id) = self.type_ids.get(&ty) {
             return id;
         }
         let id = self.types.len() as TypeId;
         self.types.push(ty);
-        if !matches!(ty.kind, TypeKind::Struct | TypeKind::Union | TypeKind::Enum) {
+        let shared = !matches!(ty.kind, TypeKind::Struct | TypeKind::Union | TypeKind::Enum)
+            && !(ty.kind == TypeKind::Array && ty.count == INCOMPLETE);
+        if shared {
             self.type_ids.insert(ty, id);
         }
         id
@@ -85,6 +88,10 @@ impl Tables for Unit<'_> {
         self.records.init_declarators[index as usize]
     }
 
+    fn initializer(&self, index: u32) -> declare::Initializer {
+        self.records.initializers[index as usize]
+    }
+
     fn add_type(&mut self, ty: Type) -> Option<TypeId> {
         Some(self.insert_type(ty))
     }
@@ -108,6 +115,10 @@ impl Tables for Unit<'_> {
 
     fn set_member(&mut self, index: u32, member: Member) {
         self.members[index as usize] = member;
+    }
+
+    fn members(&self, start: u32, count: u32) -> &[Member] {
+        &self.members[start as usize..(start + count) as usize]
     }
 
     fn lay_out(&mut self, start: u32, count: u32, union: bool, packed: bool) -> (u64, u32) {
@@ -194,6 +205,13 @@ pub fn bind(unit: &mut Unit<'_>) -> Bound {
         if let Err(error) = hearth_abi::bind::bind_declaration(unit, which, &mut declared) {
             bound.errors.push(error);
             bound.declared.resize(total, NO_TYPE);
+        }
+    }
+    // The arrays of unknown size no initializer completed: one element each.
+    let names: Vec<u64> = unit.symbols.iter().map(|symbol| symbol.name).collect();
+    for name in names {
+        if hearth_abi::bind::complete_definition(unit, name).is_none() {
+            bound.errors.push(BindError { kind: BindErrorKind::OutOfStorage, declaration: u32::MAX, at: 0 });
         }
     }
     bound

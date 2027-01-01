@@ -118,11 +118,21 @@ walk is the reference for the GPU passes.
       size, member offset and enumerator value bound — 5,825 on the amalgamation — and
       GCC accepts all (`tests/bind.rs`, release build: 7,115 declarations read in 30 ms
       and bound in 4.4 ms). The record model the pass needed is in ADR 0006.
-- [ ] Open in the binding pass: initializers that complete an array's type
-      (`int a[] = {1, 2}` keeps an unknown bound, and a `sizeof` of it is an error until
-      they are read); the `weak`, `alias` and `section` bindings of symbols; the device
-      kernel that reads the declarations in parallel with the typedef table, compared
-      with the host on a T4.
+- [x] Static initializers (`hearth_abi::init`, `hearth_frontend::init`): every
+      initialized object of static storage duration is written as its image by C11 6.7.9
+      — brace-enclosed lists, flat items reaching into sub-aggregates, designators and
+      the items after them, strings filling character arrays, bit-fields in their bits,
+      unions — with the addresses it holds recorded as relocations against the symbols,
+      their assembler names, and the strings; an initializer completes an array of
+      unknown size, and a tentative definition of one is an array of one element, as GCC
+      takes it. The GCC oracle compiles the unit and compares every object's bytes and
+      every relocation with `readelf` and `objcopy` (`tests/init.rs`): on the
+      amalgamation, 98 objects and 650 relocations agree (release build: 1.3 ms).
+- [ ] Open in the binding pass: the `weak`, `alias` and `section` bindings of symbols;
+      the device kernel that reads the declarations in parallel with the typedef table,
+      compared with the host on a T4. The initializers of objects of function bodies
+      are read with the bodies (M4): GCC names them with a number after a dot, 99 in
+      the amalgamation.
 
 ## M4 — Parser to IR
 

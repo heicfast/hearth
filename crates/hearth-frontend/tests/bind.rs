@@ -508,7 +508,6 @@ fn declarations_that_disagree_are_reported() {
             BindErrorKind::Redefinition(name("A")),
             BindErrorKind::ConflictingDeclaration(name("w")),
             BindErrorKind::Redefinition(name("T")),
-            BindErrorKind::MissingArrayBound,
             BindErrorKind::IncompleteObject,
         ]
     );
@@ -522,16 +521,19 @@ fn declarations_that_disagree_are_reported() {
         .filter(|error| !declarators(error).is_empty())
         .map(|error| bound.declared[declarators(error).start as usize])
         .collect();
-    // The two whose types cannot resolve, the array without a bound and the object of
-    // an incomplete structure, have none; the four that conflict keep theirs.
-    assert_eq!((failed.len(), failed.iter().filter(|&&ty| ty == NO_TYPE).count()), (6, 2));
+    // The one whose type cannot resolve, the object of an incomplete structure, has
+    // none; the four that conflict keep theirs.
+    assert_eq!((failed.len(), failed.iter().filter(|&&ty| ty == NO_TYPE).count()), (5, 1));
     // `y` takes the prototype of its later declaration; `ext` is no definition; the
-    // typedef `U` bound once; the forward-declared structure completes later.
+    // typedef `U` bound once; the forward-declared structure completes later; the
+    // array without a bound or an initializer is a tentative definition of one element.
     let y = unit.symbol(name("y")).expect("y");
     assert_eq!((y.kind, unit.types[y.ty as usize].record_len, y.definition), (SymbolKind::Function, 1, false));
     assert!(!unit.symbol(name("ext")).expect("ext").definition);
     assert_eq!(unit.symbols.iter().filter(|symbol| symbol.name == name("U")).count(), 1);
     assert_eq!(record_of(&unit, "Fwd").size, 4);
+    let arr = unit.symbol(name("arr")).expect("arr");
+    assert_eq!((arr.definition, unit.types[arr.ty as usize].count), (true, 1));
 }
 
 #[test]

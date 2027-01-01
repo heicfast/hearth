@@ -25,7 +25,7 @@ use crate::declare::{
     Suffix, SuffixKind,
 };
 use crate::expr::{self, ExprParser, Value};
-use crate::pp::expand::name_hash;
+use crate::pp::expand::{NameHasher, name_hash};
 use crate::types::{
     self, Enumerator, INCOMPLETE, Member, NO_TYPE, PROTOTYPED, Param, QUAL_ATOMIC, Type, TypeId, TypeKind, VARIADIC,
 };
@@ -70,6 +70,9 @@ pub struct Symbol {
     /// An object's least alignment: its type's, raised by `_Alignas` or `aligned`.
     /// Zero for a function, a typedef or an enumerator.
     pub align: u32,
+    /// The name an `asm("...")` after the declarator gives the symbol in the object
+    /// file, as [`name_hash`] of its spelling; [`NO_NAME`] when none was written.
+    pub assembly: u64,
 }
 
 /// What went wrong binding a declaration.
@@ -104,13 +107,16 @@ pub enum BindErrorKind {
     InvalidArrayBound,
     /// An array whose element type is a function or an incomplete type.
     InvalidArrayElement,
-    /// An array of unknown size for an object declared without `extern` and without an
-    /// initializer, or for a type name.
+    /// An array of unknown size for a type name.
     MissingArrayBound,
     /// An object declared without `extern` of an incomplete type.
     IncompleteObject,
     /// A parameter of `void`, which stands alone, or of an incomplete type.
     IncompleteParameter,
+    /// An object declared `extern` with an initializer.
+    ExternWithInitializer,
+    /// An initializer the writer could not read.
+    Initializer(crate::init::InitErrorKind),
     /// A list of type specifiers that names no type.
     NotAType,
     /// An expression that does not evaluate to an integer constant.
@@ -153,6 +159,7 @@ pub trait Tables: declare::Context + expr::Context {
     fn member_decl(&self, index: u32) -> MemberDecl;
     fn enumerator_decl(&self, index: u32) -> declare::EnumeratorDecl;
     fn init_declarator(&self, index: u32) -> InitDeclarator;
+    fn initializer(&self, index: u32) -> declare::Initializer;
 
     /// Appends a type; [`None`] when the table has no room.
     fn add_type(&mut self, ty: Type) -> Option<TypeId>;
@@ -165,6 +172,8 @@ pub trait Tables: declare::Context + expr::Context {
     /// inline, whose members would else stand among them. [`None`] without room.
     fn reserve_members(&mut self, count: u32) -> Option<u32>;
     fn set_member(&mut self, index: u32, member: Member);
+    /// The `count` members from `start`, as the pass laid them out.
+    fn members(&self, start: u32, count: u32) -> &[Member];
     /// Lays out the `count` members from `start` by [`types::layout`] over the
     /// table's types, and returns the size and the alignment.
     fn lay_out(&mut self, start: u32, count: u32, union: bool, packed: bool) -> (u64, u32);
@@ -185,7 +194,9 @@ pub trait Tables: declare::Context + expr::Context {
     fn bind_tag(&mut self, name: u64, ty: TypeId);
     fn symbol(&self, name: u64) -> Option<Symbol>;
     /// Binds `symbol`, or merges it with the symbol of the same name bound before:
-    /// the name keeps its first declaration and gains the later's definition.
+    /// the name keeps its first declaration and gains the later's definition, and an
+    /// object of an array of unknown size gains the complete type a later declaration
+    /// gives it.
     fn bind_symbol(&mut self, symbol: Symbol);
 }
 
@@ -214,7 +225,7 @@ impl<T: Tables> expr::Resolver for T {
 }
 
 /// The type a cast, a `sizeof` or a `typeof` names by its records, when it resolves.
-fn named_type<T: Tables>(tables: &mut T, specs: u32, declarator: u32) -> Option<TypeId> {
+pub(crate) fn named_type<T: Tables>(tables: &mut T, specs: u32, declarator: u32) -> Option<TypeId> {
     let base = resolve_specifiers(tables, specs).ok()?;
     resolve_declarator(tables, declarator, base, Role::TypeName).ok()
 }
@@ -256,6 +267,7 @@ pub fn bind_declaration<T: Tables>(
             value: enumerator.value as u64,
             initialized: false,
             align: 0,
+            assembly: NO_NAME,
         };
         bind_name(tables, symbol, specs.span.start).map_err(fault)?;
     }
@@ -264,12 +276,28 @@ pub fn bind_declaration<T: Tables>(
     for at in declaration.declarators.start..declaration.declarators.end {
         let init = tables.init_declarator(at);
         let declarator = tables.declarator(init.declarator);
-        let role = if is_typedef {
-            Role::Typedef
-        } else {
-            Role::Object { external: storage & declare::EXTERN != 0, initialized: init.initializer != NO_NODE }
-        };
-        let resolved = resolve_declarator(tables, init.declarator, base, role).map_err(fault)?;
+        let role = if is_typedef { Role::Typedef } else { Role::Object { external: storage & declare::EXTERN != 0 } };
+        let mut resolved = resolve_declarator(tables, init.declarator, base, role).map_err(fault)?;
+        if init.initializer != NO_NODE {
+            let initializer = tables.initializer(init.initializer);
+            if storage & declare::EXTERN != 0 {
+                return Err(fault(Fault { kind: BindErrorKind::ExternWithInitializer, at: initializer.span.start }));
+            }
+            // An initializer completes an array of unknown size: its element count is
+            // the initializer's, read as the writer reads it.
+            let declared = tables.ty(resolved);
+            if declared.kind == TypeKind::Array && declared.count == INCOMPLETE {
+                let element = tables.ty(declared.target);
+                let count = crate::init::element_count(tables, declared.target, initializer)
+                    .map_err(|found| fault(Fault { kind: BindErrorKind::Initializer(found.kind), at: found.at }))?;
+                resolved = add(
+                    tables,
+                    Type::array(declared.target, count, element.size, element.align),
+                    declarator.span.start,
+                )
+                .map_err(fault)?;
+            }
+        }
         // The attributes after the declarator and in the specifier list may give the
         // declared type a machine mode, or the object a greater alignment.
         let mut layout = attribute_layout(tables, declarator.attributes).map_err(fault)?;
@@ -283,6 +311,7 @@ pub fn bind_declaration<T: Tables>(
         declared(ty);
         let function = tables.ty(ty).kind == TypeKind::Function;
         let align = if function { 0 } else { layout.align.max(tables.ty(ty).align) };
+        let assembly = assembly_name(tables, declarator.attributes).map_err(fault)?;
         let symbol = Symbol {
             name: declarator.name,
             kind: if is_typedef {
@@ -302,6 +331,7 @@ pub fn bind_declaration<T: Tables>(
             value: 0,
             align,
             initialized: init.initializer != NO_NODE,
+            assembly,
         };
         bind_name(tables, symbol, declarator.span.start).map_err(fault)?;
         if is_typedef {
@@ -311,14 +341,34 @@ pub fn bind_declaration<T: Tables>(
     Ok(())
 }
 
+/// Completes the definition of the object `name` when it is of an array of unknown
+/// size and no initializer gave the array its bound: a tentative definition, which GCC
+/// takes for an array of one element. Called for every name once the unit is bound;
+/// [`None`] when the type table has no room.
+pub fn complete_definition<T: Tables>(tables: &mut T, name: u64) -> Option<()> {
+    let symbol = tables.symbol(name)?;
+    if symbol.kind != SymbolKind::Object || !symbol.definition {
+        return Some(());
+    }
+    let declared = tables.ty(symbol.ty);
+    if declared.kind != TypeKind::Array || declared.count != INCOMPLETE {
+        return Some(());
+    }
+    let element = tables.ty(declared.target);
+    let completed = tables.add_type(Type::array(declared.target, 1, element.size, element.align))?;
+    tables.bind_symbol(Symbol { ty: completed, ..symbol });
+    Some(())
+}
+
 /// Binds `symbol`'s name, unless an earlier declaration of it disagrees: in kind, or
 /// in type. A typedef of the same type again binds nothing new. Otherwise the name's
 /// record becomes what the declarations say together, by C 6.2.7 and as GCC applies
 /// it: a definition's storage is the name's, as a `static` function's is after its
 /// plain declaration, and otherwise a declaration after an `extern` one gives it; a
 /// prototype after a declaration without one gives a function its parameters; the
-/// greatest alignment and the body stand; and `static` follows no external linkage.
-/// A second body or initializer is a redefinition.
+/// greatest alignment, the first assembler name and the body stand; an object of an
+/// array of unknown size gains the bound a later declaration gives it; and `static`
+/// follows no external linkage. A second body or initializer is a redefinition.
 fn bind_name<T: Tables>(tables: &mut T, symbol: Symbol, at: u32) -> Resolved<()> {
     let conflict = |kind: BindErrorKind| Err(Fault { kind, at });
     if let Some(previous) = tables.symbol(symbol.name) {
@@ -339,7 +389,15 @@ fn bind_name<T: Tables>(tables: &mut T, symbol: Symbol, at: u32) -> Resolved<()>
         if previous.body != NO_BODY && symbol.body != NO_BODY || previous.initialized && symbol.initialized {
             return conflict(BindErrorKind::Redefinition(symbol.name));
         }
-        let prototyped = previous.kind == SymbolKind::Function && tables.ty(symbol.ty).count & types::PROTOTYPED != 0;
+        let (before, now) = (tables.ty(previous.ty), tables.ty(symbol.ty));
+        let prototyped = previous.kind == SymbolKind::Function && now.count & types::PROTOTYPED != 0;
+        // An object of an array of unknown size gains the bound a later declaration
+        // gives it.
+        let completed = previous.kind == SymbolKind::Object
+            && before.kind == TypeKind::Array
+            && before.count == INCOMPLETE
+            && now.kind == TypeKind::Array
+            && now.count != INCOMPLETE;
         tables.bind_symbol(Symbol {
             definition: previous.definition || symbol.definition,
             body: if symbol.body == NO_BODY { previous.body } else { symbol.body },
@@ -349,7 +407,8 @@ fn bind_name<T: Tables>(tables: &mut T, symbol: Symbol, at: u32) -> Resolved<()>
                 previous.storage
             },
             align: previous.align.max(symbol.align),
-            ty: if prototyped { symbol.ty } else { previous.ty },
+            assembly: if previous.assembly == NO_NAME { symbol.assembly } else { previous.assembly },
+            ty: if prototyped || completed { symbol.ty } else { previous.ty },
             ..previous
         });
         return Ok(());
@@ -395,7 +454,7 @@ fn compatible<T: Tables>(tables: &T, a: TypeId, b: TypeId) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Role {
     /// An object or function declared in the unit.
-    Object { external: bool, initialized: bool },
+    Object { external: bool },
     /// A member of a structure or union; `last` when no member follows it, as only
     /// the last may be an array of unknown size.
     Member { last: bool },
@@ -516,7 +575,7 @@ fn qualified<T: Tables>(tables: &mut T, ty: TypeId, qualifiers: u8, at: u32) -> 
 }
 
 /// The type of a qualified one: itself when it is not one.
-fn unqualified<T: Tables>(tables: &T, mut ty: TypeId) -> TypeId {
+pub(crate) fn unqualified<T: Tables>(tables: &T, mut ty: TypeId) -> TypeId {
     while tables.ty(ty).kind == TypeKind::Qualified {
         ty = tables.ty(ty).target;
     }
@@ -554,6 +613,63 @@ fn basic_type(specs: &declare::Specifiers) -> Option<TypeId> {
         2 if specs.base == 0 || base(Base::Int) => pick(LongLong, LongLong, ULongLong),
         _ => return None,
     })
+}
+
+const ASM: u64 = name_hash(b"asm");
+const ASM_GNU: u64 = name_hash(b"__asm__");
+
+/// The name an `asm("...")` or `__asm__("...")` after a declarator gives its symbol:
+/// the bytes of the string literals in its parentheses, concatenated, as [`name_hash`]
+/// of them; [`NO_NAME`] for none. The name is at most 256 bytes.
+fn assembly_name<T: Tables>(tables: &mut T, head: u32) -> Resolved<u64> {
+    const LONGEST: usize = 256;
+    let mut found = NO_NAME;
+    let mut next = head;
+    while next != NO_NODE {
+        let attribute = tables.attribute(next);
+        let tokens = attribute.tokens;
+        next = attribute.next;
+        let name = if tables.kind(tokens.start) == TokenKind::Identifier { tables.name(tokens.start) } else { NO_NAME };
+        if name != ASM && name != ASM_GNU {
+            continue;
+        }
+        if tokens.len() < 4 || tables.kind(tokens.start + 1) != TokenKind::LParen {
+            return Err(Fault {
+                kind: BindErrorKind::Declaration(DeclareErrorKind::UnexpectedToken),
+                at: tokens.start,
+            });
+        }
+        let mut hasher = NameHasher::new();
+        let (mut length, mut buffer) = (0usize, [0u8; 64]);
+        for at in tokens.start + 2..tokens.end - 1 {
+            if tables.kind(at) != TokenKind::StringLiteral {
+                return Err(Fault { kind: BindErrorKind::Declaration(DeclareErrorKind::UnexpectedToken), at });
+            }
+            let mut from = 0;
+            loop {
+                let count = expr::string(tables.spelling(at), from, &mut buffer).map_err(|found| Fault {
+                    kind: BindErrorKind::Initializer(crate::init::InitErrorKind::String(found)),
+                    at,
+                })?;
+                for &byte in &buffer[..count] {
+                    if length == LONGEST {
+                        return Err(Fault {
+                            kind: BindErrorKind::Unsupported("an assembler name longer than 256 bytes"),
+                            at,
+                        });
+                    }
+                    hasher.push(byte);
+                    length += 1;
+                }
+                from += count;
+                if count < buffer.len() {
+                    break;
+                }
+            }
+        }
+        found = hasher.finish();
+    }
+    Ok(found)
 }
 
 /// The alignment `aligned` gives without an operand: GCC's for x86-64.
@@ -894,14 +1010,11 @@ fn resolve_declarator<T: Tables>(tables: &mut T, index: u32, base: TypeId, role:
     }
     let declared = tables.ty(ty);
     match role {
-        Role::Object { external: false, initialized } if declared.kind != TypeKind::Function => {
-            // A definition needs a complete type: an array of unknown bound only an
-            // initializer may complete.
-            if declared.kind == TypeKind::Array && declared.count == INCOMPLETE {
-                if !initialized {
-                    return Err(Fault { kind: BindErrorKind::MissingArrayBound, at });
-                }
-            } else if !declared.is_complete() {
+        Role::Object { external: false } if declared.kind != TypeKind::Function => {
+            // A definition needs a complete type, but for an array of unknown size,
+            // which an initializer completes or, failing one, the unit's end does
+            // ([`complete_definition`]).
+            if !(declared.kind == TypeKind::Array && declared.count == INCOMPLETE) && !declared.is_complete() {
                 return Err(Fault { kind: BindErrorKind::IncompleteObject, at });
             }
         }

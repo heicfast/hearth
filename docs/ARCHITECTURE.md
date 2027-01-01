@@ -289,6 +289,22 @@ The oracle of the pass is GCC: the host test generates a static assertion for ev
 size, offset and enumerator value bound and compiles them with the unit. On the SQLite
 amalgamation with glibc's headers all 5,825 hold.
 
+The initializers follow (`hearth_abi::init`): each object of static storage duration
+that has one is written as its image, a frame per aggregate on a stack the writer owns
+— an array's frame carrying its element type, a structure's its members — with an
+initializer's items taken into the frames' slots in turn: a braced item opens a list of
+its own, an unbraced one descends into sub-aggregates until a scalar takes it, a
+designator moves the list's cursor to the slot it names and the items after it follow
+that slot, a string fills a character array whole, and a bit-field is written into its
+bits. The values are integer constants by `hearth_abi::expr`, floating constants and
+address constants read here: an address is a relocation against a symbol — by its
+assembler name where `asm("...")` gives one — or against a string the data holds, with
+an integer offset scaled by the pointed-to type. The writer runs without an image and
+data as the dry run that counts the elements an initializer gives an array of unknown
+size. Its oracle is GCC's object file: the host compiles the unit and compares every
+initialized object's bytes (`objcopy`) and relocation (`readelf`) with Hearth's; on the
+amalgamation 98 objects and 650 relocations agree.
+
 ## Toolchain constraints
 
 Recorded in `docs/adr/0001-toolchain-split.md`: host code on stable Rust, device code on

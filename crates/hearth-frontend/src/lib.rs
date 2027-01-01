@@ -4,6 +4,7 @@
 pub mod bind;
 pub mod declare;
 pub mod index;
+pub mod init;
 pub mod lex;
 pub mod model;
 pub mod pp;

@@ -18,6 +18,7 @@
 use crate::TokenKind;
 use crate::declare::{Context as DeclareContext, DeclareErrorKind, NO_NAME, Parser as DeclareParser, Span};
 use crate::pp::expand::name_hash;
+use crate::types::TypeKind;
 
 /// A unary operator.
 #[repr(u8)]
@@ -267,9 +268,46 @@ pub struct Character {
     pub kind: u8,
 }
 
+/// The escape sequence at `at` in a literal's body, at its backslash: its value and
+/// the bytes it takes. A universal character name is not read.
+fn escape(body: &[u8], at: usize) -> Option<(u64, usize)> {
+    let first = *body.get(at + 1)?;
+    let simple = |value: u64| Some((value, 2));
+    match first {
+        b'n' => simple(10),
+        b't' => simple(9),
+        b'r' => simple(13),
+        b'a' => simple(7),
+        b'b' => simple(8),
+        b'f' => simple(12),
+        b'v' => simple(11),
+        b'e' => simple(27),
+        b'\\' | b'\'' | b'"' | b'?' => simple(u64::from(first)),
+        b'x' => {
+            let mut digits = 1usize;
+            let mut hex = 0u64;
+            while let Some(digit) = body.get(at + 1 + digits).and_then(|byte| (*byte as char).to_digit(16)) {
+                hex = hex * 16 + u64::from(digit);
+                digits += 1;
+            }
+            (digits > 1).then_some((hex, digits + 1))
+        }
+        b'0'..=b'7' => {
+            let mut digits = 1usize;
+            let mut octal = u64::from(first - b'0');
+            while digits < 3 && matches!(body.get(at + 1 + digits), Some(b'0'..=b'7')) {
+                octal = octal * 8 + u64::from(body[at + 1 + digits] - b'0');
+                digits += 1;
+            }
+            Some((octal, digits + 1))
+        }
+        _ => None,
+    }
+}
+
 /// Reads a character constant's spelling, the prefix, the quotes and the escapes
-/// included: `'a'`, `'\n'`, `'\x41'`, `'\101'`, and the wide forms `L'a'`, `u'a'` and
-/// `U'a'`. A constant of several characters has the value GCC gives it, the first
+/// included: `'a'`, `'\n'`, `'\x41'`, `'\101'`, and the wide forms `L'a'`, `u'a'`
+/// and `U'a'`. A constant of several characters has the value GCC gives it, the first
 /// character in the highest byte.
 #[must_use]
 pub fn character(spelling: &[u8]) -> Option<Character> {
@@ -286,52 +324,16 @@ pub fn character(spelling: &[u8]) -> Option<Character> {
     let (mut value, mut count) = (0u64, 0u32);
     let mut at = 0;
     while at < body.len() {
-        let byte = body[at];
-        let character = if byte == b'\\' {
-            at += 1;
-            let escape = *body.get(at)?;
-            at += 1;
-            match escape {
-                b'n' => 10,
-                b't' => 9,
-                b'r' => 13,
-                b'a' => 7,
-                b'b' => 8,
-                b'f' => 12,
-                b'v' => 11,
-                b'e' => 27,
-                b'\\' | b'\'' | b'"' | b'?' => u64::from(escape),
-                b'x' => {
-                    let mut digits = 0u32;
-                    let mut hex = 0u64;
-                    while let Some(digit) = body.get(at).and_then(|byte| (*byte as char).to_digit(16)) {
-                        hex = hex * 16 + u64::from(digit);
-                        at += 1;
-                        digits += 1;
-                    }
-                    if digits == 0 {
-                        return None;
-                    }
-                    hex
-                }
-                b'0'..=b'7' => {
-                    let mut octal = u64::from(escape - b'0');
-                    let mut digits = 1;
-                    while digits < 3 && matches!(body.get(at), Some(b'0'..=b'7')) {
-                        octal = octal * 8 + u64::from(body[at] - b'0');
-                        at += 1;
-                        digits += 1;
-                    }
-                    octal
-                }
-                _ => return None,
-            }
+        let character = if body[at] == b'\\' {
+            let (escaped, taken) = escape(body, at)?;
+            at += taken - 1;
+            escaped
         } else {
-            at += 1;
-            u64::from(byte)
+            u64::from(body[at])
         };
         value = (value << 8) | (character & 0xff);
         count += 1;
+        at += 1;
     }
     if count == 0 {
         return None;
@@ -343,6 +345,68 @@ pub fn character(spelling: &[u8]) -> Option<Character> {
         _ => INT,
     };
     Some(Character { value, kind })
+}
+
+/// What went wrong reading a string literal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StringError {
+    /// A string of wide characters, which a `char` array cannot hold.
+    Wide,
+    /// An escape sequence that does not read, or a literal without its closing quote.
+    Malformed,
+}
+
+/// Reads a string literal from the `from`th byte of its content, the quotes and any
+/// `u8` prefix excluded and the escapes decoded, into `out` until it is full or the
+/// literal ends, never parting an escape sequence: the bytes written, which are fewer
+/// than `out`'s length once the literal is whole. A string of wide characters is
+/// reported, not read.
+pub fn string(spelling: &[u8], from: usize, out: &mut [u8]) -> Result<usize, StringError> {
+    let body = match spelling.first() {
+        Some(b'"') => spelling,
+        Some(b'u') if spelling.get(1) == Some(&b'8') => &spelling[2..],
+        Some(b'L' | b'U' | b'u') => return Err(StringError::Wide),
+        _ => return Err(StringError::Malformed),
+    };
+    if body.len() < 2 || body[0] != b'"' || body[body.len() - 1] != b'"' {
+        return Err(StringError::Malformed);
+    }
+    let end = body.len() - 1;
+    let mut at = from + 1;
+    let mut written = 0;
+    while at < end && written < out.len() {
+        if body[at] == b'\\' {
+            let (escaped, taken) = escape(body, at).ok_or(StringError::Malformed)?;
+            out[written] = escaped as u8;
+            at += taken;
+        } else {
+            out[written] = body[at];
+            at += 1;
+        }
+        written += 1;
+    }
+    Ok(written)
+}
+
+/// A floating constant's value and its type: `f` makes `float`, `l` `long double`,
+/// else `double`. A hexadecimal constant is not read.
+#[must_use]
+pub fn floating(spelling: &[u8]) -> Option<(f64, TypeKind)> {
+    let kind = match spelling.last()? {
+        b'f' | b'F' => TypeKind::Float,
+        b'l' | b'L' => TypeKind::LongDouble,
+        _ => TypeKind::Double,
+    };
+    let digits = if kind == TypeKind::Double { spelling } else { &spelling[..spelling.len() - 1] };
+    if digits.starts_with(b"0x") || digits.starts_with(b"0X") {
+        return None;
+    }
+    let parsed = if kind == TypeKind::Float {
+        f64::from(core::str::from_utf8(digits).ok()?.parse::<f32>().ok()?)
+    } else {
+        core::str::from_utf8(digits).ok()?.parse::<f64>().ok()?
+    };
+    Some((parsed, kind))
 }
 
 const ALIGNOF: u64 = name_hash(b"_Alignof");
