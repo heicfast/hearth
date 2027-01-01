@@ -439,6 +439,9 @@ pub struct LexParams {
     pub chunk_first: *mut u32,
     /// Scratch, `chunk_count` entries: tokens in each chunk's region.
     pub chunk_tokens: *mut u32,
+    /// Scratch, `chunk_count` entries: where each chunk's region starts, or
+    /// `LEX_NO_SAFE_POINT` when it owns nothing.
+    pub chunk_region_start: *mut u32,
     /// Scratch, `block_count` entries: block totals of the function scan.
     pub block_func: *mut u64,
     /// Scratch, `block_count` entries: block totals of the newline scan.

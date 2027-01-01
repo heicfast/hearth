@@ -11,6 +11,7 @@ use crate::{Token, TokenKind};
 
 /// What a directive line asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 pub enum DirectiveKind {
     /// `#` alone.
     Null,
@@ -34,6 +35,79 @@ pub enum DirectiveKind {
     Warning,
     /// A word the language does not define after `#`.
     Unknown,
+}
+
+impl DirectiveKind {
+    pub const fn code(self) -> u8 {
+        self as u8
+    }
+
+    /// The kind with code `code`.
+    ///
+    /// # Panics
+    ///
+    /// Panics when no kind has that code.
+    pub const fn from_code(code: u8) -> Self {
+        match code {
+            0 => DirectiveKind::Null,
+            1 => DirectiveKind::Marker,
+            2 => DirectiveKind::Define,
+            3 => DirectiveKind::Undef,
+            4 => DirectiveKind::Include,
+            5 => DirectiveKind::IncludeNext,
+            6 => DirectiveKind::If,
+            7 => DirectiveKind::Ifdef,
+            8 => DirectiveKind::Ifndef,
+            9 => DirectiveKind::Elif,
+            10 => DirectiveKind::Elifdef,
+            11 => DirectiveKind::Elifndef,
+            12 => DirectiveKind::Else,
+            13 => DirectiveKind::Endif,
+            14 => DirectiveKind::Line,
+            15 => DirectiveKind::Pragma,
+            16 => DirectiveKind::Error,
+            17 => DirectiveKind::Warning,
+            18 => DirectiveKind::Unknown,
+            _ => panic!("no directive kind has this code"),
+        }
+    }
+}
+
+/// A directive as the decoding pass records it, with indices into the unit's token
+/// stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(C)]
+pub struct DirectiveRecord {
+    /// The `#`.
+    pub hash: u32,
+    /// The first token after the directive line.
+    pub end: u32,
+    /// The first token after the directive's word, or `end` when there is none.
+    pub operands: u32,
+    /// The first token of a `#define`'s replacement list.
+    pub body: u32,
+    /// A [`DirectiveKind`] code.
+    pub kind: u8,
+    /// [`DefineError::Malformed`] when a `#define` line is malformed; the error is
+    /// raised where the walk reaches the directive in an active region.
+    pub error: u8,
+    /// Whether a `#define` is function-like.
+    pub function_like: u8,
+    /// The index of the parameter that holds the variable arguments, or
+    /// [`VARIADIC_NONE`].
+    pub variadic: u8,
+    /// How many parameters a `#define` has.
+    pub parameters: u8,
+}
+
+/// The value of [`DirectiveRecord::variadic`] when a macro has no variable arguments.
+pub const VARIADIC_NONE: u8 = u8::MAX;
+
+/// Why a `#define` line is malformed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum DefineError {
+    Malformed = 1,
 }
 
 const fn hash_of(name: &str) -> u64 {
@@ -179,4 +253,40 @@ pub fn decode_define(
 
 fn is_name(token: Token) -> bool {
     (token.kind as u16) <= TokenKind::Imaginary as u16
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DefineError, DirectiveKind, VARIADIC_NONE};
+
+    #[test]
+    fn every_kind_round_trips_through_its_code() {
+        let kinds = [
+            DirectiveKind::Null,
+            DirectiveKind::Marker,
+            DirectiveKind::Define,
+            DirectiveKind::Undef,
+            DirectiveKind::Include,
+            DirectiveKind::IncludeNext,
+            DirectiveKind::If,
+            DirectiveKind::Ifdef,
+            DirectiveKind::Ifndef,
+            DirectiveKind::Elif,
+            DirectiveKind::Elifdef,
+            DirectiveKind::Elifndef,
+            DirectiveKind::Else,
+            DirectiveKind::Endif,
+            DirectiveKind::Line,
+            DirectiveKind::Pragma,
+            DirectiveKind::Error,
+            DirectiveKind::Warning,
+            DirectiveKind::Unknown,
+        ];
+        for (code, kind) in kinds.iter().enumerate() {
+            assert_eq!(kind.code() as usize, code);
+            assert_eq!(DirectiveKind::from_code(code as u8), *kind);
+        }
+        assert_eq!(VARIADIC_NONE, u8::MAX);
+        assert_eq!(DefineError::Malformed as u8, 1);
+    }
 }

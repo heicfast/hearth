@@ -201,18 +201,45 @@ pub enum PpError {
 /// The hash that names a macro: the same arithmetic on every platform, with a final
 /// avalanche so that the low bits can index a table.
 pub const fn name_hash(bytes: &[u8]) -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut hasher = NameHasher::new();
     let mut index = 0;
     while index < bytes.len() {
-        hash ^= bytes[index] as u64;
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        hasher.push(bytes[index]);
         index += 1;
     }
-    let mut mixed = hash ^ (hash >> 33);
-    mixed = mixed.wrapping_mul(0xff51_afd7_ed55_8ccd);
-    mixed ^= mixed >> 33;
-    mixed = mixed.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
-    mixed ^ (mixed >> 33)
+    hasher.finish()
+}
+
+/// [`name_hash`] one byte at a time, for a spelling read from memory the caller
+/// cannot slice, such as a token's bytes on the device.
+#[derive(Clone, Copy)]
+pub struct NameHasher {
+    hash: u64,
+}
+
+impl Default for NameHasher {
+    fn default() -> Self {
+        NameHasher::new()
+    }
+}
+
+impl NameHasher {
+    pub const fn new() -> Self {
+        NameHasher { hash: 0xcbf2_9ce4_8422_2325 }
+    }
+
+    pub const fn push(&mut self, byte: u8) {
+        self.hash ^= byte as u64;
+        self.hash = self.hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+
+    pub const fn finish(self) -> u64 {
+        let mut mixed = self.hash ^ (self.hash >> 33);
+        mixed = mixed.wrapping_mul(0xff51_afd7_ed55_8ccd);
+        mixed ^= mixed >> 33;
+        mixed = mixed.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
+        mixed ^ (mixed >> 33)
+    }
 }
 
 /// The name of the parameter that holds `...` arguments.

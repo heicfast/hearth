@@ -1,0 +1,58 @@
+{
+ "config": {
+  "mode": "test",
+  "inputs": [
+   "tests/data/boundary.c",
+   "tests/data/boundary_offsets.c",
+   "tests/data/comments_literals.c",
+   "tests/data/whitespace_runs.c"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "scan-barrier-slab",
+  "commit": "69f3b5e"
+ },
+ "steps": {
+  "host-tests": 31.7,
+  "build": 6.0,
+  "bench": 5.8
+ },
+ "snapshot": {
+  "run_id": "20270101T010636Z-a1-test",
+  "commit": "69f3b5e",
+  "sha256": "04663140d700a43d7b2ebe63ebbed84307a69665d3d316f5f099737557c4698f"
+ },
+ "gpus": [
+  "name, memory.total [MiB], compute_cap, driver_version",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04"
+ ],
+ "clocks": {
+  "bench": {
+   "rows": 23,
+   "states": {
+    "1590 MHz, reasons none": 16,
+    "300 MHz, reasons gpu-idle": 1,
+    "585 MHz, reasons none": 1,
+    "810 MHz, reasons none": 1,
+    "750 MHz, reasons none": 1,
+    "720 MHz, reasons none": 1,
+    "630 MHz, reasons none": 1,
+    "795 MHz, reasons none": 1
+   },
+   "power_w": [
+    10.12,
+    42.16
+   ],
+   "temperature_c": [
+    45,
+    50
+   ]
+  }
+ },
+ "stable": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+ "nightly": "rustc 1.103.0-nightly (543beefeb 2026-12-28)",
+ "ok": false,
+ "error": "Traceback (most recent call last):\n  File \"/kaggle/src/script.py\", line 293, in main\n    gpu_step(\n    ~~~~~~~~^\n        \"slab\",\n        ^^^^^^^\n        [bench, \"--device\", \"0\", \"--trace\", \"--json\", str(slab_json), \"slab\", *inputs, \"--verify\"],\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n        timeout=600,\n        ^^^^^^^^^^^^\n    )\n    ^\n  File \"/kaggle/src/script.py\", line 255, in gpu_step\n    run(name, command, SOURCE, build_env, timeout=timeout)\n    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/kaggle/src/script.py\", line 137, in run\n    raise RuntimeError(f\"{name} failed:\\n{output[-4000:]}\")\nRuntimeError: slab failed:\n{\n  \"schema\": 1,\n  \"files\": [\n    {\n      \"path\": \"tests/data/boundary.c\",\n      \"bytes\": 4065,\n      \"tokens\": 397,\n      \"mismatches\": 0\n    },\n    {\n      \"path\": \"tests/data/boundary_offsets.c\",\n      \"bytes\": 67752,\n      \"tokens\": 2144,\n      \"mismatches\": 0\n    },\n    {\n      \"path\": \"tests/data/comments_literals.c\",\n      \"bytes\": 4880,\n      \"tokens\": 336,\n      \"mismatches\": 0\n    },\n    {\n      \"path\": \"tests/data/whitespace_runs.c\",\n      \"bytes\": 11303,\n      \"tokens\": 156,\n      \"mismatches\": 6\n    }\n  ],\n  \"stage_differences\": [],\n  \"warnings\": [\n    \"UnterminatedComment { file: 0 }\",\n    \"UnterminatedComment { file: 2 }\"\n  ],\n  \"expected_warnings\": [\n    \"UnterminatedComment { file: 0 }\",\n    \"UnterminatedComment { file: 2 }\"\n  ],\n  \"single_call_ns\": {\n    \"upload_ns\": 178121,\n    \"kernels_ns\": 704452,\n    \"download_ns\": 63869,\n    \"total_ns\": 946810\n  },\n  \"samples_ns\": [],\n  \"kernels\": [],\n  \"ok\": false\n}\n\n",
+ "wall_seconds": 117.3
+}

@@ -213,9 +213,9 @@ pub extern "ptx-kernel" fn hearth_lex_safe_blocks(p: LexParams) {
 }
 
 /// Region owned by chunk `c`: `[start, end)`, or `None` when the chunk has no safe
-/// point and therefore owns nothing. A chunk that starts a file owns from the first
-/// byte of the file, so that nothing of the file before, such as a comment it did not
-/// close, reaches into it.
+/// point and therefore owns nothing. A region never starts before the chunk's file:
+/// the latest safe point before the chunk may lie in an earlier file, whose last
+/// bytes, such as a comment it did not close, must not be walked again.
 ///
 /// # Safety
 ///
@@ -228,13 +228,14 @@ unsafe fn region_bounds(p: LexParams, c: u32) -> Option<(u32, u32)> {
         }
         // The last safe point before chunk `c` lies either in an earlier block, whose
         // prefix `hearth_lex_safe_blocks` holds, or in chunk `c - 1`'s own prefix.
-        let start = if c == 0 || starts_file(p, c) {
+        let file_start = *p.file_starts.add(file_at(p, c * LEX_CHUNK) as usize);
+        let start = if c == 0 || file_start == c * LEX_CHUNK {
             c * LEX_CHUNK
         } else {
             let previous = c - 1;
             let earlier_blocks = *p.block_safe_prefix.add((previous / LEX_BLOCK) as usize);
             let in_block = *p.chunk_safe_prefix.add(previous as usize);
-            earlier_blocks.max(in_block)
+            earlier_blocks.max(in_block).max(file_start)
         };
         Some((start, (end + 1).min(p.len)))
     }
@@ -288,7 +289,8 @@ pub extern "ptx-kernel" fn hearth_lex_count_tokens(p: LexParams) {
         let c = block_idx() * LEX_BLOCK + thread_idx();
         let active = c < p.chunk_count;
         let mut count = 0;
-        if active && let Some((start, end)) = region_bounds(p, c) {
+        let region = if active { region_bounds(p, c) } else { None };
+        if let Some((start, end)) = region {
             // Counting needs no line numbers, so the backward scan for the region's
             // first line is skipped here.
             let mut sink = |_: Token| {};
@@ -298,6 +300,7 @@ pub extern "ptx-kernel" fn hearth_lex_count_tokens(p: LexParams) {
         let counts = scan::block_scan(count);
         if active {
             *p.chunk_tokens.add(c as usize) = count;
+            *p.chunk_region_start.add(c as usize) = region.map_or(LEX_NO_SAFE_POINT, |(start, _)| start);
         }
         if thread_idx() == 0 {
             *p.block_tokens.add(block_idx() as usize) = counts.total;

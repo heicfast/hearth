@@ -220,15 +220,13 @@ fn slab_regions_reproduce_the_reference_tokens_of_every_file() {
 
     let len = slab.bytes.len() as u32;
     let mut actual = Vec::new();
-    let mut start = 0u32;
-    for (c, &safe) in model.chunk_safe.iter().enumerate() {
-        let file_start = c as u32 * hearth_abi::LEX_CHUNK;
-        if slab.starts.contains(&file_start) {
-            start = file_start;
-        }
+    for (c, (&safe, &start)) in model.chunk_safe.iter().zip(&model.chunk_region_start).enumerate() {
         if safe == LEX_NO_SAFE_POINT {
+            assert_eq!(start, LEX_NO_SAFE_POINT, "chunk {c} owns nothing");
             continue;
         }
+        assert_ne!(start, LEX_NO_SAFE_POINT, "chunk {c}");
+        assert!(slab.starts.contains(&start) || start > slab.starts[slab.file_of(start)], "chunk {c}");
         let end = (safe + 1).min(len);
         assert!(start <= end, "region {start}..{end} of chunk {c}");
         let file = slab.file_of(start);
@@ -247,7 +245,6 @@ fn slab_regions_reproduce_the_reference_tokens_of_every_file() {
         unsafe {
             walk_region(&slab.bytes[..], len, start, end, line, starts_line, &mut |token: Token| actual.push(token))
         };
-        start = end;
     }
     // The unclosed comment of its file is not a token; the file after it is lexed
     // from its first byte.

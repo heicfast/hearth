@@ -117,6 +117,8 @@ struct SlabFile {
     bytes: usize,
     tokens: usize,
     mismatches: Option<usize>,
+    /// The first differing positions, with the source text around them.
+    mismatch_details: Vec<Mismatch>,
 }
 
 #[derive(Serialize)]
@@ -597,6 +599,7 @@ fn slab(cli: &Cli) -> Result<SlabReport, Box<dyn std::error::Error>> {
                 bytes: sources[f].len(),
                 tokens: actual.len(),
                 mismatches: Some(mismatches),
+                mismatch_details: describe_mismatches(&layout.bytes, &wanted, &actual),
             });
         }
     } else {
@@ -607,6 +610,7 @@ fn slab(cli: &Cli) -> Result<SlabReport, Box<dyn std::error::Error>> {
                 bytes: sources[f].len(),
                 tokens,
                 mismatches: None,
+                mismatch_details: Vec::new(),
             });
         }
     }

@@ -35,6 +35,10 @@ pub struct StageModel {
     /// `hearth_lex_safe_blocks`: the line-start effect of every block before each
     /// block.
     pub block_first: Vec<u32>,
+    /// `hearth_lex_count_tokens`: where each chunk's region starts, found as the
+    /// kernels find it: the latest safe point before the chunk, but never before its
+    /// file.
+    pub chunk_region_start: Vec<u32>,
     /// `hearth_lex_count_tokens`: tokens owned by each chunk's region.
     pub chunk_tokens: Vec<u32>,
     /// `hearth_lex_count_tokens`: token total per block.
@@ -151,13 +155,28 @@ pub fn model_slab(slab: &Slab) -> StageModel {
         running = running.then(total);
     }
 
+    // The region starts as the kernels find them: the latest safe point among the
+    // earlier chunks, but never before the chunk's own file.
+    let chunk_region_start: Vec<u32> = (0..chunks as u32)
+        .map(|c| {
+            if chunk_safe[c as usize] == LEX_NO_SAFE_POINT {
+                return LEX_NO_SAFE_POINT;
+            }
+            let latest = (0..c)
+                .filter(|&k| chunk_safe[k as usize] != LEX_NO_SAFE_POINT)
+                .map(|k| chunk_safe[k as usize] + 1)
+                .max()
+                .unwrap_or(0);
+            latest.max(starts[slab.file_of(c * LEX_CHUNK)])
+        })
+        .collect();
     // Regions are disjoint and in source order, as are the tokens: one pass with a
     // moving cursor assigns every token to the region that owns it.
-    let mut region_start = 0u32;
     let mut cursor = 0;
     for c in 0..chunks {
-        if starts.contains(&(c as u32 * LEX_CHUNK)) {
-            region_start = c as u32 * LEX_CHUNK;
+        let region_start = chunk_region_start[c];
+        if region_start == LEX_NO_SAFE_POINT {
+            continue;
         }
         let safe = chunk_safe[c];
         if safe == LEX_NO_SAFE_POINT {
@@ -174,7 +193,6 @@ pub fn model_slab(slab: &Slab) -> StageModel {
         chunk_tokens[c] =
             tokens[first..cursor].iter().filter(|token| token.off >= region_start && token.off < region_end).count()
                 as u32;
-        region_start = safe + 1;
     }
 
     let chunk_safe_prefix: Vec<u32> = chunk_safe
@@ -227,6 +245,7 @@ pub fn model_slab(slab: &Slab) -> StageModel {
         block_safe_prefix,
         chunk_first,
         block_first,
+        chunk_region_start,
         chunk_tokens,
         block_tokens,
         block_token_prefix,
@@ -278,7 +297,7 @@ const PER_ARRAY_LIMIT: usize = 8;
 /// means every kernel produced the modelled values.
 pub fn compare_stages(run: &crate::lex::StageDiagnostics, model: &StageModel) -> Vec<StageMismatch> {
     let counts = |values: &[u32]| values.iter().copied().map(u64::from).collect::<Vec<_>>();
-    let arrays: [(&'static str, bool, Vec<u64>, Vec<u64>); 14] = [
+    let arrays: [(&'static str, bool, Vec<u64>, Vec<u64>); 15] = [
         ("chunk_func", true, model.chunk_func.clone(), run.chunk_func.clone()),
         ("chunk_newlines", false, counts(&model.chunk_newlines), counts(&run.chunk_newlines)),
         ("block_func", true, model.block_func.clone(), run.block_func.clone()),
@@ -290,6 +309,7 @@ pub fn compare_stages(run: &crate::lex::StageDiagnostics, model: &StageModel) ->
         ("chunk_first", false, counts(&model.chunk_first), counts(&run.chunk_first)),
         ("block_first", false, counts(&model.block_first), counts(&run.block_first)),
         ("file_exit", false, counts(&model.file_exit), counts(&run.file_exit)),
+        ("chunk_region_start", false, counts(&model.chunk_region_start), counts(&run.chunk_region_start)),
         ("chunk_tokens", false, counts(&model.chunk_tokens), counts(&run.chunk_tokens)),
         ("block_tokens", false, counts(&model.block_tokens), counts(&run.block_tokens)),
         ("block_token_prefix", false, counts(&model.block_token_prefix), counts(&run.block_token_prefix)),
@@ -422,6 +442,7 @@ mod tests {
             block_safe_prefix: model.block_safe_prefix.clone(),
             chunk_first: model.chunk_first.clone(),
             block_first: model.block_first.clone(),
+            chunk_region_start: model.chunk_region_start.clone(),
             block_tokens: model.block_tokens.clone(),
             block_token_prefix: model.block_token_prefix.clone(),
             file_exit: model.file_exit.clone(),
