@@ -178,6 +178,10 @@ struct WaveReport {
     max_expand_ticks: u64,
     /// The worker that expanded the longest in the wave, with its operation counts.
     heaviest: Option<HeavyReport>,
+    /// After the round the wave ends: the tasks left unsettled, how many because the
+    /// reading was carried past their start, and the first few as planned start,
+    /// limit and start again.
+    unsettled: Option<UnsettledReport>,
 }
 
 impl From<&Wave> for WaveReport {
@@ -209,6 +213,11 @@ impl From<&Wave> for WaveReport {
                 ops: heaviest.ops.to_vec(),
                 op_ticks: heaviest.op_ticks.to_vec(),
             }),
+            unsettled: wave.unsettled.map(|unsettled| UnsettledReport {
+                count: unsettled.count,
+                carried: unsettled.carried,
+                first: unsettled.first.iter().copied().filter(|entry| entry[1] != 0).collect(),
+            }),
         }
     }
 }
@@ -228,6 +237,14 @@ impl From<LayoutArg> for hearth_frontend::Layout {
             LayoutArg::Interleaved => hearth_frontend::Layout::Interleaved,
         }
     }
+}
+
+/// The tasks a round leaves unsettled.
+#[derive(Serialize)]
+struct UnsettledReport {
+    count: usize,
+    carried: usize,
+    first: Vec<[u32; 3]>,
 }
 
 /// One setting of the device's expansion, as the bench varies it.

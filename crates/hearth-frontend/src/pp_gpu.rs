@@ -798,6 +798,19 @@ pub struct Wave {
     pub max_expand_ticks: u64,
     /// The worker that expanded the longest, with what it counted.
     pub heaviest: Option<Heaviest>,
+    /// After the round this wave ends: how many tasks run again, how many of them
+    /// because the reading was carried past where they were to start, and the first
+    /// few of those, with where they were to start and where they ran to.
+    pub unsettled: Option<Unsettled>,
+}
+
+/// The tasks a round leaves unsettled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unsettled {
+    pub count: usize,
+    pub carried: usize,
+    /// Planned start, limit, and the start of the run again, of up to eight.
+    pub first: [[u32; 3]; 8],
 }
 
 /// A wave's slowest worker: its task, and its report.
@@ -977,6 +990,7 @@ impl GpuPreprocessor {
                     expand_ticks: 0,
                     max_expand_ticks: 0,
                     heaviest: None,
+                    unsettled: None,
                 };
                 let part = Instant::now();
                 let launched = Instant::now();
@@ -1180,6 +1194,15 @@ impl GpuPreprocessor {
                 downloads += downloading.elapsed();
             }
             pending = unsettled(&data, &tasks, &mut runs);
+            if let Some(wave) = waves.last_mut() {
+                wave.unsettled = Some(Unsettled {
+                    count: pending.len(),
+                    carried: pending.iter().filter(|(index, task)| task.start != tasks[*index].start).count(),
+                    first: core::array::from_fn(|at| {
+                        pending.get(at).map_or([0; 3], |&(index, task)| [tasks[index].start, task.limit, task.start])
+                    }),
+                });
+            }
         }
         let segments = accepted(&data, &tasks, &runs);
         let kernel = self.kernels.expand.resources()?;
