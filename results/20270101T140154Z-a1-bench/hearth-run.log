@@ -1,0 +1,170 @@
+[{"stream_name":"stdout","time":134.45885828,"data":"[hearth 14:05:28] nvidia-smi: nvidia-smi --query-gpu=name,memory.total,compute_cap,driver_version --format=csv\n"}
+,{"stream_name":"stdout","time":134.496407172,"data":"[hearth 14:05:28] nvidia-smi: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":134.496464972,"data":"[hearth 14:05:28] nvidia-smi-clock-query: nvidia-smi --query-gpu=timestamp,index,clocks.sm,clocks.mem,power.draw,temperature.gpu,utilization.gpu,clocks_throttle_reasons.active --format=csv\n"}
+,{"stream_name":"stdout","time":134.611799345,"data":"[hearth 14:05:28] nvidia-smi-clock-query: exit 0 in 0.1s\n"}
+,{"stream_name":"stdout","time":134.612000659,"data":"[hearth 14:05:28] rustup-init: sh /tmp/hearth/tools/bootstrap-rustup.sh\n"}
+,{"stream_name":"stdout","time":135.276700582,"data":"[hearth 14:05:29] rustup-init: exit 0 in 0.7s\n"}
+,{"stream_name":"stdout","time":135.276728827,"data":"[hearth 14:05:29] rust-stable: rustup toolchain install 1.101.0 --profile minimal -c rustfmt -c clippy\n"}
+,{"stream_name":"stdout","time":147.371587258,"data":"[hearth 14:05:41] rust-stable: exit 0 in 12.1s\n"}
+,{"stream_name":"stdout","time":147.371628225,"data":"[hearth 14:05:41] rust-nightly: rustup toolchain install nightly-2026-12-29 --profile minimal -c rust-src -c llvm-tools -c llvm-bitcode-linker\n"}
+,{"stream_name":"stdout","time":163.915326186,"data":"[hearth 14:05:57] rust-nightly: exit 0 in 16.5s\n"}
+,{"stream_name":"stdout","time":163.915349406,"data":"[hearth 14:05:57] rustc-stable-version: rustc +1.101.0 --version\n"}
+,{"stream_name":"stdout","time":163.929890837,"data":"[hearth 14:05:57] rustc-stable-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":163.929947375,"data":"[hearth 14:05:57] rustc-nightly-version: rustc +nightly-2026-12-29 --version\n"}
+,{"stream_name":"stdout","time":163.943937836,"data":"[hearth 14:05:57] rustc-nightly-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":163.944012648,"data":"[hearth 14:05:57] cuda-fetch: /usr/bin/python3 tools/cuda/fetch_cuda.py --prefix /root/.cache/hearth/cuda\n"}
+,{"stream_name":"stdout","time":179.584905511,"data":"[hearth 14:06:13] cuda-fetch: exit 0 in 15.6s\n"}
+,{"stream_name":"stdout","time":179.584931828,"data":"[hearth 14:06:13] host-tests: cargo test --workspace --release\n"}
+,{"stream_name":"stdout","time":214.959777962,"data":"[hearth 14:06:48] host-tests: exit 0 in 35.4s\n"}
+,{"stream_name":"stdout","time":214.959815488,"data":"[hearth 14:06:48] build: cargo build --workspace --release\n"}
+,{"stream_name":"stdout","time":228.979684649,"data":"[hearth 14:07:02] build: exit 0 in 14.0s\n"}
+,{"stream_name":"stdout","time":233.959727786,"data":"[hearth 14:07:07] bench: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/bench.json --label index-sqlite lex --input tests/data/boundary.c --input tests/data/boundary_offsets.c --input tests/data/comments_literals.c --input tests/data/whitespace_runs.c --input tests/data/realistic.c:1 --input tests/data/realistic.c:4 --input tests/data/realistic.c:16 --input tests/data/realistic.c:64 --input tests/data/realistic.c:256 --tile 1 --iterations 20 --verify\n"}
+,{"stream_name":"stdout","time":250.782626835,"data":"[hearth 14:07:24] bench: exit 0 in 16.8s\n"}
+,{"stream_name":"stdout","time":250.868277135,"data":"[hearth 14:07:24] probe: /tmp/hearth/target/release/hearth-bench --device 0 probe --input /tmp/hearth/tests/data/realistic.c --input tests/data/realistic.c:128 --iterations 20\n"}
+,{"stream_name":"stdout","time":253.599931146,"data":"[hearth 14:07:27] probe: exit 0 in 2.7s\n"}
+,{"stream_name":"stdout","time":253.764774035,"data":"[hearth 14:07:27] probe-clock: /tmp/hearth/target/release/hearth-bench --device 0 probe-clock\n"}
+,{"stream_name":"stdout","time":254.421792652,"data":"[hearth 14:07:28] probe-clock: exit 0 in 0.7s\n"}
+,{"stream_name":"stdout","time":254.586436682,"data":"[hearth 14:07:28] expand-counter: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/expand-counter.json pp-expand --input tests/data/counter.c --range 8\n"}
+,{"stream_name":"stdout","time":272.134524882,"data":"[hearth 14:07:46] expand-counter: exit 1 in 17.5s\n"}
+,{"stream_name":"stdout","time":272.151305568,"data":"[hearth 14:07:46] Traceback (most recent call last):\n"}
+,{"stream_name":"stdout","time":272.151343063,"data":"  File \"/kaggle/src/script.py\", line 419, in main\n"}
+,{"stream_name":"stdout","time":272.151349004,"data":"    gpu_step(\"expand-counter\", [bench, \"--device\", \"0\", \"--trace\", \"--json\", str(counter_json), \"pp-expand\", \"--input\", \"tests/data/counter.c\", \"--range\", \"8\"], timeout=600)\n"}
+,{"stream_name":"stdout","time":272.151356886,"data":"    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":272.151361267,"data":"  File \"/kaggle/src/script.py\", line 329, in gpu_step\n"}
+,{"stream_name":"stdout","time":272.15136529,"data":"    run(name, command, SOURCE, build_env, timeout=timeout)\n"}
+,{"stream_name":"stdout","time":272.151368736,"data":"    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":272.151372029,"data":"  File \"/kaggle/src/script.py\", line 137, in run\n"}
+,{"stream_name":"stdout","time":272.151375489,"data":"    raise RuntimeError(f\"{name} failed:\\n{output[-8000:]}\")\n"}
+,{"stream_name":"stdout","time":272.151378926,"data":"RuntimeError: expand-counter failed:\n"}
+,{"stream_name":"stdout","time":272.151382233,"data":"{\n"}
+,{"stream_name":"stdout","time":272.151385382,"data":"  \"schema\": 5,\n"}
+,{"stream_name":"stdout","time":272.151388864,"data":"  \"path\": \"/tmp/hearth/tests/data/counter.c\",\n"}
+,{"stream_name":"stdout","time":272.151398022,"data":"  \"range\": 8,\n"}
+,{"stream_name":"stdout","time":272.151400886,"data":"  \"segments\": 1,\n"}
+,{"stream_name":"stdout","time":272.151403071,"data":"  \"tokens\": 15,\n"}
+,{"stream_name":"stdout","time":272.151405289,"data":"  \"walk_ns\": 16529271507,\n"}
+,{"stream_name":"stdout","time":272.151407509,"data":"  \"variants\": [\n"}
+,{"stream_name":"stdout","time":272.151409728,"data":"    {\n"}
+,{"stream_name":"stdout","time":272.151411843,"data":"      \"max_registers\": 0,\n"}
+,{"stream_name":"stdout","time":272.151414076,"data":"      \"workers\": 10240,\n"}
+,{"stream_name":"stdout","time":272.151444088,"data":"      \"block\": 256,\n"}
+,{"stream_name":"stdout","time":272.151448894,"data":"      \"packed\": false,\n"}
+,{"stream_name":"stdout","time":272.151452916,"data":"      \"tasks\": 0,\n"}
+,{"stream_name":"stdout","time":272.15145635,"data":"      \"rounds\": 0,\n"}
+,{"stream_name":"stdout","time":272.151459671,"data":"      \"expanded_by_host\": false,\n"}
+,{"stream_name":"stdout","time":272.151462976,"data":"      \"differences\": [\n"}
+,{"stream_name":"stdout","time":272.151466254,"data":"        \"the worker of task 2 (segment 0, tokens 1801..1806) stopped with status 0xc0\"\n"}
+,{"stream_name":"stdout","time":272.151469838,"data":"      ],\n"}
+,{"stream_name":"stdout","time":272.151473015,"data":"      \"difference_count\": 1,\n"}
+,{"stream_name":"stdout","time":272.151476359,"data":"      \"device_ns\": {\n"}
+,{"stream_name":"stdout","time":272.151479597,"data":"        \"upload_ns\": 0,\n"}
+,{"stream_name":"stdout","time":272.151482791,"data":"        \"lex_ns\": 0,\n"}
+,{"stream_name":"stdout","time":272.151495539,"data":"        \"decode_ns\": 0,\n"}
+,{"stream_name":"stdout","time":272.151500756,"data":"        \"decode_kernels_ns\": 0,\n"}
+,{"stream_name":"stdout","time":272.151507512,"data":"        \"decode_download_ns\": 0,\n"}
+,{"stream_name":"stdout","time":272.151509809,"data":"        \"plan_ns\": 0,\n"}
+,{"stream_name":"stdout","time":272.151511972,"data":"        \"tables_ns\": 0,\n"}
+,{"stream_name":"stdout","time":272.151514203,"data":"        \"slab_ns\": 0,\n"}
+,{"stream_name":"stdout","time":272.151516394,"data":"        \"lexed_ns\": 0,\n"}
+,{"stream_name":"stdout","time":272.151519326,"data":"        \"marks_ns\": 0,\n"}
+,{"stream_name":"stdout","time":272.151534312,"data":"        \"kernels_ns\": 0,\n"}
+,{"stream_name":"stdout","time":272.151539153,"data":"        \"download_ns\": 0,\n"}
+,{"stream_name":"stdout","time":272.151542953,"data":"        \"total_ns\": 0\n"}
+,{"stream_name":"stdout","time":272.151546389,"data":"      },\n"}
+,{"stream_name":"stdout","time":272.151550163,"data":"      \"steady_ns\": {\n"}
+,{"stream_name":"stdout","time":272.15155381,"data":"        \"upload_ns\": 0,\n"}
+,{"stream_name":"stdout","time":272.151557055,"data":"        \"lex_ns\": 0,\n"}
+,{"stream_name":"stdout","time":272.151560364,"data":"        \"decode_ns\": 0,\n"}
+,{"stream_name":"stdout","time":272.151564206,"data":"        \"decode_kernels_ns\": 0,\n"}
+,{"stream_name":"stdout","time":272.151567603,"data":"        \"decode_download_ns\": 0,\n"}
+,{"stream_name":"stdout","time":272.151570932,"data":"        \"plan_ns\": 0,\n"}
+,{"stream_name":"stdout","time":272.151574175,"data":"        \"tables_ns\": 0,\n"}
+,{"stream_name":"stdout","time":272.151577438,"data":"        \"slab_ns\": 0,\n"}
+,{"stream_name":"stdout","time":272.151580682,"data":"        \"lexed_ns\": 0,\n"}
+,{"stream_name":"stdout","time":272.151583923,"data":"        \"marks_ns\": 0,\n"}
+,{"stream_name":"stdout","time":272.151587156,"data":"        \"kernels_ns\": 0,\n"}
+,{"stream_name":"stdout","time":272.151590439,"data":"        \"download_ns\": 0,\n"}
+,{"stream_name":"stdout","time":272.151595544,"data":"        \"total_ns\": 0\n"}
+,{"stream_name":"stdout","time":272.151598866,"data":"      },\n"}
+,{"stream_name":"stdout","time":272.151601976,"data":"      \"init_ticks\": 0,\n"}
+,{"stream_name":"stdout","time":272.151605259,"data":"      \"clock\": {\n"}
+,{"stream_name":"stdout","time":272.151610328,"data":"        \"policy\": \"any\",\n"}
+,{"stream_name":"stdout","time":272.151617361,"data":"        \"settled_mhz\": 585,\n"}
+,{"stream_name":"stdout","time":272.151634173,"data":"        \"waited_ms\": 0,\n"}
+,{"stream_name":"stdout","time":272.151638443,"data":"        \"first\": [\n"}
+,{"stream_name":"stdout","time":272.151642203,"data":"          735,\n"}
+,{"stream_name":"stdout","time":272.151646243,"data":"          735\n"}
+,{"stream_name":"stdout","time":272.151650439,"data":"        ],\n"}
+,{"stream_name":"stdout","time":272.151653699,"data":"        \"steady\": [\n"}
+,{"stream_name":"stdout","time":272.15165699,"data":"          null,\n"}
+,{"stream_name":"stdout","time":272.151660177,"data":"          null\n"}
+,{"stream_name":"stdout","time":272.151663308,"data":"        ]\n"}
+,{"stream_name":"stdout","time":272.151666444,"data":"      },\n"}
+,{"stream_name":"stdout","time":272.151669623,"data":"      \"expand_ticks\": 0,\n"}
+,{"stream_name":"stdout","time":272.151672866,"data":"      \"op_ticks\": [\n"}
+,{"stream_name":"stdout","time":272.151676208,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.151683524,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.151686784,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.151689965,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.151693152,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.151696305,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.15170006,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.151703639,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.15170721,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.151710612,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.151714062,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.151717784,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.151721682,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.15172558,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.151729507,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.151732919,"data":"        0\n"}
+,{"stream_name":"stdout","time":272.151736156,"data":"      ],\n"}
+,{"stream_name":"stdout","time":272.151739282,"data":"      \"ops\": [\n"}
+,{"stream_name":"stdout","time":272.151742574,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.15174567,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.151748978,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.151752162,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.151755342,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.151758478,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.151761609,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.151764775,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.15176793,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.151771067,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.151774214,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.15177731,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.15178045,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.151784283,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.151787879,"data":"        0,\n"}
+,{"stream_name":"stdout","time":272.151792015,"data":"        0\n"}
+,{"stream_name":"stdout","time":272.151795783,"data":"      ],\n"}
+,{"stream_name":"stdout","time":272.151799857,"data":"      \"retries\": 0,\n"}
+,{"stream_name":"stdout","time":272.151803787,"data":"      \"kernel\": {\n"}
+,{"stream_name":"stdout","time":272.151807283,"data":"        \"registers\": 0,\n"}
+,{"stream_name":"stdout","time":272.151810562,"data":"        \"local_bytes\": 0,\n"}
+,{"stream_name":"stdout","time":272.15181382,"data":"        \"shared_bytes\": 0,\n"}
+,{"stream_name":"stdout","time":272.151817115,"data":"        \"max_threads_per_block\": 0,\n"}
+,{"stream_name":"stdout","time":272.151820515,"data":"        \"blocks_per_multiprocessor\": 0\n"}
+,{"stream_name":"stdout","time":272.151823897,"data":"      },\n"}
+,{"stream_name":"stdout","time":272.151827081,"data":"      \"overflows\": {},\n"}
+,{"stream_name":"stdout","time":272.15183037,"data":"      \"heaviest_retried\": null,\n"}
+,{"stream_name":"stdout","time":272.151833649,"data":"      \"waves\": [],\n"}
+,{"stream_name":"stdout","time":272.151836954,"data":"      \"note\": null,\n"}
+,{"stream_name":"stdout","time":272.151840193,"data":"      \"ok\": false\n"}
+,{"stream_name":"stdout","time":272.151843385,"data":"    }\n"}
+,{"stream_name":"stdout","time":272.151846537,"data":"  ],\n"}
+,{"stream_name":"stdout","time":272.151852932,"data":"  \"differences\": [\n"}
+,{"stream_name":"stdout","time":272.151856429,"data":"    \"registers 0, wave 10240, block 256, packed false: the worker of task 2 (segment 0, tokens 1801..1806) stopped with status 0xc0\"\n"}
+,{"stream_name":"stdout","time":272.151861695,"data":"  ],\n"}
+,{"stream_name":"stdout","time":272.151868471,"data":"  \"difference_count\": 1,\n"}
+,{"stream_name":"stdout","time":272.151870802,"data":"  \"ok\": false\n"}
+,{"stream_name":"stdout","time":272.151872952,"data":"}\n"}
+,{"stream_name":"stdout","time":272.15187504,"data":"\n"}
+,{"stream_name":"stdout","time":272.151882174,"data":"\n"}
+,{"stream_name":"stdout","time":272.151886364,"data":"[hearth 14:07:46] done: ok=False in 270.8s\n"}
+,{"stream_name":"stderr","time":274.519374565,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":274.519406477,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":274.858553811,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":274.858581148,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":276.846851168,"data":"[NbConvertApp] Converting notebook __script__.ipynb to html\n"}
+,{"stream_name":"stderr","time":277.999394841,"data":"[NbConvertApp] Writing 394772 bytes to __results__.html\n"}
+]

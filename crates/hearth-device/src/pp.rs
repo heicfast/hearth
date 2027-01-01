@@ -1061,9 +1061,12 @@ pub unsafe fn worker_report_of(
     };
     context.started.set(started);
     context.ended.set(ended);
+    // A worker that stopped because its result depends on what came before it did not
+    // fail: its flag stands alone, and the host expands the unit.
     let (consumed, error, status) = match expanded {
         Ok(consumed) if context.status == 0 => (consumed, None, 0),
         Ok(consumed) => (consumed, None, context.status),
+        Err(_) if context.status & WorkerStatus::Sequential as u32 != 0 => (task.start, None, context.status),
         Err(error) => (task.start, Some(error), context.status | WorkerStatus::Failed as u32),
     };
     (report(&context, consumed, error, status), account_of(&context))
@@ -1148,11 +1151,13 @@ pub unsafe fn hearth_pp_cuts(p: &CutParams) {
 }
 
 unsafe fn cuts(p: CutParams) {
-    unsafe { *p.cuts.add(thread_idx() as usize + block_idx() as usize * block_dim() as usize) = 0 };
-    let marked = unsafe { marks(p, block_idx() * block_dim() + thread_idx()) };
-    if marked {
-        let at = (block_idx() * block_dim() + thread_idx()) as usize;
-        unsafe { *p.cuts.add(at) = 1 };
+    let at = block_idx() * block_dim() + thread_idx();
+    if at >= p.token_count {
+        return;
+    }
+    unsafe { *p.cuts.add(at as usize) = 0 };
+    if unsafe { marks(p, at) } {
+        unsafe { *p.cuts.add(at as usize) = 1 };
     }
 }
 
@@ -1215,6 +1220,7 @@ unsafe fn expand_tasks(p: &WorkerParams) {
         let (consumed, error, status) = match expanded {
             Ok(consumed) if context.status == 0 => (consumed, None, 0),
             Ok(consumed) => (consumed, None, context.status),
+            Err(_) if context.status & WorkerStatus::Sequential as u32 != 0 => (task.start, None, context.status),
             Err(error) => (task.start, Some(error), context.status | WorkerStatus::Failed as u32),
         };
         *p.results.add(w as usize) = report(&context, consumed, error, status);

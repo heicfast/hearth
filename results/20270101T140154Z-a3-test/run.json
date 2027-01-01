@@ -1,0 +1,236 @@
+{
+ "config": {
+  "mode": "test",
+  "inputs": [
+   "tests/data/boundary.c",
+   "tests/data/boundary_offsets.c",
+   "tests/data/comments_literals.c",
+   "tests/data/whitespace_runs.c"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "index-memcheck",
+  "commit": "18e1c7e"
+ },
+ "steps": {
+  "host-tests": 37.3,
+  "build": 14.9,
+  "bench": 10.0,
+  "slab": 0.6,
+  "decode": 0.6
+ },
+ "snapshot": {
+  "run_id": "20270101T140154Z-a3-test",
+  "commit": "18e1c7e",
+  "sha256": "da2619ec79403c8060febe02c78ec642c49f1aa07c3b9c442bb1bb207a72c404"
+ },
+ "gpus": [
+  "name, memory.total [MiB], compute_cap, driver_version",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04"
+ ],
+ "clocks": {
+  "bench": {
+   "rows": 39,
+   "states": {
+    "1590 MHz, reasons none": 16,
+    "585 MHz, reasons none": 15,
+    "615 MHz, reasons none": 7,
+    "300 MHz, reasons gpu-idle": 1
+   },
+   "power_w": [
+    12.43,
+    40.66
+   ],
+   "temperature_c": [
+    40,
+    45
+   ]
+  },
+  "slab": {
+   "rows": 3,
+   "states": {
+    "1590 MHz, reasons none": 3
+   },
+   "power_w": [
+    33.51,
+    36.74
+   ],
+   "temperature_c": [
+    45,
+    45
+   ]
+  },
+  "decode": {
+   "rows": 3,
+   "states": {
+    "1590 MHz, reasons none": 3
+   },
+   "power_w": [
+    33.61,
+    36.25
+   ],
+   "temperature_c": [
+    45,
+    45
+   ]
+  }
+ },
+ "stable": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+ "nightly": "rustc 1.103.0-nightly (543beefeb 2026-12-28)",
+ "slab": {
+  "schema": 1,
+  "files": [
+   {
+    "path": "tests/data/boundary.c",
+    "bytes": 4065,
+    "tokens": 397,
+    "mismatches": 0,
+    "mismatch_details": []
+   },
+   {
+    "path": "tests/data/boundary_offsets.c",
+    "bytes": 67752,
+    "tokens": 2144,
+    "mismatches": 0,
+    "mismatch_details": []
+   },
+   {
+    "path": "tests/data/comments_literals.c",
+    "bytes": 4880,
+    "tokens": 336,
+    "mismatches": 0,
+    "mismatch_details": []
+   },
+   {
+    "path": "tests/data/whitespace_runs.c",
+    "bytes": 11303,
+    "tokens": 156,
+    "mismatches": 0,
+    "mismatch_details": []
+   }
+  ],
+  "stage_differences": [],
+  "warnings": [
+   "UnterminatedComment { file: 0 }",
+   "UnterminatedComment { file: 2 }"
+  ],
+  "expected_warnings": [
+   "UnterminatedComment { file: 0 }",
+   "UnterminatedComment { file: 2 }"
+  ],
+  "single_call_ns": {
+   "upload_ns": 192617,
+   "lex_ns": 0,
+   "decode_ns": 0,
+   "decode_kernels_ns": 0,
+   "decode_download_ns": 0,
+   "plan_ns": 0,
+   "tables_ns": 0,
+   "slab_ns": 0,
+   "lexed_ns": 0,
+   "marks_ns": 0,
+   "kernels_ns": 682248,
+   "download_ns": 43949,
+   "total_ns": 919376
+  },
+  "samples_ns": [],
+  "kernels": [],
+  "ok": true
+ },
+ "decode": {
+  "schema": 1,
+  "files": [
+   {
+    "path": "tests/data/boundary.c",
+    "bytes": 4065,
+    "directives": 3
+   },
+   {
+    "path": "tests/data/boundary_offsets.c",
+    "bytes": 67752,
+    "directives": 32
+   },
+   {
+    "path": "tests/data/comments_literals.c",
+    "bytes": 4880,
+    "directives": 0
+   },
+   {
+    "path": "tests/data/whitespace_runs.c",
+    "bytes": 11303,
+    "directives": 0
+   }
+  ],
+  "directives": 35,
+  "differences": [],
+  "difference_count": 0,
+  "lex_ns": {
+   "upload_ns": 167745,
+   "lex_ns": 0,
+   "decode_ns": 0,
+   "decode_kernels_ns": 0,
+   "decode_download_ns": 0,
+   "plan_ns": 0,
+   "tables_ns": 0,
+   "slab_ns": 0,
+   "lexed_ns": 0,
+   "marks_ns": 0,
+   "kernels_ns": 681610,
+   "download_ns": 48137,
+   "total_ns": 898053
+  },
+  "decode_ns": {
+   "upload_ns": 0,
+   "lex_ns": 0,
+   "decode_ns": 0,
+   "decode_kernels_ns": 29729,
+   "decode_download_ns": 48080,
+   "plan_ns": 0,
+   "tables_ns": 0,
+   "slab_ns": 0,
+   "lexed_ns": 0,
+   "marks_ns": 0,
+   "kernels_ns": 29729,
+   "download_ns": 48124,
+   "total_ns": 97488
+  },
+  "hashes_head": [
+   307,
+   332,
+   340,
+   1133,
+   1134,
+   1135,
+   1136,
+   1137,
+   1138,
+   1139,
+   1140,
+   1141,
+   1142,
+   1143,
+   1144,
+   1145
+  ],
+  "block_counts": [
+   0,
+   3,
+   0,
+   0,
+   32,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "ok": true
+ },
+ "expand_memcheck": true,
+ "ok": false,
+ "error": "Traceback (most recent call last):\n  File \"/kaggle/src/script.py\", line 395, in main\n    gpu_step(name, command, timeout=900)\n    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/kaggle/src/script.py\", line 329, in gpu_step\n    run(name, command, SOURCE, build_env, timeout=timeout)\n    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/kaggle/src/script.py\", line 137, in run\n    raise RuntimeError(f\"{name} failed:\\n{output[-8000:]}\")\nRuntimeError: expand8 failed:\no.1\n=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench\n=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench\n=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench\n=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench\n=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench\n=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench\n=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench\n=========         Host Frame: main [0x338ff4] in hearth-bench\n========= \n========= Invalid __global__ write of size 1 bytes\n=========     at hearth_pp_cuts+0x90\n=========     by thread (118,0,0) in block (9,0,0)\n=========     Access to 0x7aa8bae21976 is out of bounds\n=========     and is 98 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes\n=========     Saved host backtrace up to driver entry point at kernel launch time\n=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1\n=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench\n=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench\n=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench\n=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench\n=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench\n=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench\n=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench\n=========         Host Frame: main [0x338ff4] in hearth-bench\n========= \n========= Invalid __global__ write of size 1 bytes\n=========     at hearth_pp_cuts+0x90\n=========     by thread (119,0,0) in block (9,0,0)\n=========     Access to 0x7aa8bae21977 is out of bounds\n=========     and is 99 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes\n=========     Saved host backtrace up to driver entry point at kernel launch time\n=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1\n=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench\n=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench\n=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench\n=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench\n=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench\n=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench\n=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench\n=========         Host Frame: main [0x338ff4] in hearth-bench\n========= \n========= Invalid __global__ write of size 1 bytes\n=========     at hearth_pp_cuts+0x90\n=========     by thread (120,0,0) in block (9,0,0)\n=========     Access to 0x7aa8bae21978 is out of bounds\n=========     and is 100 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes\n=========     Saved host backtrace up to driver entry point at kernel launch time\n=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1\n=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench\n=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench\n=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench\n=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench\n=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench\n=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench\n=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench\n=========         Host Frame: main [0x338ff4] in hearth-bench\n========= \n{\n  \"schema\": 5,\n  \"path\": \"/tmp/hearth/tests/data/macros.c\",\n  \"range\": 8,\n  \"segments\": 2,\n  \"tokens\": 247,\n  \"walk_ns\": 21737593182,\n  \"variants\": [\n    {\n      \"max_registers\": 0,\n      \"workers\": 10240,\n      \"block\": 256,\n      \"packed\": false,\n      \"tasks\": 0,\n      \"rounds\": 0,\n      \"expanded_by_host\": false,\n      \"differences\": [\n        \"cuCtxSynchronize failed: CUDA_ERROR_LAUNCH_FAILED (719)\"\n      ],\n      \"difference_count\": 1,\n      \"device_ns\": {\n        \"upload_ns\": 0,\n        \"lex_ns\": 0,\n        \"decode_ns\": 0,\n        \"decode_kernels_ns\": 0,\n        \"decode_download_ns\": 0,\n        \"plan_ns\": 0,\n        \"tables_ns\": 0,\n        \"slab_ns\": 0,\n        \"lexed_ns\": 0,\n        \"marks_ns\": 0,\n        \"kernels_ns\": 0,\n        \"download_ns\": 0,\n        \"total_ns\": 0\n      },\n      \"steady_ns\": {\n        \"upload_ns\": 0,\n        \"lex_ns\": 0,\n        \"decode_ns\": 0,\n        \"decode_kernels_ns\": 0,\n        \"decode_download_ns\": 0,\n        \"plan_ns\": 0,\n        \"tables_ns\": 0,\n        \"slab_ns\": 0,\n        \"lexed_ns\": 0,\n        \"marks_ns\": 0,\n        \"kernels_ns\": 0,\n        \"download_ns\": 0,\n        \"total_ns\": 0\n      },\n      \"init_ticks\": 0,\n      \"clock\": {\n        \"policy\": \"any\",\n        \"settled_mhz\": 825,\n        \"waited_ms\": 0,\n        \"first\": [\n          825,\n          1590\n        ],\n        \"steady\": [\n          null,\n          null\n        ]\n      },\n      \"expand_ticks\": 0,\n      \"op_ticks\": [\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0\n      ],\n      \"ops\": [\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0\n      ],\n      \"retries\": 0,\n      \"kernel\": {\n        \"registers\": 0,\n        \"local_bytes\": 0,\n        \"shared_bytes\": 0,\n        \"max_threads_per_block\": 0,\n        \"blocks_per_multiprocessor\": 0\n      },\n      \"overflows\": {},\n      \"heaviest_retried\": null,\n      \"waves\": [],\n      \"note\": null,\n      \"ok\": false\n    }\n  ],\n  \"differences\": [\n    \"registers 0, wave 10240, block 256, packed false: cuCtxSynchronize failed: CUDA_ERROR_LAUNCH_FAILED (719)\"\n  ],\n  \"difference_count\": 1,\n  \"ok\": false\n}\n========= Target application returned an error\n========= ERROR SUMMARY: 314 errors\n========= ERROR SUMMARY: 214 errors were not printed. Use --print-limit option to adjust the number of printed errors\n\n",
+ "wall_seconds": 377.1
+}

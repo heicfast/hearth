@@ -1,0 +1,23 @@
+{
+ "run_id": "20270101T140154Z-a3-test",
+ "account": 3,
+ "username": "heicjpg",
+ "commit": "18e1c7e",
+ "snapshot_match": true,
+ "config": {
+  "mode": "test",
+  "inputs": [
+   "tests/data/boundary.c",
+   "tests/data/boundary_offsets.c",
+   "tests/data/comments_literals.c",
+   "tests/data/whitespace_runs.c"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "index-memcheck",
+  "commit": "18e1c7e"
+ },
+ "status": "ERROR",
+ "wall_seconds": 377.1,
+ "runner_seconds": 483.4
+}

@@ -1,0 +1,122 @@
+{
+  "schema": 5,
+  "path": "/tmp/hearth/tests/data/macros.c",
+  "range": 8,
+  "segments": 2,
+  "tokens": 247,
+  "walk_ns": 21737593182,
+  "variants": [
+    {
+      "max_registers": 0,
+      "workers": 10240,
+      "block": 256,
+      "packed": false,
+      "tasks": 0,
+      "rounds": 0,
+      "expanded_by_host": false,
+      "differences": [
+        "cuCtxSynchronize failed: CUDA_ERROR_LAUNCH_FAILED (719)"
+      ],
+      "difference_count": 1,
+      "device_ns": {
+        "upload_ns": 0,
+        "lex_ns": 0,
+        "decode_ns": 0,
+        "decode_kernels_ns": 0,
+        "decode_download_ns": 0,
+        "plan_ns": 0,
+        "tables_ns": 0,
+        "slab_ns": 0,
+        "lexed_ns": 0,
+        "marks_ns": 0,
+        "kernels_ns": 0,
+        "download_ns": 0,
+        "total_ns": 0
+      },
+      "steady_ns": {
+        "upload_ns": 0,
+        "lex_ns": 0,
+        "decode_ns": 0,
+        "decode_kernels_ns": 0,
+        "decode_download_ns": 0,
+        "plan_ns": 0,
+        "tables_ns": 0,
+        "slab_ns": 0,
+        "lexed_ns": 0,
+        "marks_ns": 0,
+        "kernels_ns": 0,
+        "download_ns": 0,
+        "total_ns": 0
+      },
+      "init_ticks": 0,
+      "clock": {
+        "policy": "any",
+        "settled_mhz": 825,
+        "waited_ms": 0,
+        "first": [
+          825,
+          1590
+        ],
+        "steady": [
+          null,
+          null
+        ]
+      },
+      "expand_ticks": 0,
+      "op_ticks": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "ops": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "retries": 0,
+      "kernel": {
+        "registers": 0,
+        "local_bytes": 0,
+        "shared_bytes": 0,
+        "max_threads_per_block": 0,
+        "blocks_per_multiprocessor": 0
+      },
+      "overflows": {},
+      "heaviest_retried": null,
+      "waves": [],
+      "note": null,
+      "ok": false
+    }
+  ],
+  "differences": [
+    "registers 0, wave 10240, block 256, packed false: cuCtxSynchronize failed: CUDA_ERROR_LAUNCH_FAILED (719)"
+  ],
+  "difference_count": 1,
+  "ok": false
+}

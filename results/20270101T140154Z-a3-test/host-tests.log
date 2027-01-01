@@ -1,0 +1,255 @@
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded cfg-if v1.0.5
+  Downloaded anstyle v1.0.15
+  Downloaded anstream v1.0.1
+  Downloaded anstyle-query v1.1.6
+  Downloaded anstyle-parse v1.0.1
+  Downloaded strsim v0.11.1
+  Downloaded itoa v1.0.19
+  Downloaded heck v0.5.0
+  Downloaded is_terminal_polyfill v1.70.2
+  Downloaded colorchoice v1.0.6
+  Downloaded utf8parse v0.2.2
+  Downloaded clap_lex v1.1.2
+  Downloaded zmij v1.0.23
+  Downloaded libloading v0.9.1
+  Downloaded quote v1.0.47
+  Downloaded thiserror-impl v2.0.28
+  Downloaded thiserror v2.0.28
+  Downloaded clap_derive v4.6.9
+  Downloaded unicode-ident v1.0.27
+  Downloaded proc-macro2 v1.0.113
+  Downloaded clap v4.6.10
+  Downloaded serde_core v1.0.230
+  Downloaded serde v1.0.230
+  Downloaded serde_derive v1.0.230
+  Downloaded memchr v2.8.4
+  Downloaded clap_builder v4.6.10
+  Downloaded serde_json v1.0.158
+  Downloaded syn v3.0.15
+   Compiling proc-macro2 v1.0.113
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling thiserror v2.0.28
+   Compiling hearth-gpu v0.1.0 (/tmp/hearth/crates/hearth-gpu)
+   Compiling cfg-if v1.0.5
+   Compiling libloading v0.9.1
+   Compiling hearth-abi v0.1.0 (/tmp/hearth/crates/hearth-abi)
+   Compiling utf8parse v0.2.2
+   Compiling anstyle-parse v1.0.1
+   Compiling colorchoice v1.0.6
+   Compiling syn v3.0.15
+   Compiling anstyle-query v1.1.6
+   Compiling hearth-device v0.1.0 (/tmp/hearth/crates/hearth-device)
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling anstyle v1.0.15
+   Compiling serde_core v1.0.230
+   Compiling anstream v1.0.1
+   Compiling zmij v1.0.23
+   Compiling strsim v0.11.1
+   Compiling heck v0.5.0
+   Compiling clap_lex v1.1.2
+   Compiling clap_builder v4.6.10
+   Compiling thiserror-impl v2.0.28
+   Compiling clap_derive v4.6.9
+   Compiling serde_json v1.0.158
+   Compiling serde v1.0.230
+   Compiling serde_derive v1.0.230
+   Compiling clap v4.6.10
+   Compiling memchr v2.8.4
+   Compiling itoa v1.0.19
+   Compiling xtask v0.1.0 (/tmp/hearth/xtask)
+   Compiling hearth-frontend v0.1.0 (/tmp/hearth/crates/hearth-frontend)
+   Compiling hearth-bench v0.1.0 (/tmp/hearth/crates/hearth-bench)
+   Compiling hearthc v0.1.0 (/tmp/hearth/crates/hearthc)
+    Finished `release` profile [optimized] target(s) in 36.02s
+     Running unittests src/lib.rs (target/release/build/hearth-abi/b13035553afde302/out/hearth_abi-b13035553afde302)
+
+running 25 tests
+test abi_tests::block_count_covers_partial_blocks ... ok
+test lex_state::tests::a_backslash_inside_a_block_comment_remembers_a_splice ... ok
+test lex_state::tests::a_file_start_enters_the_normal_state ... ok
+test lex_state::tests::composition_is_associative_and_identity_neutral ... ok
+test lex_state::tests::every_byte_function_is_well_formed ... ok
+test lex_state::tests::line_start_effects_compose_like_stepping ... ok
+test pp::directive::tests::every_kind_round_trips_through_its_code ... ok
+test lex_state::tests::the_step_effect_table_agrees_with_the_functions ... ok
+test pp::hide::tests::a_set_holds_its_names_once_in_order ... ok
+test lex_state::tests::composed_functions_agree_with_stepping ... ok
+test pp::hide::tests::a_storage_too_short_for_a_set_is_reported ... ok
+test pp::hide::tests::a_union_is_a_set_that_already_holds_the_names_otherwise_a_new_one ... ok
+test pp::hide::tests::an_intersection_holds_what_both_hold ... ok
+test tests::keyword_lookup_matches_table ... ok
+test tests::punctuator_names_are_complete ... ok
+test tests::punctuator_predicates ... ok
+test tests::token_is_sixteen_bytes ... ok
+test tokenizer::tests::a_comment_at_the_start_of_a_line_keeps_the_next_token_first ... ok
+test tokenizer::tests::comments_produce_no_tokens_and_literals_end_at_newlines ... ok
+test tokenizer::tests::decrement_and_increment_are_distinct ... ok
+test tokenizer::tests::digraphs_and_longest_punctuators ... ok
+test tokenizer::tests::keyword_hash_separates_every_keyword_from_other_words ... ok
+test tokenizer::tests::keyword_lookup_covers_all_lengths ... ok
+test tokenizer::tests::splices_join_tokens_and_count_lines ... ok
+test tokenizer::tests::unknown_bytes_become_unknown_tokens ... ok
+
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/hearth-bench/0ed54aff3f7d4f4b/out/hearth_bench-0ed54aff3f7d4f4b)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/release/build/hearth-bench/ad7379b334d86dbd/out/hearth_bench-ad7379b334d86dbd)
+
+running 2 tests
+test tests::input_specification_defaults_and_suffixes ... ok
+test tests::mismatch_count_covers_values_and_lengths ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/hearth-frontend/1d47b553d21c8b87/out/hearth_frontend-1d47b553d21c8b87)
+
+running 36 tests
+test lex::tests::equal_streams_match ... ok
+test lex::tests::length_difference_is_a_mismatch ... ok
+test lex::tests::reported_names_match_the_entry_symbols ... ok
+test lex::tests::mismatch_reports_first_difference ... ok
+test model::tests::a_chunk_without_plain_whitespace_owns_nothing ... ok
+test model::tests::block_functions_are_the_composition_of_their_chunks ... ok
+test model::tests::a_safe_point_knows_whether_the_next_token_starts_a_line ... ok
+test model::tests::empty_input_has_one_chunk_that_owns_nothing ... ok
+test model::tests::comparison_names_the_array_and_index ... ok
+test model::tests::regions_account_for_every_reference_token_exactly_once ... ok
+test model::tests::newlines_are_counted_per_chunk ... ok
+test model::tests::whitespace_inside_comments_and_strings_is_not_a_safe_point ... ok
+test pp::tests::conditional_structure_errors ... ok
+test pp::tests::builtins ... ok
+test pp::tests::a_warning_directive_is_reported_and_skipped ... ok
+test model::tests::safe_position_prefixes_cross_blocks_by_their_largest_value ... ok
+test pp::tests::hide_sets_follow_the_closing_parenthesis ... ok
+test pp::tests::errors_are_reported ... ok
+test reference::tests::a_comment_at_the_start_of_a_line_keeps_the_next_token_first ... ok
+test pp::tests::pasting_and_stringizing ... ok
+test pp::tests::variadic_macros ... ok
+test pp::tests::standard_example_3 ... ok
+test reference::tests::comments_are_dropped ... ok
+test reference::tests::digraphs_map_to_their_punctuators ... ok
+test reference::tests::empty_input_has_no_tokens ... ok
+test reference::tests::first_token_on_line_is_flagged ... ok
+test reference::tests::keywords_are_classified ... ok
+test reference::tests::line_splices_join_tokens ... ok
+test reference::tests::literals_keep_escapes_and_splices ... ok
+test reference::tests::longest_punctuators_win ... ok
+test reference::tests::preprocessing_numbers_accept_exponent_signs ... ok
+test reference::tests::spliced_newline_does_not_start_a_line ... ok
+test reference::tests::splices_with_crlf_are_recognised ... ok
+test reference::tests::token_offsets_and_lengths_are_physical ... ok
+test reference::tests::unknown_bytes_become_unknown_tokens ... ok
+test reference::tests::unterminated_literal_ends_at_newline ... ok
+
+test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/index.rs (target/release/build/hearth-frontend/0bec6cb1130a7279/out/index-0bec6cb1130a7279)
+
+running 8 tests
+test a_declaration_ends_at_its_semicolon ... ok
+test a_brace_that_closes_a_type_is_not_the_end ... ok
+test a_function_definition_ends_at_its_closing_brace ... ok
+test a_typedef_name_after_a_body_begins_a_declaration ... ok
+test an_empty_declaration_declares_nothing ... ok
+test attributes_between_a_body_and_the_next_declaration ... ok
+test braces_without_partners_are_reported ... ok
+test every_brace_has_its_partner ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/pp_workers_host.rs (target/release/build/hearth-frontend/b18248ad3bec93c7/out/pp_workers_host-b18248ad3bec93c7)
+
+running 11 tests
+test counter_reports_sequential ... ok
+test a_unit_with_headers_expands_like_the_walk_at_every_range ... ok
+test a_unit_with_line_directives_and_undefinitions_expands_like_the_walk ... ok
+test has_include_is_answered_from_the_walks_table ... ok
+test the_gather_packs_the_kept_outputs_of_a_wave ... ok
+test the_kernel_marks_the_starts_the_model_marks ... ok
+test the_macro_forms_file_expands_like_the_walk_at_every_range ... ok
+test the_sqlite_amalgamation_expands_like_the_walk ... ignored, needs tests/data/../../sqlite3.c; see the test's documentation
+test the_expansion_is_the_same_however_the_storage_lies ... ok
+test every_corpus_source_expands_like_the_walk_at_every_range ... ok
+test a_task_that_overflows_its_storage_runs_again_over_the_large_storage ... ok
+
+test result: ok. 10 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/preprocessor_vs_gcc.rs (target/release/build/hearth-frontend/1911a32abd0b6029/out/preprocessor_vs_gcc-1911a32abd0b6029)
+
+running 7 tests
+test a_missing_header_is_reported ... ok
+test ranges_expanded_one_worker_after_another_match_the_walk ... ok
+test the_kernel_transcription_of_the_directive_pass_matches_the_host_decoder ... ok
+test the_macro_forms_file_expands_like_gcc_does ... ok
+test include_next_searches_after_the_directory_of_the_including_file ... ok
+test headers_are_included_as_gcc_includes_them ... ok
+test every_source_expands_like_gcc_does ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.67s
+
+     Running tests/tokenizer_vs_reference.rs (target/release/build/hearth-frontend/05de81b89ac01ca8/out/tokenizer_vs_reference-05de81b89ac01ca8)
+
+running 5 tests
+test every_punctuator_round_trips_through_its_own_name ... ok
+test generated_inputs_match_the_reference_lexer ... ok
+test corpus_files_match_the_reference_lexer ... ok
+test regions_walked_with_their_modelled_entry_state_reproduce_the_reference_tokens ... ok
+test slab_regions_reproduce_the_reference_tokens_of_every_file ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+     Running unittests src/lib.rs (target/release/build/hearth-gpu/cfe8a66f58cd9b40/out/hearth_gpu-cfe8a66f58cd9b40)
+
+running 5 tests
+test error::tests::driver_error_renders_code_and_name ... ok
+test tests::ptx_text_is_terminated_for_the_driver ... ok
+test tests::ptx_with_an_interior_nul_is_rejected_and_elf_passes_through ... ok
+test tests::zero_length_buffers_are_rejected ... ok
+test tests::device_module_embeds_all_lexer_kernels ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/release/build/hearthc/402eb62a89b76038/out/hearthc-402eb62a89b76038)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/release/build/xtask/30ece15d2937892c/out/xtask-30ece15d2937892c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests hearth_abi
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests hearth_bench
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests hearth_frontend
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests hearth_gpu
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

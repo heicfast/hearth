@@ -1,0 +1,104 @@
+{
+ "config": {
+  "mode": "bench",
+  "inputs": [
+   "tests/data/boundary.c",
+   "tests/data/boundary_offsets.c",
+   "tests/data/comments_literals.c",
+   "tests/data/whitespace_runs.c",
+   "tests/data/realistic.c:1",
+   "tests/data/realistic.c:4",
+   "tests/data/realistic.c:16",
+   "tests/data/realistic.c:64",
+   "tests/data/realistic.c:256"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "index-sqlite",
+  "commit": "18e1c7e"
+ },
+ "steps": {
+  "host-tests": 35.4,
+  "build": 14.0,
+  "bench": 16.9,
+  "probe": 2.9,
+  "probe-clock": 0.8
+ },
+ "snapshot": {
+  "run_id": "20270101T140154Z-a1-bench",
+  "commit": "18e1c7e",
+  "sha256": "da2619ec79403c8060febe02c78ec642c49f1aa07c3b9c442bb1bb207a72c404"
+ },
+ "gpus": [
+  "name, memory.total [MiB], compute_cap, driver_version",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04"
+ ],
+ "clocks": {
+  "bench": {
+   "rows": 66,
+   "states": {
+    "1590 MHz, reasons none": 29,
+    "585 MHz, reasons none": 11,
+    "915 MHz, reasons none": 7,
+    "1335 MHz, reasons sw-power-cap": 4,
+    "615 MHz, reasons none": 2,
+    "1575 MHz, reasons sw-power-cap": 2,
+    "1365 MHz, reasons sw-power-cap": 2,
+    "300 MHz, reasons gpu-idle": 1,
+    "1425 MHz, reasons none": 1,
+    "1485 MHz, reasons sw-power-cap": 1,
+    "1470 MHz, reasons sw-power-cap": 1,
+    "1515 MHz, reasons sw-power-cap": 1,
+    "1545 MHz, reasons sw-power-cap": 1,
+    "1380 MHz, reasons sw-power-cap": 1,
+    "1350 MHz, reasons sw-power-cap": 1,
+    "1395 MHz, reasons sw-power-cap": 1
+   },
+   "power_w": [
+    9.76,
+    74.46
+   ],
+   "temperature_c": [
+    40,
+    52
+   ]
+  },
+  "probe": {
+   "rows": 11,
+   "states": {
+    "1590 MHz, reasons none": 6,
+    "1485 MHz, reasons sw-power-cap": 2,
+    "1500 MHz, reasons sw-power-cap": 2,
+    "1575 MHz, reasons sw-power-cap": 1
+   },
+   "power_w": [
+    34.99,
+    71.22
+   ],
+   "temperature_c": [
+    49,
+    53
+   ]
+  },
+  "probe-clock": {
+   "rows": 3,
+   "states": {
+    "1545 MHz, reasons none": 3
+   },
+   "power_w": [
+    33.72,
+    73.49
+   ],
+   "temperature_c": [
+    50,
+    51
+   ]
+  }
+ },
+ "stable": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+ "nightly": "rustc 1.103.0-nightly (543beefeb 2026-12-28)",
+ "ok": false,
+ "error": "Traceback (most recent call last):\n  File \"/kaggle/src/script.py\", line 419, in main\n    gpu_step(\"expand-counter\", [bench, \"--device\", \"0\", \"--trace\", \"--json\", str(counter_json), \"pp-expand\", \"--input\", \"tests/data/counter.c\", \"--range\", \"8\"], timeout=600)\n    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/kaggle/src/script.py\", line 329, in gpu_step\n    run(name, command, SOURCE, build_env, timeout=timeout)\n    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/kaggle/src/script.py\", line 137, in run\n    raise RuntimeError(f\"{name} failed:\\n{output[-8000:]}\")\nRuntimeError: expand-counter failed:\n{\n  \"schema\": 5,\n  \"path\": \"/tmp/hearth/tests/data/counter.c\",\n  \"range\": 8,\n  \"segments\": 1,\n  \"tokens\": 15,\n  \"walk_ns\": 16529271507,\n  \"variants\": [\n    {\n      \"max_registers\": 0,\n      \"workers\": 10240,\n      \"block\": 256,\n      \"packed\": false,\n      \"tasks\": 0,\n      \"rounds\": 0,\n      \"expanded_by_host\": false,\n      \"differences\": [\n        \"the worker of task 2 (segment 0, tokens 1801..1806) stopped with status 0xc0\"\n      ],\n      \"difference_count\": 1,\n      \"device_ns\": {\n        \"upload_ns\": 0,\n        \"lex_ns\": 0,\n        \"decode_ns\": 0,\n        \"decode_kernels_ns\": 0,\n        \"decode_download_ns\": 0,\n        \"plan_ns\": 0,\n        \"tables_ns\": 0,\n        \"slab_ns\": 0,\n        \"lexed_ns\": 0,\n        \"marks_ns\": 0,\n        \"kernels_ns\": 0,\n        \"download_ns\": 0,\n        \"total_ns\": 0\n      },\n      \"steady_ns\": {\n        \"upload_ns\": 0,\n        \"lex_ns\": 0,\n        \"decode_ns\": 0,\n        \"decode_kernels_ns\": 0,\n        \"decode_download_ns\": 0,\n        \"plan_ns\": 0,\n        \"tables_ns\": 0,\n        \"slab_ns\": 0,\n        \"lexed_ns\": 0,\n        \"marks_ns\": 0,\n        \"kernels_ns\": 0,\n        \"download_ns\": 0,\n        \"total_ns\": 0\n      },\n      \"init_ticks\": 0,\n      \"clock\": {\n        \"policy\": \"any\",\n        \"settled_mhz\": 585,\n        \"waited_ms\": 0,\n        \"first\": [\n          735,\n          735\n        ],\n        \"steady\": [\n          null,\n          null\n        ]\n      },\n      \"expand_ticks\": 0,\n      \"op_ticks\": [\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0\n      ],\n      \"ops\": [\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0,\n        0\n      ],\n      \"retries\": 0,\n      \"kernel\": {\n        \"registers\": 0,\n        \"local_bytes\": 0,\n        \"shared_bytes\": 0,\n        \"max_threads_per_block\": 0,\n        \"blocks_per_multiprocessor\": 0\n      },\n      \"overflows\": {},\n      \"heaviest_retried\": null,\n      \"waves\": [],\n      \"note\": null,\n      \"ok\": false\n    }\n  ],\n  \"differences\": [\n    \"registers 0, wave 10240, block 256, packed false: the worker of task 2 (segment 0, tokens 1801..1806) stopped with status 0xc0\"\n  ],\n  \"difference_count\": 1,\n  \"ok\": false\n}\n\n",
+ "wall_seconds": 270.8
+}

@@ -297,8 +297,9 @@ fn counter_reports_sequential() {
         tasks.iter().map(|&task| run(&unit, &data, WorkerCapacity::default(), task).0.status).collect();
     let sequential = WorkerStatus::Sequential as u32;
     // The task that starts at `C` meets the counter; the one before it has no macro.
-    assert!(statuses.iter().any(|&status| status & sequential != 0), "{statuses:#x?}");
-    assert!(statuses.iter().all(|&status| status == 0 || status & sequential != 0), "{statuses:#x?}");
+    // The stop is reported by its flag alone: it is no failure.
+    assert!(statuses.contains(&sequential), "{statuses:#x?}");
+    assert!(statuses.iter().all(|&status| status == 0 || status == sequential), "{statuses:#x?}");
 }
 
 /// `__has_include` is answered from the walk's table of answers, by file and operand;
@@ -326,7 +327,7 @@ fn has_include_is_answered_from_the_walks_table() {
     let statuses: Vec<u32> =
         tasks.iter().map(|&task| run(&outside, &data, WorkerCapacity::default(), task).0.status).collect();
     let sequential = WorkerStatus::Sequential as u32;
-    assert!(statuses.iter().all(|&status| status & sequential != 0), "{statuses:#x?}");
+    assert!(statuses.iter().all(|&status| status == sequential), "{statuses:#x?}");
 }
 
 /// Three tasks run as the threads of one launch over three slots of storage; the

@@ -1,0 +1,1726 @@
+========= COMPUTE-SANITIZER
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (21,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21915 is out of bounds
+=========     and is 1 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (22,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21916 is out of bounds
+=========     and is 2 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (23,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21917 is out of bounds
+=========     and is 3 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (24,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21918 is out of bounds
+=========     and is 4 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (25,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21919 is out of bounds
+=========     and is 5 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (26,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2191a is out of bounds
+=========     and is 6 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (27,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2191b is out of bounds
+=========     and is 7 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (28,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2191c is out of bounds
+=========     and is 8 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (29,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2191d is out of bounds
+=========     and is 9 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (30,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2191e is out of bounds
+=========     and is 10 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (31,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2191f is out of bounds
+=========     and is 11 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (32,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21920 is out of bounds
+=========     and is 12 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (33,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21921 is out of bounds
+=========     and is 13 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (34,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21922 is out of bounds
+=========     and is 14 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (35,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21923 is out of bounds
+=========     and is 15 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (36,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21924 is out of bounds
+=========     and is 16 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (37,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21925 is out of bounds
+=========     and is 17 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (38,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21926 is out of bounds
+=========     and is 18 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (39,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21927 is out of bounds
+=========     and is 19 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (40,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21928 is out of bounds
+=========     and is 20 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (41,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21929 is out of bounds
+=========     and is 21 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (42,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2192a is out of bounds
+=========     and is 22 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (43,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2192b is out of bounds
+=========     and is 23 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (44,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2192c is out of bounds
+=========     and is 24 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (45,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2192d is out of bounds
+=========     and is 25 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (46,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2192e is out of bounds
+=========     and is 26 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (47,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2192f is out of bounds
+=========     and is 27 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (48,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21930 is out of bounds
+=========     and is 28 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (49,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21931 is out of bounds
+=========     and is 29 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (50,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21932 is out of bounds
+=========     and is 30 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (51,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21933 is out of bounds
+=========     and is 31 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (52,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21934 is out of bounds
+=========     and is 32 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (53,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21935 is out of bounds
+=========     and is 33 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (54,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21936 is out of bounds
+=========     and is 34 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (55,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21937 is out of bounds
+=========     and is 35 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (56,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21938 is out of bounds
+=========     and is 36 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (57,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21939 is out of bounds
+=========     and is 37 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (58,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2193a is out of bounds
+=========     and is 38 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (59,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2193b is out of bounds
+=========     and is 39 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (60,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2193c is out of bounds
+=========     and is 40 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (61,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2193d is out of bounds
+=========     and is 41 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (62,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2193e is out of bounds
+=========     and is 42 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (63,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2193f is out of bounds
+=========     and is 43 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (64,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21940 is out of bounds
+=========     and is 44 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (65,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21941 is out of bounds
+=========     and is 45 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (66,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21942 is out of bounds
+=========     and is 46 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (67,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21943 is out of bounds
+=========     and is 47 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (68,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21944 is out of bounds
+=========     and is 48 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (69,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21945 is out of bounds
+=========     and is 49 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (70,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21946 is out of bounds
+=========     and is 50 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (71,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21947 is out of bounds
+=========     and is 51 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (72,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21948 is out of bounds
+=========     and is 52 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (73,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21949 is out of bounds
+=========     and is 53 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (74,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2194a is out of bounds
+=========     and is 54 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (75,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2194b is out of bounds
+=========     and is 55 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (76,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2194c is out of bounds
+=========     and is 56 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (77,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2194d is out of bounds
+=========     and is 57 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (78,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2194e is out of bounds
+=========     and is 58 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (79,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2194f is out of bounds
+=========     and is 59 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (80,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21950 is out of bounds
+=========     and is 60 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (81,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21951 is out of bounds
+=========     and is 61 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (82,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21952 is out of bounds
+=========     and is 62 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (83,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21953 is out of bounds
+=========     and is 63 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (84,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21954 is out of bounds
+=========     and is 64 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (85,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21955 is out of bounds
+=========     and is 65 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (86,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21956 is out of bounds
+=========     and is 66 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (87,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21957 is out of bounds
+=========     and is 67 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (88,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21958 is out of bounds
+=========     and is 68 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (89,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21959 is out of bounds
+=========     and is 69 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (90,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2195a is out of bounds
+=========     and is 70 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (91,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2195b is out of bounds
+=========     and is 71 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (92,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2195c is out of bounds
+=========     and is 72 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (93,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2195d is out of bounds
+=========     and is 73 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (94,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2195e is out of bounds
+=========     and is 74 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (95,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2195f is out of bounds
+=========     and is 75 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (96,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21960 is out of bounds
+=========     and is 76 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (97,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21961 is out of bounds
+=========     and is 77 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (98,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21962 is out of bounds
+=========     and is 78 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (99,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21963 is out of bounds
+=========     and is 79 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (100,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21964 is out of bounds
+=========     and is 80 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (101,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21965 is out of bounds
+=========     and is 81 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (102,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21966 is out of bounds
+=========     and is 82 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (103,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21967 is out of bounds
+=========     and is 83 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (104,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21968 is out of bounds
+=========     and is 84 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (105,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21969 is out of bounds
+=========     and is 85 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (106,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2196a is out of bounds
+=========     and is 86 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (107,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2196b is out of bounds
+=========     and is 87 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (108,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2196c is out of bounds
+=========     and is 88 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (109,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2196d is out of bounds
+=========     and is 89 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (110,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2196e is out of bounds
+=========     and is 90 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (111,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae2196f is out of bounds
+=========     and is 91 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (112,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21970 is out of bounds
+=========     and is 92 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (113,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21971 is out of bounds
+=========     and is 93 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (114,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21972 is out of bounds
+=========     and is 94 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (115,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21973 is out of bounds
+=========     and is 95 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (116,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21974 is out of bounds
+=========     and is 96 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (117,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21975 is out of bounds
+=========     and is 97 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (118,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21976 is out of bounds
+=========     and is 98 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (119,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21977 is out of bounds
+=========     and is 99 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+========= Invalid __global__ write of size 1 bytes
+=========     at hearth_pp_cuts+0x90
+=========     by thread (120,0,0) in block (9,0,0)
+=========     Access to 0x7aa8bae21978 is out of bounds
+=========     and is 100 bytes after the nearest allocation at 0x7aa8bae21000 of size 2,325 bytes
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x3be375] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_13WorkerScratch9mark_cuts [0x374adc] in hearth-bench
+=========         Host Frame: _RNvMs5_NtCs4WPrlin96cy_15hearth_frontend6pp_gpuNtB5_15GpuPreprocessor6expand [0x375fd4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x31b8dd] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x3640c2] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.13451229781954571377 [0x364198] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x43cea7] in hearth-bench
+=========         Host Frame: main [0x338ff4] in hearth-bench
+========= 
+{
+  "schema": 5,
+  "path": "/tmp/hearth/tests/data/macros.c",
+  "range": 8,
+  "segments": 2,
+  "tokens": 247,
+  "walk_ns": 21737593182,
+  "variants": [
+    {
+      "max_registers": 0,
+      "workers": 10240,
+      "block": 256,
+      "packed": false,
+      "tasks": 0,
+      "rounds": 0,
+      "expanded_by_host": false,
+      "differences": [
+        "cuCtxSynchronize failed: CUDA_ERROR_LAUNCH_FAILED (719)"
+      ],
+      "difference_count": 1,
+      "device_ns": {
+        "upload_ns": 0,
+        "lex_ns": 0,
+        "decode_ns": 0,
+        "decode_kernels_ns": 0,
+        "decode_download_ns": 0,
+        "plan_ns": 0,
+        "tables_ns": 0,
+        "slab_ns": 0,
+        "lexed_ns": 0,
+        "marks_ns": 0,
+        "kernels_ns": 0,
+        "download_ns": 0,
+        "total_ns": 0
+      },
+      "steady_ns": {
+        "upload_ns": 0,
+        "lex_ns": 0,
+        "decode_ns": 0,
+        "decode_kernels_ns": 0,
+        "decode_download_ns": 0,
+        "plan_ns": 0,
+        "tables_ns": 0,
+        "slab_ns": 0,
+        "lexed_ns": 0,
+        "marks_ns": 0,
+        "kernels_ns": 0,
+        "download_ns": 0,
+        "total_ns": 0
+      },
+      "init_ticks": 0,
+      "clock": {
+        "policy": "any",
+        "settled_mhz": 825,
+        "waited_ms": 0,
+        "first": [
+          825,
+          1590
+        ],
+        "steady": [
+          null,
+          null
+        ]
+      },
+      "expand_ticks": 0,
+      "op_ticks": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "ops": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "retries": 0,
+      "kernel": {
+        "registers": 0,
+        "local_bytes": 0,
+        "shared_bytes": 0,
+        "max_threads_per_block": 0,
+        "blocks_per_multiprocessor": 0
+      },
+      "overflows": {},
+      "heaviest_retried": null,
+      "waves": [],
+      "note": null,
+      "ok": false
+    }
+  ],
+  "differences": [
+    "registers 0, wave 10240, block 256, packed false: cuCtxSynchronize failed: CUDA_ERROR_LAUNCH_FAILED (719)"
+  ],
+  "difference_count": 1,
+  "ok": false
+}
+========= Target application returned an error
+========= ERROR SUMMARY: 314 errors
+========= ERROR SUMMARY: 214 errors were not printed. Use --print-limit option to adjust the number of printed errors
