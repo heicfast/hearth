@@ -1,0 +1,192 @@
+[{"stream_name":"stdout","time":17.998688278,"data":"[hearth 18:34:11] nvidia-smi: nvidia-smi --query-gpu=name,memory.total,compute_cap,driver_version --format=csv\n"}
+,{"stream_name":"stdout","time":18.039089655,"data":"[hearth 18:34:11] nvidia-smi: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":18.039117226,"data":"[hearth 18:34:11] nvidia-smi-clock-query: nvidia-smi --query-gpu=timestamp,index,clocks.sm,clocks.mem,power.draw,temperature.gpu,utilization.gpu,clocks_throttle_reasons.active --format=csv\n"}
+,{"stream_name":"stdout","time":18.154588928,"data":"[hearth 18:34:11] nvidia-smi-clock-query: exit 0 in 0.1s\n"}
+,{"stream_name":"stdout","time":18.154778683,"data":"[hearth 18:34:11] rustup-init: sh /tmp/hearth/tools/bootstrap-rustup.sh\n"}
+,{"stream_name":"stdout","time":19.049484663,"data":"[hearth 18:34:12] rustup-init: exit 0 in 0.9s\n"}
+,{"stream_name":"stdout","time":19.04950962,"data":"[hearth 18:34:12] rust-stable: rustup toolchain install 1.101.0 --profile minimal -c rustfmt -c clippy\n"}
+,{"stream_name":"stdout","time":31.136744581,"data":"[hearth 18:34:24] rust-stable: exit 0 in 12.1s\n"}
+,{"stream_name":"stdout","time":31.136765065,"data":"[hearth 18:34:24] rust-nightly: rustup toolchain install nightly-2026-12-29 --profile minimal -c rust-src -c llvm-tools -c llvm-bitcode-linker\n"}
+,{"stream_name":"stdout","time":48.525020002,"data":"[hearth 18:34:41] rust-nightly: exit 0 in 17.4s\n"}
+,{"stream_name":"stdout","time":48.525064892,"data":"[hearth 18:34:41] rustc-stable-version: rustc +1.101.0 --version\n"}
+,{"stream_name":"stdout","time":48.540285481,"data":"[hearth 18:34:41] rustc-stable-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":48.540307405,"data":"[hearth 18:34:41] rustc-nightly-version: rustc +nightly-2026-12-29 --version\n"}
+,{"stream_name":"stdout","time":48.554411183,"data":"[hearth 18:34:41] rustc-nightly-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":48.554467253,"data":"[hearth 18:34:41] cuda-fetch: /usr/bin/python3 tools/cuda/fetch_cuda.py --prefix /root/.cache/hearth/cuda\n"}
+,{"stream_name":"stdout","time":65.281190894,"data":"[hearth 18:34:58] cuda-fetch: exit 0 in 16.7s\n"}
+,{"stream_name":"stdout","time":65.750390423,"data":"[hearth 18:34:59] host-tests: cargo test --workspace --release\n"}
+,{"stream_name":"stdout","time":109.427531381,"data":"[hearth 18:35:42] host-tests: exit 101 in 43.7s\n"}
+,{"stream_name":"stdout","time":109.428944726,"data":"[hearth 18:35:42] Traceback (most recent call last):\n"}
+,{"stream_name":"stdout","time":109.428962556,"data":"  File \"/kaggle/src/script.py\", line 347, in main\n"}
+,{"stream_name":"stdout","time":109.428968465,"data":"    timed_step(\"host-tests\", [\"cargo\", \"test\", \"--workspace\", \"--release\"], host_env)\n"}
+,{"stream_name":"stdout","time":109.428973845,"data":"    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":109.428978159,"data":"  File \"/kaggle/src/script.py\", line 322, in timed_step\n"}
+,{"stream_name":"stdout","time":109.428982617,"data":"    run(name, command, SOURCE, env | (extra or {}), timeout=timeout)\n"}
+,{"stream_name":"stdout","time":109.428992363,"data":"    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":109.428995784,"data":"  File \"/kaggle/src/script.py\", line 137, in run\n"}
+,{"stream_name":"stdout","time":109.428998712,"data":"    raise RuntimeError(f\"{name} failed:\\n{output[-8000:]}\")\n"}
+,{"stream_name":"stdout","time":109.429001809,"data":"RuntimeError: host-tests failed:\n"}
+,{"stream_name":"stdout","time":109.429004858,"data":"macro2 v1.0.113\n"}
+,{"stream_name":"stdout","time":109.429007689,"data":"   Compiling quote v1.0.47\n"}
+,{"stream_name":"stdout","time":109.429020087,"data":"   Compiling unicode-ident v1.0.27\n"}
+,{"stream_name":"stdout","time":109.429025354,"data":"   Compiling thiserror v2.0.28\n"}
+,{"stream_name":"stdout","time":109.429027757,"data":"   Compiling hearth-gpu v0.1.0 (/tmp/hearth/crates/hearth-gpu)\n"}
+,{"stream_name":"stdout","time":109.429030029,"data":"   Compiling cfg-if v1.0.5\n"}
+,{"stream_name":"stdout","time":109.429032236,"data":"   Compiling hearth-abi v0.1.0 (/tmp/hearth/crates/hearth-abi)\n"}
+,{"stream_name":"stdout","time":109.429034494,"data":"   Compiling libloading v0.9.1\n"}
+,{"stream_name":"stdout","time":109.429036702,"data":"   Compiling utf8parse v0.2.2\n"}
+,{"stream_name":"stdout","time":109.429038866,"data":"   Compiling anstyle-parse v1.0.1\n"}
+,{"stream_name":"stdout","time":109.429041021,"data":"   Compiling colorchoice v1.0.6\n"}
+,{"stream_name":"stdout","time":109.429043182,"data":"   Compiling syn v3.0.15\n"}
+,{"stream_name":"stdout","time":109.429045312,"data":"   Compiling anstyle-query v1.1.6\n"}
+,{"stream_name":"stdout","time":109.429047565,"data":"   Compiling is_terminal_polyfill v1.70.2\n"}
+,{"stream_name":"stdout","time":109.429049798,"data":"   Compiling serde_core v1.0.230\n"}
+,{"stream_name":"stdout","time":109.429051963,"data":"   Compiling anstyle v1.0.15\n"}
+,{"stream_name":"stdout","time":109.4290541,"data":"   Compiling anstream v1.0.1\n"}
+,{"stream_name":"stdout","time":109.429056265,"data":"   Compiling hearth-device v0.1.0 (/tmp/hearth/crates/hearth-device)\n"}
+,{"stream_name":"stdout","time":109.429058515,"data":"   Compiling heck v0.5.0\n"}
+,{"stream_name":"stdout","time":109.429060635,"data":"   Compiling clap_lex v1.1.2\n"}
+,{"stream_name":"stdout","time":109.429062777,"data":"   Compiling strsim v0.11.1\n"}
+,{"stream_name":"stdout","time":109.429064914,"data":"   Compiling zmij v1.0.23\n"}
+,{"stream_name":"stdout","time":109.429067057,"data":"   Compiling clap_builder v4.6.10\n"}
+,{"stream_name":"stdout","time":109.429069234,"data":"   Compiling thiserror-impl v2.0.28\n"}
+,{"stream_name":"stdout","time":109.429071383,"data":"   Compiling clap_derive v4.6.9\n"}
+,{"stream_name":"stdout","time":109.429073554,"data":"   Compiling serde v1.0.230\n"}
+,{"stream_name":"stdout","time":109.429075703,"data":"   Compiling serde_json v1.0.158\n"}
+,{"stream_name":"stdout","time":109.429077867,"data":"   Compiling serde_derive v1.0.230\n"}
+,{"stream_name":"stdout","time":109.429080034,"data":"   Compiling clap v4.6.10\n"}
+,{"stream_name":"stdout","time":109.429082158,"data":"   Compiling memchr v2.8.4\n"}
+,{"stream_name":"stdout","time":109.429084293,"data":"   Compiling itoa v1.0.19\n"}
+,{"stream_name":"stdout","time":109.429086435,"data":"   Compiling xtask v0.1.0 (/tmp/hearth/xtask)\n"}
+,{"stream_name":"stdout","time":109.429088657,"data":"   Compiling hearth-frontend v0.1.0 (/tmp/hearth/crates/hearth-frontend)\n"}
+,{"stream_name":"stdout","time":109.429090914,"data":"   Compiling hearth-bench v0.1.0 (/tmp/hearth/crates/hearth-bench)\n"}
+,{"stream_name":"stdout","time":109.42909313,"data":"   Compiling hearthc v0.1.0 (/tmp/hearth/crates/hearthc)\n"}
+,{"stream_name":"stdout","time":109.429095332,"data":"    Finished `release` profile [optimized] target(s) in 38.40s\n"}
+,{"stream_name":"stdout","time":109.429098768,"data":"     Running unittests src/lib.rs (target/release/build/hearth-abi/b13035553afde302/out/hearth_abi-b13035553afde302)\n"}
+,{"stream_name":"stdout","time":109.429101115,"data":"\n"}
+,{"stream_name":"stdout","time":109.429103245,"data":"running 40 tests\n"}
+,{"stream_name":"stdout","time":109.42910551,"data":"test abi_tests::block_count_covers_partial_blocks ... ok\n"}
+,{"stream_name":"stdout","time":109.429110087,"data":"test declare::tests::a_declaration_with_declarators ... ok\n"}
+,{"stream_name":"stdout","time":109.429112415,"data":"test declare::tests::a_function_definition ... ok\n"}
+,{"stream_name":"stdout","time":109.429114654,"data":"test declare::tests::a_parenthesized_name_is_a_typedef_s_parameter_list_only_for_a_typedef ... ok\n"}
+,{"stream_name":"stdout","time":109.429116979,"data":"test declare::tests::a_pointer_to_an_array_and_an_array_of_pointers ... ok\n"}
+,{"stream_name":"stdout","time":109.4291192,"data":"test declare::tests::a_struct_with_bit_fields_and_its_variable ... ok\n"}
+,{"stream_name":"stdout","time":109.429121437,"data":"test declare::tests::the_keywords_spelled_as_identifiers ... ok\n"}
+,{"stream_name":"stdout","time":109.42912363,"data":"test declare::tests::the_old_style_and_the_errors ... ok\n"}
+,{"stream_name":"stdout","time":109.429125799,"data":"test expr::tests::constants_read_as_c_reads_them ... ok\n"}
+,{"stream_name":"stdout","time":109.429127982,"data":"test expr::tests::expressions_read_by_precedence ... ok\n"}
+,{"stream_name":"stdout","time":109.429130161,"data":"test expr::tests::integer_constant_expressions_evaluate ... ok\n"}
+,{"stream_name":"stdout","time":109.429132359,"data":"test expr::tests::the_errors_of_reading ... ok\n"}
+,{"stream_name":"stdout","time":109.42913454,"data":"test lex_state::tests::a_backslash_inside_a_block_comment_remembers_a_splice ... ok\n"}
+,{"stream_name":"stdout","time":109.429136799,"data":"test expr::tests::a_cast_a_sizeof_and_a_compound_literal_name_their_type ... ok\n"}
+,{"stream_name":"stdout","time":109.429139025,"data":"test lex_state::tests::a_file_start_enters_the_normal_state ... ok\n"}
+,{"stream_name":"stdout","time":109.42914138,"data":"test lex_state::tests::composed_functions_agree_with_stepping ... ok\n"}
+,{"stream_name":"stdout","time":109.429143719,"data":"test lex_state::tests::composition_is_associative_and_identity_neutral ... ok\n"}
+,{"stream_name":"stdout","time":109.429146,"data":"test lex_state::tests::every_byte_function_is_well_formed ... ok\n"}
+,{"stream_name":"stdout","time":109.429148211,"data":"test lex_state::tests::line_start_effects_compose_like_stepping ... ok\n"}
+,{"stream_name":"stdout","time":109.429150405,"data":"test lex_state::tests::the_step_effect_table_agrees_with_the_functions ... ok\n"}
+,{"stream_name":"stdout","time":109.42915269,"data":"test pp::directive::tests::every_kind_round_trips_through_its_code ... ok\n"}
+,{"stream_name":"stdout","time":109.429154889,"data":"test pp::hide::tests::a_set_holds_its_names_once_in_order ... ok\n"}
+,{"stream_name":"stdout","time":109.429157154,"data":"test pp::hide::tests::a_storage_too_short_for_a_set_is_reported ... ok\n"}
+,{"stream_name":"stdout","time":109.429159354,"data":"test pp::hide::tests::a_union_is_a_set_that_already_holds_the_names_otherwise_a_new_one ... ok\n"}
+,{"stream_name":"stdout","time":109.429161601,"data":"test pp::hide::tests::an_intersection_holds_what_both_hold ... ok\n"}
+,{"stream_name":"stdout","time":109.429163805,"data":"test tests::keyword_lookup_matches_table ... ok\n"}
+,{"stream_name":"stdout","time":109.429166054,"data":"test tests::punctuator_names_are_complete ... ok\n"}
+,{"stream_name":"stdout","time":109.429168329,"data":"test tests::punctuator_predicates ... ok\n"}
+,{"stream_name":"stdout","time":109.429170492,"data":"test tests::token_is_sixteen_bytes ... ok\n"}
+,{"stream_name":"stdout","time":109.429172647,"data":"test tokenizer::tests::a_comment_at_the_start_of_a_line_keeps_the_next_token_first ... ok\n"}
+,{"stream_name":"stdout","time":109.4291752,"data":"test tokenizer::tests::comments_produce_no_tokens_and_literals_end_at_newlines ... ok\n"}
+,{"stream_name":"stdout","time":109.429179581,"data":"test tokenizer::tests::decrement_and_increment_are_distinct ... ok\n"}
+,{"stream_name":"stdout","time":109.429181929,"data":"test tokenizer::tests::digraphs_and_longest_punctuators ... ok\n"}
+,{"stream_name":"stdout","time":109.429184112,"data":"test tokenizer::tests::keyword_hash_separates_every_keyword_from_other_words ... ok\n"}
+,{"stream_name":"stdout","time":109.429186353,"data":"test tokenizer::tests::keyword_lookup_covers_all_lengths ... ok\n"}
+,{"stream_name":"stdout","time":109.429188549,"data":"test tokenizer::tests::splices_join_tokens_and_count_lines ... ok\n"}
+,{"stream_name":"stdout","time":109.429190742,"data":"test tokenizer::tests::unknown_bytes_become_unknown_tokens ... ok\n"}
+,{"stream_name":"stdout","time":109.429192959,"data":"test types::tests::bit_fields_follow_gcc ... ok\n"}
+,{"stream_name":"stdout","time":109.42919514,"data":"test types::tests::members_and_unions_follow_the_abi ... ok\n"}
+,{"stream_name":"stdout","time":109.429197334,"data":"test types::tests::packed_leaves_no_padding ... ok\n"}
+,{"stream_name":"stdout","time":109.429199529,"data":"\n"}
+,{"stream_name":"stdout","time":109.42920178,"data":"test result: ok. 40 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n"}
+,{"stream_name":"stdout","time":109.429204055,"data":"\n"}
+,{"stream_name":"stdout","time":109.429206165,"data":"     Running unittests src/lib.rs (target/release/build/hearth-bench/0ed54aff3f7d4f4b/out/hearth_bench-0ed54aff3f7d4f4b)\n"}
+,{"stream_name":"stdout","time":109.429208469,"data":"\n"}
+,{"stream_name":"stdout","time":109.429210536,"data":"running 0 tests\n"}
+,{"stream_name":"stdout","time":109.429212659,"data":"\n"}
+,{"stream_name":"stdout","time":109.429214699,"data":"test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n"}
+,{"stream_name":"stdout","time":109.429216948,"data":"\n"}
+,{"stream_name":"stdout","time":109.429219022,"data":"     Running unittests src/main.rs (target/release/build/hearth-bench/ad7379b334d86dbd/out/hearth_bench-ad7379b334d86dbd)\n"}
+,{"stream_name":"stdout","time":109.42922131,"data":"\n"}
+,{"stream_name":"stdout","time":109.429223383,"data":"running 2 tests\n"}
+,{"stream_name":"stdout","time":109.429225494,"data":"test tests::input_specification_defaults_and_suffixes ... ok\n"}
+,{"stream_name":"stdout","time":109.429227701,"data":"test tests::mismatch_count_covers_values_and_lengths ... ok\n"}
+,{"stream_name":"stdout","time":109.429229899,"data":"\n"}
+,{"stream_name":"stdout","time":109.429231946,"data":"test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n"}
+,{"stream_name":"stdout","time":109.429234189,"data":"\n"}
+,{"stream_name":"stdout","time":109.429265227,"data":"     Running unittests src/lib.rs (target/release/build/hearth-frontend/1d47b553d21c8b87/out/hearth_frontend-1d47b553d21c8b87)\n"}
+,{"stream_name":"stdout","time":109.429272457,"data":"\n"}
+,{"stream_name":"stdout","time":109.429276247,"data":"running 37 tests\n"}
+,{"stream_name":"stdout","time":109.429280158,"data":"test lex::tests::equal_streams_match ... ok\n"}
+,{"stream_name":"stdout","time":109.429283558,"data":"test lex::tests::length_difference_is_a_mismatch ... ok\n"}
+,{"stream_name":"stdout","time":109.42929218,"data":"test lex::tests::mismatch_reports_first_difference ... ok\n"}
+,{"stream_name":"stdout","time":109.429294634,"data":"test lex::tests::reported_names_match_the_entry_symbols ... ok\n"}
+,{"stream_name":"stdout","time":109.429296858,"data":"test model::tests::a_chunk_without_plain_whitespace_owns_nothing ... ok\n"}
+,{"stream_name":"stdout","time":109.429307352,"data":"test model::tests::a_safe_point_knows_whether_the_next_token_starts_a_line ... ok\n"}
+,{"stream_name":"stdout","time":109.429309747,"data":"test model::tests::block_functions_are_the_composition_of_their_chunks ... ok\n"}
+,{"stream_name":"stdout","time":109.429311949,"data":"test model::tests::empty_input_has_one_chunk_that_owns_nothing ... ok\n"}
+,{"stream_name":"stdout","time":109.429314665,"data":"test model::tests::comparison_names_the_array_and_index ... ok\n"}
+,{"stream_name":"stdout","time":109.429316909,"data":"test model::tests::newlines_are_counted_per_chunk ... ok\n"}
+,{"stream_name":"stdout","time":109.429319106,"data":"test model::tests::regions_account_for_every_reference_token_exactly_once ... ok\n"}
+,{"stream_name":"stdout","time":109.429321337,"data":"test model::tests::whitespace_inside_comments_and_strings_is_not_a_safe_point ... ok\n"}
+,{"stream_name":"stdout","time":109.429323584,"data":"test pp::tests::a_warning_directive_is_reported_and_skipped ... ok\n"}
+,{"stream_name":"stdout","time":109.429325784,"data":"test model::tests::safe_position_prefixes_cross_blocks_by_their_largest_value ... ok\n"}
+,{"stream_name":"stdout","time":109.429328044,"data":"test pp::tests::builtins ... ok\n"}
+,{"stream_name":"stdout","time":109.429330202,"data":"test pp::tests::conditional_structure_errors ... ok\n"}
+,{"stream_name":"stdout","time":109.429332405,"data":"test pp::tests::hide_sets_follow_the_closing_parenthesis ... ok\n"}
+,{"stream_name":"stdout","time":109.429334622,"data":"test pp::tests::pasting_and_stringizing ... ok\n"}
+,{"stream_name":"stdout","time":109.429336817,"data":"test pp::tests::errors_are_reported ... ok\n"}
+,{"stream_name":"stdout","time":109.429338985,"data":"test reference::tests::a_comment_at_the_start_of_a_line_keeps_the_next_token_first ... ok\n"}
+,{"stream_name":"stdout","time":109.429341274,"data":"test reference::tests::comments_are_dropped ... ok\n"}
+,{"stream_name":"stdout","time":109.42934347,"data":"test pp::tests::variadic_macros ... ok\n"}
+,{"stream_name":"stdout","time":109.42934561,"data":"test pp::tests::standard_example_3 ... ok\n"}
+,{"stream_name":"stdout","time":109.429347775,"data":"test reference::tests::digraphs_map_to_their_punctuators ... ok\n"}
+,{"stream_name":"stdout","time":109.429349986,"data":"test reference::tests::empty_input_has_no_tokens ... ok\n"}
+,{"stream_name":"stdout","time":109.429352171,"data":"test reference::tests::first_token_on_line_is_flagged ... ok\n"}
+,{"stream_name":"stdout","time":109.429354365,"data":"test reference::tests::keywords_are_classified ... ok\n"}
+,{"stream_name":"stdout","time":109.429356559,"data":"test reference::tests::line_splices_join_tokens ... ok\n"}
+,{"stream_name":"stdout","time":109.429358777,"data":"test reference::tests::literals_keep_escapes_and_splices ... ok\n"}
+,{"stream_name":"stdout","time":109.429360969,"data":"test reference::tests::longest_punctuators_win ... ok\n"}
+,{"stream_name":"stdout","time":109.429363175,"data":"test reference::tests::preprocessing_numbers_accept_exponent_signs ... ok\n"}
+,{"stream_name":"stdout","time":109.429365417,"data":"test reference::tests::spliced_newline_does_not_start_a_line ... ok\n"}
+,{"stream_name":"stdout","time":109.429368844,"data":"test reference::tests::splices_with_crlf_are_recognised ... ok\n"}
+,{"stream_name":"stdout","time":109.429371154,"data":"test reference::tests::token_offsets_and_lengths_are_physical ... ok\n"}
+,{"stream_name":"stdout","time":109.429373389,"data":"test reference::tests::unknown_bytes_become_unknown_tokens ... ok\n"}
+,{"stream_name":"stdout","time":109.429375652,"data":"test reference::tests::unterminated_literal_ends_at_newline ... ok\n"}
+,{"stream_name":"stdout","time":109.42938001,"data":"test staging::tests::a_staging_buffer_grows_carries_copies_both_ways_and_takes_its_buffer_back ... FAILED\n"}
+,{"stream_name":"stdout","time":109.429382455,"data":"\n"}
+,{"stream_name":"stdout","time":109.429384546,"data":"failures:\n"}
+,{"stream_name":"stdout","time":109.429386736,"data":"\n"}
+,{"stream_name":"stdout","time":109.429388802,"data":"---- staging::tests::a_staging_buffer_grows_carries_copies_both_ways_and_takes_its_buffer_back stdout ----\n"}
+,{"stream_name":"stdout","time":109.429391097,"data":"\n"}
+,{"stream_name":"stdout","time":109.429393225,"data":"thread 'staging::tests::a_staging_buffer_grows_carries_copies_both_ways_and_takes_its_buffer_back' (1352) panicked at crates/hearth-frontend/src/staging.rs:172:9:\n"}
+,{"stream_name":"stdout","time":109.429395965,"data":"assertion `left == right` failed: no growth, no lock\n"}
+,{"stream_name":"stdout","time":109.429398216,"data":"  left: 5.688µs\n"}
+,{"stream_name":"stdout","time":109.429401112,"data":" right: 0ns\n"}
+,{"stream_name":"stdout","time":109.429403316,"data":"note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"}
+,{"stream_name":"stdout","time":109.429405567,"data":"\n"}
+,{"stream_name":"stdout","time":109.4294076,"data":"\n"}
+,{"stream_name":"stdout","time":109.42940965,"data":"failures:\n"}
+,{"stream_name":"stdout","time":109.429411771,"data":"    staging::tests::a_staging_buffer_grows_carries_copies_both_ways_and_takes_its_buffer_back\n"}
+,{"stream_name":"stdout","time":109.429414007,"data":"\n"}
+,{"stream_name":"stdout","time":109.429416092,"data":"test result: FAILED. 36 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.11s\n"}
+,{"stream_name":"stdout","time":109.42941835,"data":"\n"}
+,{"stream_name":"stdout","time":109.429420447,"data":"error: test failed, to rerun pass `-p hearth-frontend --lib`\n"}
+,{"stream_name":"stdout","time":109.429422659,"data":"\n"}
+,{"stream_name":"stdout","time":109.429424737,"data":"\n"}
+,{"stream_name":"stdout","time":109.430157039,"data":"[hearth 18:35:42] done: ok=False in 108.0s\n"}
+,{"stream_name":"stderr","time":111.85887144,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":111.858896075,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":112.211673908,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":112.211697978,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":114.433957419,"data":"[NbConvertApp] Converting notebook __script__.ipynb to html\n"}
+,{"stream_name":"stderr","time":115.62170241,"data":"[NbConvertApp] Writing 399347 bytes to __results__.html\n"}
+]

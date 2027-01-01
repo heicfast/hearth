@@ -168,20 +168,26 @@ mod tests {
         let three: PinnedSlice<u32> = staging.receive(&context, &device, 3).expect("three elements");
         assert_eq!(&*three, &[1, 2, 3]);
         assert!(staging.locked() > Duration::ZERO, "a growth locks pages");
-        assert_eq!(staging.receive(&context, &device, 3).expect("three elements").len(), 3);
-        assert_eq!(staging.locked(), Duration::ZERO, "no growth, no lock");
+        // While `three` is out the slot holds nothing: a second copy locks a buffer
+        // of its own, and leaves the first slice as it was.
+        let again = staging.receive(&context, &device, 3).expect("three elements");
+        assert_eq!(&*again, &[1, 2, 3]);
+        assert!(staging.locked() > Duration::ZERO, "a copy beside a slice still out locks pages");
+        drop(again);
+        drop(three);
+        let three = staging.receive(&context, &device, 3).expect("three elements");
+        assert_eq!(staging.locked(), Duration::ZERO, "the buffer taken back needs no lock");
         drop(three);
         let six = staging.receive(&context, &device, 6).expect("six elements");
         assert_eq!(&*six, &[1, 2, 3, 4, 5, 6]);
         drop(six);
         let two = staging.receive(&context, &device, 2).expect("two elements");
         assert_eq!(&*two, &[1, 2]);
+        drop(two);
         staging.upload_from(&context, &[7, 8, 10], &device).expect("an upload through the buffer");
         let mut read = [0u32; 3];
         device.download_prefix(&mut read).expect("a download");
         assert_eq!(read, [7, 8, 10]);
-        assert_eq!(&*two, &[1, 2], "a copy leaves the slices already out as they were");
-        drop(two);
         let four = staging.receive(&context, &device, 4).expect("four elements");
         assert_eq!(&*four, &[7, 8, 10, 4]);
         assert_eq!(staging.locked(), Duration::ZERO, "four fit in six");
