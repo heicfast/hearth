@@ -77,6 +77,7 @@ struct Scratch {
     chunks: u32,
     source: DeviceBuffer<u8>,
     chunk_func: DeviceBuffer<u64>,
+    chunk_func_prefix: DeviceBuffer<u64>,
     chunk_newlines: DeviceBuffer<u32>,
     chunk_safe: DeviceBuffer<u32>,
     chunk_safe_prefix: DeviceBuffer<u32>,
@@ -106,6 +107,7 @@ impl Scratch {
             chunks: 0,
             source: context.alloc::<u8>(1)?,
             chunk_func: context.alloc::<u64>(1)?,
+            chunk_func_prefix: context.alloc::<u64>(1)?,
             chunk_newlines: context.alloc::<u32>(1)?,
             chunk_safe: context.alloc::<u32>(1)?,
             chunk_safe_prefix: context.alloc::<u32>(1)?,
@@ -145,6 +147,7 @@ impl Scratch {
             self.chunks = chunks;
             let (c, b) = (chunks as usize, blocks as usize);
             self.chunk_func = context.alloc::<u64>(c)?;
+            self.chunk_func_prefix = context.alloc::<u64>(c)?;
             self.chunk_newlines = context.alloc::<u32>(c)?;
             self.chunk_safe = context.alloc::<u32>(c)?;
             self.chunk_safe_prefix = context.alloc::<u32>(c)?;
@@ -192,6 +195,7 @@ impl Scratch {
             token_count: self.counters.as_ptr(),
             status: unsafe { self.counters.as_ptr().add(1) },
             chunk_func: self.chunk_func.as_ptr(),
+            chunk_func_prefix: self.chunk_func_prefix.as_ptr(),
             chunk_newlines: self.chunk_newlines.as_ptr(),
             chunk_safe: self.chunk_safe.as_ptr(),
             chunk_safe_prefix: self.chunk_safe_prefix.as_ptr(),
@@ -341,6 +345,9 @@ pub struct GpuLexer {
 #[derive(Debug)]
 pub struct StageDiagnostics {
     pub chunk_func: Vec<u64>,
+    /// `hearth_lex_scan_chunks`: composition of the chunk functions before each chunk
+    /// in its block.
+    pub chunk_func_prefix: Vec<u64>,
     pub block_func: Vec<u64>,
     pub block_func_prefix: Vec<u64>,
     pub chunk_newlines: Vec<u32>,
@@ -417,12 +424,26 @@ impl GpuLexer {
         Ok(results)
     }
 
+    /// The tokens of the input lexed last, as they lie on the device; the first as
+    /// many as the output holds are the tokens. Valid until the next call to `lex`,
+    /// `lex_slab`, `bench` or `bench_slab`; the caller must not write through it.
+    pub fn device_tokens(&self) -> *const Token {
+        self.scratch.tokens.as_ptr()
+    }
+
+    /// The source of the input prepared last, as it lies on the device. Valid as long
+    /// as [`Self::device_tokens`].
+    pub fn device_source(&self) -> *const u8 {
+        self.scratch.source.as_ptr()
+    }
+
     /// Downloads the arrays of the input prepared last. The last launch must have
     /// completed.
     pub fn diagnostics(&self) -> Result<StageDiagnostics> {
         let blocks = LexParams::block_count(self.chunks) as usize;
         let chunks = self.chunks as usize;
         let mut chunk_func = vec![0; chunks];
+        let mut chunk_func_prefix = vec![0; chunks];
         let mut block_func = vec![0; blocks];
         let mut block_func_prefix = vec![0; blocks];
         let mut chunk_newlines = vec![0; chunks];
@@ -440,6 +461,7 @@ impl GpuLexer {
         let mut counters = [0; 2];
         self.scratch.file_exit.download_prefix(&mut file_exit)?;
         self.scratch.chunk_func.download_prefix(&mut chunk_func)?;
+        self.scratch.chunk_func_prefix.download_prefix(&mut chunk_func_prefix)?;
         self.scratch.block_func.download_prefix(&mut block_func)?;
         self.scratch.block_func_prefix.download_prefix(&mut block_func_prefix)?;
         self.scratch.chunk_newlines.download_prefix(&mut chunk_newlines)?;
@@ -456,6 +478,7 @@ impl GpuLexer {
         self.scratch.counters.download(&mut counters)?;
         Ok(StageDiagnostics {
             chunk_func,
+            chunk_func_prefix,
             block_func,
             block_func_prefix,
             chunk_newlines,

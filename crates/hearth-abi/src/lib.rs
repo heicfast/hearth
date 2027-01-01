@@ -424,6 +424,9 @@ pub struct LexParams {
     pub status: *mut u32,
     /// Scratch, `chunk_count` entries: transition function of each chunk.
     pub chunk_func: *mut u64,
+    /// Scratch, `chunk_count` entries: composition of the chunk functions before
+    /// each chunk in its block.
+    pub chunk_func_prefix: *mut u64,
     /// Scratch, `chunk_count` entries: newlines in each chunk.
     pub chunk_newlines: *mut u32,
     /// Scratch, `chunk_count` entries: last safe byte of each chunk, or `LEX_NO_SAFE_POINT`.

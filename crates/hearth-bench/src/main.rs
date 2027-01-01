@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 use clap::{Parser, Subcommand};
 use hearth_frontend::BenchRun;
 use hearth_frontend::{
-    GpuLexer, Slab, compare_stages, first_mismatch, model_slab, model_stages, reference, reference_of_slab,
+    GpuLexer, GpuPreprocessor, Slab, compare_decode, compare_stages, first_mismatch, model_slab, model_stages,
+    reference, reference_of_slab,
 };
 use serde::Serialize;
 
@@ -89,8 +90,38 @@ enum Command {
         #[arg(long, default_value_t = 1000)]
         warmup_ms: u64,
     },
+    /// Lex the files as one slab, decode their directives on the GPU and compare the
+    /// decoding with the host's.
+    PpDecode {
+        /// Source files, in the given order.
+        #[arg(long = "input", required = true, num_args = 1..)]
+        inputs: Vec<PathBuf>,
+    },
     /// Describe the GPU and the kernel module without running anything.
     Info,
+}
+
+#[derive(Serialize)]
+struct DecodeReport {
+    schema: u32,
+    files: Vec<DecodeFile>,
+    directives: usize,
+    /// Differences from the host's decoding, at most sixteen, and their number.
+    differences: Vec<String>,
+    difference_count: usize,
+    /// Wall time of the lexer's and the directive pass's kernels with their
+    /// transfers, in nanoseconds.
+    lex_ns: SingleCall,
+    decode_ns: SingleCall,
+    ok: bool,
+}
+
+#[derive(Serialize)]
+struct DecodeFile {
+    path: String,
+    bytes: usize,
+    /// Directives of the file as the device decoded them.
+    directives: usize,
 }
 
 #[derive(Serialize)]
@@ -173,6 +204,7 @@ struct InputResult {
 #[derive(Serialize)]
 struct StageArrays {
     chunk_func: Vec<String>,
+    chunk_func_prefix: Vec<String>,
     block_func: Vec<String>,
     block_func_prefix: Vec<String>,
     chunk_newlines: Vec<u32>,
@@ -200,6 +232,7 @@ impl From<hearth_frontend::StageDiagnostics> for StageArrays {
         let head = |values: Vec<u32>| values.into_iter().take(ARRAY_RECORD_LIMIT).collect::<Vec<_>>();
         Self {
             chunk_func: hex(&run.chunk_func),
+            chunk_func_prefix: hex(&run.chunk_func_prefix),
             block_func: hex(&run.block_func),
             block_func_prefix: hex(&run.block_func_prefix),
             chunk_newlines: head(run.chunk_newlines),
@@ -479,7 +512,10 @@ fn input_spec(spec: &str, default_tile: usize) -> Result<(PathBuf, usize), Box<d
 /// than hidden.
 fn stage_differences(lexer: &mut GpuLexer, source: &[u8]) -> Vec<String> {
     match lexer.diagnostics() {
-        Ok(run) => compare_stages(&run, &model_stages(source)).iter().map(ToString::to_string).collect(),
+        Ok(run) => match model_stages(source) {
+            Ok(model) => compare_stages(&run, &model).iter().map(ToString::to_string).collect(),
+            Err(error) => vec![format!("model unavailable: {error}")],
+        },
         Err(error) => vec![format!("diagnostics unavailable: {error}")],
     }
 }
@@ -649,9 +685,69 @@ fn slab(cli: &Cli) -> Result<SlabReport, Box<dyn std::error::Error>> {
     })
 }
 
+/// Lexes the files as one slab, runs the directive pass and compares it with the host.
+fn pp_decode(cli: &Cli) -> Result<DecodeReport, Box<dyn std::error::Error>> {
+    let Command::PpDecode { inputs } = &cli.command else {
+        return Err("not a pp-decode command".into());
+    };
+    let sources = inputs.iter().map(std::fs::read).collect::<Result<Vec<_>, _>>()?;
+    let borrowed = sources.iter().map(Vec::as_slice).collect::<Vec<_>>();
+    let (context, module) = hearth_gpu::open_device(cli.device)?;
+    let mut preprocessor = GpuPreprocessor::new(&context, &module)?;
+    let started = Instant::now();
+    let decoded = preprocessor.decode(&borrowed)?;
+    let decode_total = started.elapsed();
+    let differences =
+        compare_decode(&decoded, &borrowed).map_err(|error| format!("host decoding failed: {error:?}"))?;
+    let mut files = Vec::new();
+    for (f, path) in inputs.iter().enumerate() {
+        let first = decoded.tokens.partition_point(|token| token.off < decoded.slab.starts[f]);
+        let directives = decoded.directives.iter().filter(|record| record.hash as usize >= first).count();
+        files.push(DecodeFile { path: path.display().to_string(), bytes: borrowed[f].len(), directives });
+    }
+    Ok(DecodeReport {
+        schema: 1,
+        files,
+        directives: decoded.directives.len(),
+        difference_count: differences.len(),
+        differences: differences.iter().take(16).map(ToString::to_string).collect(),
+        lex_ns: SingleCall {
+            upload_ns: nanos(decoded.timing.upload),
+            kernels_ns: nanos(decoded.timing.kernels),
+            download_ns: nanos(decoded.timing.download),
+            total_ns: nanos(decoded.timing.total),
+        },
+        decode_ns: SingleCall {
+            upload_ns: 0,
+            kernels_ns: nanos(decoded.timing.kernels),
+            download_ns: nanos(decoded.timing.download),
+            total_ns: nanos(decode_total),
+        },
+        ok: differences.is_empty(),
+    })
+}
+
 fn main() -> std::process::ExitCode {
     let cli = Cli::parse();
     let json_path = cli.json.clone();
+    if let Command::PpDecode { .. } = cli.command {
+        let report = match pp_decode(&cli) {
+            Ok(report) => report,
+            Err(error) => return failure(error),
+        };
+        let ok = report.ok;
+        let json = match serde_json::to_string_pretty(&report) {
+            Ok(json) => json,
+            Err(error) => return failure(error),
+        };
+        println!("{json}");
+        if let Some(path) = json_path
+            && let Err(error) = std::fs::write(&path, json.as_bytes())
+        {
+            return failure(error);
+        }
+        return if ok { std::process::ExitCode::SUCCESS } else { std::process::ExitCode::FAILURE };
+    }
     if let Command::Slab { .. } = cli.command {
         let report = match slab(&cli) {
             Ok(report) => report,

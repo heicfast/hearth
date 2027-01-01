@@ -14,6 +14,9 @@ use hearth_abi::{LEX_BLOCK, LEX_CHUNK, LEX_NO_SAFE_POINT, LexParams, lex_state};
 pub struct StageModel {
     /// `hearth_lex_scan_chunks`: transition function of each chunk, four bits per state.
     pub chunk_func: Vec<u64>,
+    /// `hearth_lex_scan_chunks`: composition of the chunk functions before each chunk
+    /// in its block.
+    pub chunk_func_prefix: Vec<u64>,
     /// `hearth_lex_scan_chunks`: newline bytes per chunk.
     pub chunk_newlines: Vec<u32>,
     /// `hearth_lex_scan_chunks`: transition function of each block's chunks.
@@ -85,9 +88,9 @@ fn compose_prefixes(functions: &[u64]) -> Vec<u64> {
     prefixes
 }
 
-/// Computes the arrays for one file.
-pub fn model_stages(src: &[u8]) -> StageModel {
-    model_slab(&Slab { bytes: src.to_vec(), starts: vec![0] })
+/// Computes the arrays for one file, laid out as the lexer lays out a single file.
+pub fn model_stages(src: &[u8]) -> Result<StageModel, crate::lex::Error> {
+    Ok(model_slab(&Slab::new(&[src])?))
 }
 
 /// Computes the arrays for the files laid out in `slab`.
@@ -99,6 +102,7 @@ pub fn model_slab(slab: &Slab) -> StageModel {
     let tokens = reference_of_slab(slab);
 
     let mut chunk_func = vec![lex_state::IDENTITY; chunks];
+    let mut chunk_func_prefix = vec![lex_state::IDENTITY; chunks];
     let mut chunk_newlines = vec![0; chunks];
     let mut chunk_safe = vec![LEX_NO_SAFE_POINT; chunks];
     let mut chunk_first = vec![0u32; chunks];
@@ -129,6 +133,14 @@ pub fn model_slab(slab: &Slab) -> StageModel {
             chunk_func[c as usize] = lex_state::then(lex_state::FILE_START, chunk_func[c as usize]);
         }
         effects[c as usize] = effect;
+    }
+    for (block, prefixes) in chunk_func.chunks(LEX_BLOCK as usize).zip(chunk_func_prefix.chunks_mut(LEX_BLOCK as usize))
+    {
+        let mut running = lex_state::IDENTITY;
+        for (function, prefix) in block.iter().zip(prefixes.iter_mut()) {
+            *prefix = running;
+            running = lex_state::then(running, *function);
+        }
     }
     if let Some(last) = chunk_safe.last_mut() {
         *last = len;
@@ -236,6 +248,7 @@ pub fn model_slab(slab: &Slab) -> StageModel {
     StageModel {
         file_exit,
         chunk_func,
+        chunk_func_prefix,
         chunk_newlines,
         block_func,
         block_func_prefix,
@@ -297,8 +310,9 @@ const PER_ARRAY_LIMIT: usize = 8;
 /// means every kernel produced the modelled values.
 pub fn compare_stages(run: &crate::lex::StageDiagnostics, model: &StageModel) -> Vec<StageMismatch> {
     let counts = |values: &[u32]| values.iter().copied().map(u64::from).collect::<Vec<_>>();
-    let arrays: [(&'static str, bool, Vec<u64>, Vec<u64>); 15] = [
+    let arrays: [(&'static str, bool, Vec<u64>, Vec<u64>); 16] = [
         ("chunk_func", true, model.chunk_func.clone(), run.chunk_func.clone()),
+        ("chunk_func_prefix", true, model.chunk_func_prefix.clone(), run.chunk_func_prefix.clone()),
         ("chunk_newlines", false, counts(&model.chunk_newlines), counts(&run.chunk_newlines)),
         ("block_func", true, model.block_func.clone(), run.block_func.clone()),
         ("block_func_prefix", true, model.block_func_prefix.clone(), run.block_func_prefix.clone()),
@@ -346,8 +360,8 @@ mod tests {
         // Chunk 0 ends after a token on its line; chunk 1 after a comment that starts
         // its line; chunk 2 after a comment that spans lines, with no newline since.
         let src = b"x /* c */ y     \n/* d */        /* e\nf */  zzzzz  r";
-        let model = model_stages(src);
-        assert_eq!(model.chunk_safe, [15, 31, 42, 51]);
+        let model = model_stages(src).expect("model");
+        assert_eq!(model.chunk_safe, [15, 31, 42, 64]);
         let states: Vec<bool> =
             (0..3).map(|c| lex_state::LineStart::at_safe_point(model.block_first[0], model.chunk_first[c])).collect();
         assert_eq!(states, [false, true, true]);
@@ -358,9 +372,10 @@ mod tests {
         // 0..16: the comment and the string mask every space except those at 7, 9 and
         // 15; 16..17: `e` follows a space, so the final chunk reports the length.
         let src = b"/* a */ b \"c d\" e";
-        let model = model_stages(src);
-        assert_eq!(model.chunk_safe, vec![15, 17]);
-        assert_eq!(model.chunk_newlines, vec![0, 0]);
+        let model = model_stages(src).expect("model");
+        // The file is padded with newlines to the chunk boundary, as the lexer lays it out.
+        assert_eq!(model.chunk_safe, vec![15, 32]);
+        assert_eq!(model.chunk_newlines, vec![0, 15]);
     }
 
     #[test]
@@ -368,15 +383,15 @@ mod tests {
         // The only spaces of the first chunk are inside its comment; the final chunk
         // therefore owns the whole input: `ab`, `defghijk`, `x`.
         let src = b"ab/* c */defghijk x";
-        let model = model_stages(src);
-        assert_eq!(model.chunk_safe, vec![LEX_NO_SAFE_POINT, 19]);
+        let model = model_stages(src).expect("model");
+        assert_eq!(model.chunk_safe, vec![LEX_NO_SAFE_POINT, 32]);
         assert_eq!(model.chunk_tokens, vec![0, 3]);
     }
 
     #[test]
     fn block_functions_are_the_composition_of_their_chunks() {
         let src = b"/* a */ b \"c d\" e";
-        let model = model_stages(src);
+        let model = model_stages(src).expect("model");
         let composed = hearth_abi::lex_state::then(model.chunk_func[0], model.chunk_func[1]);
         assert_eq!(model.block_func, vec![composed]);
         assert_eq!(model.block_func_prefix, vec![hearth_abi::lex_state::IDENTITY]);
@@ -390,7 +405,7 @@ mod tests {
     #[test]
     fn regions_account_for_every_reference_token_exactly_once() {
         let src = b"int main(void) {\n\treturn x /* c */ + \"s\";\n}\n";
-        let model = model_stages(src);
+        let model = model_stages(src).expect("model");
         assert_eq!(model.chunk_tokens.iter().sum::<u32>() as usize, crate::reference::lex(src).len());
         assert_eq!(model.block_tokens, vec![model.chunk_tokens.iter().sum()]);
         assert_eq!(model.block_token_prefix, vec![0]);
@@ -399,8 +414,8 @@ mod tests {
     #[test]
     fn newlines_are_counted_per_chunk() {
         let src = b"aaa\naaaaaaaa\naaa\n"; // 16 bytes, then 4
-        let model = model_stages(src);
-        assert_eq!(model.chunk_newlines, vec![2, 1]);
+        let model = model_stages(src).expect("model");
+        assert_eq!(model.chunk_newlines, vec![2, 16]);
     }
 
     #[test]
@@ -409,22 +424,23 @@ mod tests {
         let mut src = vec![b'x'; 6000];
         src[10] = b' ';
         src[5000] = b' ';
-        let model = model_stages(&src);
-        let chunks = 6000u32.div_ceil(hearth_abi::LEX_CHUNK);
+        let model = model_stages(&src).expect("model");
+        // Sixteen bytes of padding follow the file: one chunk more.
+        let chunks = 6016u32.div_ceil(hearth_abi::LEX_CHUNK);
         let mut expected_chunk = vec![0u32; chunks as usize];
         // The prefix restarts in every block; chunk 312 holds the byte at 5000.
         expected_chunk[..256].fill(11);
         expected_chunk[312..].fill(5001);
-        *expected_chunk.last_mut().unwrap() = 6001;
+        *expected_chunk.last_mut().unwrap() = 6017;
         assert_eq!(model.chunk_safe_prefix, expected_chunk);
-        assert_eq!(model.block_safe_max, vec![11, 6001]);
+        assert_eq!(model.block_safe_max, vec![11, 6017]);
         assert_eq!(model.block_safe_prefix, vec![0, 11]);
     }
 
     #[test]
     fn empty_input_has_one_chunk_that_owns_nothing() {
-        let model = model_stages(b"");
-        assert_eq!(model.chunk_safe, vec![0]);
+        let model = model_stages(b"").expect("model");
+        assert_eq!(model.chunk_safe, vec![16]);
         assert_eq!(model.chunk_tokens, vec![0]);
         assert_eq!(model.block_tokens, vec![0]);
     }
@@ -432,6 +448,7 @@ mod tests {
     fn run_of(model: &super::StageModel) -> StageDiagnostics {
         StageDiagnostics {
             chunk_func: model.chunk_func.clone(),
+            chunk_func_prefix: model.chunk_func_prefix.clone(),
             block_func: model.block_func.clone(),
             block_func_prefix: model.block_func_prefix.clone(),
             chunk_newlines: model.chunk_newlines.clone(),
@@ -453,7 +470,7 @@ mod tests {
     #[test]
     fn comparison_names_the_array_and_index() {
         let src = b"int x; int y;";
-        let model = model_stages(src);
+        let model = model_stages(src).expect("model");
         assert!(compare_stages(&run_of(&model), &model).is_empty());
         let mut run = run_of(&model);
         run.chunk_tokens[0] += 1;

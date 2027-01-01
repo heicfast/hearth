@@ -217,6 +217,12 @@ def compare(env: dict, inputs: list[Path]) -> dict:
     return record
 
 
+def decode_ok(report: dict) -> bool:
+    """Whether the directive pass agreed with the host on every file. A report
+    without a difference count is malformed and raises."""
+    return report["difference_count"] == 0 and report["ok"]
+
+
 def slab_ok(report: dict) -> bool:
     """Whether a slab report found every file's tokens equal to the reference's, every
     intermediate array equal to the model's, and the expected warnings. A report
@@ -296,6 +302,14 @@ def main() -> int:
                     timeout=600,
                 )
                 summary["slab"] = json.loads(slab_json.read_text())
+                # The directive-decoding pass of stage 2 against the host's decoding.
+                decode_json = WORKING / "decode.json"
+                gpu_step(
+                    "decode",
+                    [bench, "--device", "0", "--trace", "--json", str(decode_json), "pp-decode", *inputs],
+                    timeout=600,
+                )
+                summary["decode"] = json.loads(decode_json.read_text())
 
         if mode == "bench":
             probes = ["--input", "tests/data/realistic.c:64", "--iterations", "20"]
@@ -325,6 +339,8 @@ def main() -> int:
         summary["ok"] = mode != "test" or bool(verification) and all(m == 0 for m in verification)
         if summary["ok"] and "slab" in summary:
             summary["ok"] = slab_ok(summary["slab"])
+        if summary["ok"] and "decode" in summary:
+            summary["ok"] = decode_ok(summary["decode"])
     except Exception:
         summary["ok"] = False
         summary["error"] = traceback.format_exc()

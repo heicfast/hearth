@@ -103,6 +103,21 @@ pub struct DirectiveRecord {
 /// The value of [`DirectiveRecord::variadic`] when a macro has no variable arguments.
 pub const VARIADIC_NONE: u8 = u8::MAX;
 
+impl DirectiveRecord {
+    /// A record before decoding: the null directive over no tokens.
+    pub const EMPTY: Self = DirectiveRecord {
+        hash: 0,
+        end: 0,
+        operands: 0,
+        body: 0,
+        kind: 0,
+        error: 0,
+        function_like: 0,
+        variadic: VARIADIC_NONE,
+        parameters: 0,
+    };
+}
+
 /// Why a `#define` line is malformed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]

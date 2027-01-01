@@ -201,6 +201,23 @@ class SlabOk(unittest.TestCase):
             self.session.slab_ok({"files": [{"path": "a.c"}]})
 
 
+class DecodeOk(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="hearth-decode-")
+        self.session = load_session(Path(self.tmp.name))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_agrees_only_without_differences(self):
+        self.assertTrue(self.session.decode_ok({"difference_count": 0, "ok": True}))
+        self.assertFalse(self.session.decode_ok({"difference_count": 3, "ok": False}))
+
+    def test_a_report_without_a_count_is_malformed(self):
+        with self.assertRaises(KeyError):
+            self.session.decode_ok({"ok": True})
+
+
 class ClockMonitor(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="hearth-clocks-")

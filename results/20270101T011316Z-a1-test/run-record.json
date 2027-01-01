@@ -1,0 +1,23 @@
+{
+ "run_id": "20270101T011316Z-a1-test",
+ "account": 1,
+ "username": "umar0x",
+ "commit": "593a556",
+ "snapshot_match": true,
+ "config": {
+  "mode": "test",
+  "inputs": [
+   "tests/data/boundary.c",
+   "tests/data/boundary_offsets.c",
+   "tests/data/comments_literals.c",
+   "tests/data/whitespace_runs.c"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "slab-region-clamp",
+  "commit": "593a556"
+ },
+ "status": "COMPLETE",
+ "wall_seconds": 159.7,
+ "runner_seconds": 245.0
+}

@@ -10,6 +10,7 @@
 #![feature(stdarch_nvptx)]
 
 pub mod lex;
+pub mod pp;
 pub mod simt;
 
 /// Kernels cannot unwind; a panic aborts the kernel with a device trap so that the host

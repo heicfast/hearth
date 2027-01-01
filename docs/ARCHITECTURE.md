@@ -114,6 +114,24 @@ benchmark compares with the device's after a run, for single files (`hearth-benc
 --verify`) and for a slab (`hearth-bench slab --verify`). See
 `docs/adr/0004-lexer-structure.md`.
 
+## Stage 2: preprocessor, pass A — directive decoding
+
+The lexer's tokens of the whole translation unit are decoded in three kernels
+(`hearth_pp_mark_directives`, `hearth_pp_scan_dir_blocks`, `hearth_pp_decode_directives`):
+one thread per token marks every `#` that starts a line and compacts the marks within
+its block; one block turns the counts into the list of directives in source order; one
+thread per directive then finds the end of the line (the next token that starts a line),
+classifies the directive by the hash of its word, and decodes a `#define` with the same
+decoder the host uses (`hearth_abi::pp::directive::decode_define`): whether it is
+function-like, its parameter names (stored in a slot of `MAX_PARAMS` tokens per
+directive, read back through token indices after the unit's own), the variadic parameter
+and the replacement list. A malformed `#define` is recorded, not raised: it is an error
+only where the walk reaches it in an active region, as in GCC.
+
+`hearth-bench pp-decode` compares the result with the host's `prepare` for every file,
+and the Kaggle test mode runs it. The passes that follow (the skeleton walk and the
+parallel expansion) are specified in `docs/adr/0005-preprocessor-structure.md`.
+
 ## Toolchain constraints
 
 Recorded in `docs/adr/0001-toolchain-split.md`: host code on stable Rust, device code on

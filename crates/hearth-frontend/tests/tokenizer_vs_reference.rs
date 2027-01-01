@@ -134,7 +134,7 @@ fn regions_walked_with_their_modelled_entry_state_reproduce_the_reference_tokens
         let path = entry.expect("directory entry").path();
         if path.extension().is_some_and(|e| e == "c") {
             let src = std::fs::read(&path).expect("readable corpus file");
-            let model = hearth_frontend::model_stages(&src);
+            let model = hearth_frontend::model_stages(&src).expect("model");
             let len = src.len() as u32;
             // The regions in source order, each walked as the emitting kernel walks
             // it: from after the previous safe point to the next one, entered with

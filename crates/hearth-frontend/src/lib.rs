@@ -4,6 +4,7 @@
 pub mod lex;
 pub mod model;
 pub mod pp;
+pub mod pp_gpu;
 pub mod reference;
 
 pub use lex::{
@@ -11,3 +12,4 @@ pub use lex::{
     first_mismatch,
 };
 pub use model::{StageMismatch, StageModel, compare_stages, model_slab, model_stages, reference_of_slab};
+pub use pp_gpu::{DecodeMismatch, GpuPreprocessor, compare_decode};

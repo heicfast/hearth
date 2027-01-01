@@ -4,7 +4,7 @@
 //! `status` unless documented otherwise. Scratch arrays are written by one kernel and
 //! read by the next; the host allocates them once per source slab.
 
-mod scan;
+pub(crate) mod scan;
 mod state;
 
 use crate::lex::scan::ScanItem as _;
@@ -68,6 +68,7 @@ pub extern "ptx-kernel" fn hearth_lex_scan_chunks(p: LexParams) {
         let lines = scan::block_scan(newlines);
         if active {
             *p.chunk_func.add(c as usize) = function;
+            *p.chunk_func_prefix.add(c as usize) = functions.exclusive;
             *p.chunk_newlines.add(c as usize) = newlines;
         }
         if thread_idx() == 0 {
@@ -332,18 +333,15 @@ pub extern "ptx-kernel" fn hearth_lex_scan_counts(p: LexParams) {
             base += LEX_BLOCK;
         }
         // The state after a file's last chunk: the blocks before its own, then the
-        // chunks of its own block up to its end.
+        // chunks of its own block before it.
         let mut base = 0;
         while base < p.file_count {
             let f = base + thread_idx();
             if f < p.file_count {
                 let end = if f + 1 < p.file_count { *p.file_starts.add(f as usize + 1) } else { p.len };
                 let last = (end - 1) / LEX_CHUNK;
-                let block = last / LEX_BLOCK;
-                let mut function = *p.block_func_prefix.add(block as usize);
-                for c in block * LEX_BLOCK..=last {
-                    function = state::then(function, *p.chunk_func.add(c as usize));
-                }
+                let function =
+                    state::then(*p.block_func_prefix.add((last / LEX_BLOCK) as usize), *p.chunk_func_prefix.add(last as usize));
                 *p.file_exit.add(f as usize) = state::apply(function, state::NORMAL);
             }
             base += LEX_BLOCK;

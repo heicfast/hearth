@@ -10,6 +10,7 @@ use crate::Token;
 /// Arguments of the directive-decoding kernels. The unit's tokens come from the lexer
 /// in slab order; every other array is written by one kernel and read by the next.
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct PpParams {
     pub src: *const u8,
     /// The unit's tokens, `token_count` of them.
@@ -22,7 +23,7 @@ pub struct PpParams {
     pub block_dirs: *mut u32,
     /// Scratch, one entry per block of tokens: exclusive prefix of `block_dirs`.
     pub block_dir_prefix: *mut u32,
-    /// Output, at most `token_count / 2` entries: the token index of each
+    /// Output, [`PpParams::max_directives`] entries: the token index of each
     /// directive's `#`, in source order.
     pub dir_hash: *mut u32,
     /// Output, as `dir_hash`: the decoded directive.
@@ -37,9 +38,10 @@ pub struct PpParams {
 impl PpParams {
     /// Threads per block of the decoding kernels.
     pub const BLOCK: u32 = 256;
-    /// The largest number of directives `token_count` tokens can hold.
+    /// The largest number of directives `token_count` tokens can hold: a directive
+    /// is a `#` that starts a line, and a line holds one.
     pub const fn max_directives(token_count: u32) -> u32 {
-        token_count.div_ceil(2)
+        token_count
     }
 }
 

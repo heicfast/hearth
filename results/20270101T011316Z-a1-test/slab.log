@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "files": [
+    {
+      "path": "tests/data/boundary.c",
+      "bytes": 4065,
+      "tokens": 397,
+      "mismatches": 0,
+      "mismatch_details": []
+    },
+    {
+      "path": "tests/data/boundary_offsets.c",
+      "bytes": 67752,
+      "tokens": 2144,
+      "mismatches": 0,
+      "mismatch_details": []
+    },
+    {
+      "path": "tests/data/comments_literals.c",
+      "bytes": 4880,
+      "tokens": 336,
+      "mismatches": 0,
+      "mismatch_details": []
+    },
+    {
+      "path": "tests/data/whitespace_runs.c",
+      "bytes": 11303,
+      "tokens": 156,
+      "mismatches": 0,
+      "mismatch_details": []
+    }
+  ],
+  "stage_differences": [],
+  "warnings": [
+    "UnterminatedComment { file: 0 }",
+    "UnterminatedComment { file: 2 }"
+  ],
+  "expected_warnings": [
+    "UnterminatedComment { file: 0 }",
+    "UnterminatedComment { file: 2 }"
+  ],
+  "single_call_ns": {
+    "upload_ns": 164610,
+    "kernels_ns": 695277,
+    "download_ns": 51145,
+    "total_ns": 911509
+  },
+  "samples_ns": [],
+  "kernels": [],
+  "ok": true
+}
