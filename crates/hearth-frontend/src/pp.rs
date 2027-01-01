@@ -44,6 +44,15 @@ pub trait Headers {
     fn resolve(&mut self, name: &str, angled: bool, from: Option<&str>, after: Option<&str>) -> Option<Header>;
 }
 
+/// A `#warning` directive that was reached in an active region.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Warning {
+    pub line: u32,
+    pub file: String,
+    /// The text after the directive's word.
+    pub text: String,
+}
+
 /// A resolved header.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Header {
@@ -346,6 +355,8 @@ pub struct HostContext {
     output: Vec<PpToken>,
     /// The results of argument expansions.
     arguments: Vec<PpToken>,
+    /// The `#warning` directives reached, in preprocessing order.
+    warnings: Vec<Warning>,
     counter: u32,
 }
 
@@ -368,6 +379,7 @@ impl HostContext {
             supported: Vec::new(),
             output: Vec::new(),
             arguments: Vec::new(),
+            warnings: Vec::new(),
             counter: 0,
         }
     }
@@ -448,6 +460,11 @@ impl HostContext {
     }
 
     /// The number of files the unit reached.
+    /// The `#warning` directives the preprocessing reached.
+    pub fn warnings(&self) -> &[Warning] {
+        &self.warnings
+    }
+
     pub fn file_count(&self) -> usize {
         self.files.len()
     }
@@ -673,9 +690,15 @@ impl HostContext {
                 DirectiveKind::Line if around => self.apply_line(directive.operands)?,
                 DirectiveKind::Pragma if around => self.files[file].once |= self.pragma_is_once(directive.operands),
                 DirectiveKind::Error if around => return Err(PpError::ErrorDirective { line }),
+                DirectiveKind::Warning if around => {
+                    let text = self.text_of(directive.operands);
+                    let file = self.files[file].name.clone();
+                    self.warnings.push(Warning { line, file, text });
+                }
                 // In an active region these have no effect on the token stream; in an
                 // inactive one nothing has.
-                DirectiveKind::Marker | DirectiveKind::Null | DirectiveKind::Warning => {}
+                DirectiveKind::Marker | DirectiveKind::Null => {}
+                DirectiveKind::Warning => {}
                 DirectiveKind::Error | DirectiveKind::Pragma => {}
                 DirectiveKind::Define
                 | DirectiveKind::Undef
@@ -1152,6 +1175,19 @@ mod tests {
             Some(PpError::ConditionalStructure { line: 1 })
         );
         assert_eq!(expand(&prepare(b"#error no\n").unwrap()).err(), Some(PpError::ErrorDirective { line: 1 }));
+    }
+
+    #[test]
+    fn a_warning_directive_is_reported_and_skipped() {
+        let source = b"#warning still here\n#if 0\n#warning never seen\n#endif\nint x;\n";
+        let files = HashMap::from([("file.c".to_string(), source.to_vec())]);
+        let (expansion, context) =
+            preprocess(Box::new(MemoryHeaders { files, directories: Vec::new() }), "file.c").unwrap();
+        assert_eq!(render(&expansion).trim(), "int x ;");
+        assert_eq!(
+            context.warnings(),
+            [Warning { line: 1, file: "file.c".to_string(), text: "still here".to_string() }]
+        );
         // A skipped region is not evaluated and its directives have no effect.
         assert_eq!(
             expand_source("#if 0\n#error no\n#define X 1\n#if undefined (\n#endif\n#endif\n#ifdef X\nint x;\n#endif\n"),
