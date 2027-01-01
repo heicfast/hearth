@@ -1,0 +1,163 @@
+{
+  "schema": 3,
+  "path": "/kaggle/working/sqlite-amalgamation-3470200/sqlite3.c",
+  "range": 1024,
+  "segments": 4104,
+  "tokens": 688156,
+  "walk_ns": 2971263633,
+  "variants": [
+    {
+      "max_registers": 0,
+      "workers": 10240,
+      "block": 256,
+      "packed": false,
+      "tasks": 4738,
+      "rounds": 4,
+      "differences": [],
+      "difference_count": 0,
+      "device_ns": {
+        "upload_ns": 62006233,
+        "kernels_ns": 180008984,
+        "download_ns": 94386517,
+        "total_ns": 341547714
+      },
+      "steady_ns": {
+        "upload_ns": 54115230,
+        "kernels_ns": 128887178,
+        "download_ns": 69471018,
+        "total_ns": 256691420
+      },
+      "init_ticks": 4184922639,
+      "expand_ticks": 149840533553,
+      "op_ticks": [
+        1976941752,
+        1194586987,
+        4826851684,
+        591779742,
+        1538808788,
+        464021521,
+        50730618,
+        91840562,
+        101802922,
+        53026262,
+        2323328,
+        101314007
+      ],
+      "ops": [
+        1065990,
+        432176,
+        341906,
+        467064,
+        1172436,
+        345476,
+        64002,
+        283886,
+        37333,
+        2828,
+        377,
+        106011
+      ],
+      "retries": 5,
+      "kernel": {
+        "registers": 255,
+        "local_bytes": 22960,
+        "shared_bytes": 0,
+        "max_threads_per_block": 256,
+        "blocks_per_multiprocessor": 1
+      },
+      "overflows": {
+        "failed": 5,
+        "work": 5
+      },
+      "heaviest_retried": {
+        "segment": 928,
+        "start": 97919,
+        "limit": 98198,
+        "expand_ticks": 89245350,
+        "tokens": 1934
+      },
+      "waves": [
+        {
+          "tasks": 4738,
+          "kept": 4650,
+          "retried": 5,
+          "retried_alone": 0,
+          "retried_tokens": 6474,
+          "largest_retried_tokens": 2241,
+          "tokens": 653654,
+          "arena_bytes": 28350,
+          "kernel_ns": 135350355,
+          "reports_ns": 901998,
+          "retries_ns": 66944549,
+          "host_ns": 12316629,
+          "alloc_ns": 9864481,
+          "gather_ns": 334460,
+          "packed_ns": 2965050,
+          "expand_ticks": 146222941826,
+          "max_expand_ticks": 140449146
+        },
+        {
+          "tasks": 83,
+          "kept": 83,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 28060,
+          "arena_bytes": 588,
+          "kernel_ns": 34842947,
+          "reports_ns": 17881,
+          "retries_ns": 2615,
+          "host_ns": 272283,
+          "alloc_ns": 57389,
+          "gather_ns": 22449,
+          "packed_ns": 191941,
+          "expand_ticks": 3584676110,
+          "max_expand_ticks": 47787093
+        },
+        {
+          "tasks": 3,
+          "kept": 3,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 1975,
+          "arena_bytes": 15,
+          "kernel_ns": 7300754,
+          "reports_ns": 13872,
+          "retries_ns": 888,
+          "host_ns": 197476,
+          "alloc_ns": 12672,
+          "gather_ns": 13502,
+          "packed_ns": 27940,
+          "expand_ticks": 29614245,
+          "max_expand_ticks": 9871415
+        },
+        {
+          "tasks": 1,
+          "kept": 1,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 482,
+          "arena_bytes": 5,
+          "kernel_ns": 2515778,
+          "reports_ns": 8587,
+          "retries_ns": 571,
+          "host_ns": 179428,
+          "alloc_ns": 9301,
+          "gather_ns": 10569,
+          "packed_ns": 17491,
+          "expand_ticks": 3301372,
+          "max_expand_ticks": 3301372
+        }
+      ],
+      "ok": true
+    }
+  ],
+  "differences": [],
+  "difference_count": 0,
+  "ok": true
+}

@@ -15,8 +15,8 @@ pub use lex::{
 };
 pub use model::{StageMismatch, StageModel, compare_stages, model_slab, model_stages, reference_of_slab};
 pub use pp_gpu::{
-    BLOCK, DecodeMismatch, Decoded, DeviceExpansion, GpuPreprocessor, Shape, Wave, compare_decode, device_shapes,
-    model_decode, walk_shapes,
+    BLOCK, DecodeMismatch, Decoded, DeviceExpansion, GpuPreprocessor, Heaviest, Shape, Wave, compare_decode,
+    device_shapes, model_decode, walk_shapes,
 };
 pub use pp_workers::{
     ExpandError, Layout, MAX_ROUNDS, NO_TOKEN, RETRY_WORKERS, Run, TaskOutput, WORKER_STACK, WORKERS, WorkerCapacity,

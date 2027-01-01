@@ -792,6 +792,18 @@ pub struct Wave {
     /// Over the wave's workers: the ticks spent expanding, and the most of one worker.
     pub expand_ticks: u128,
     pub max_expand_ticks: u64,
+    /// The worker that expanded the longest, with what it counted.
+    pub heaviest: Option<Heaviest>,
+}
+
+/// A wave's slowest worker: its task, and its report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Heaviest {
+    pub task: Task,
+    pub expand_ticks: u64,
+    pub output: u32,
+    pub ops: [u32; OP_KINDS],
+    pub op_ticks: [u64; OP_KINDS],
 }
 
 /// Nanoseconds of a duration, at most [`u64::MAX`].
@@ -959,6 +971,7 @@ impl GpuPreprocessor {
                     packed_ns: 0,
                     expand_ticks: 0,
                     max_expand_ticks: 0,
+                    heaviest: None,
                 };
                 let part = Instant::now();
                 let launched = Instant::now();
@@ -994,8 +1007,12 @@ impl GpuPreprocessor {
                         *count += usize::from(result.status >> bit & 1 != 0);
                     }
                 };
+                let mut heaviest: Option<(usize, u64)> = None;
                 for (slot, (index, task)) in chunk.iter().enumerate() {
                     let result = results[slot];
+                    if result.expand_ticks > heaviest.map_or(0, |(_, ticks)| ticks) {
+                        heaviest = Some((slot, result.expand_ticks));
+                    }
                     if result.status == WorkerStatus::Sequential as u32 {
                         return Err(ExpandError::Sequential {
                             segment: task.segment,
@@ -1017,6 +1034,16 @@ impl GpuPreprocessor {
                     }
                     account(result);
                 }
+                wave.heaviest = heaviest.map(|(slot, _)| {
+                    let result = results[slot];
+                    Heaviest {
+                        task: chunk[slot].1,
+                        expand_ticks: result.expand_ticks,
+                        output: result.output,
+                        ops: result.ops,
+                        op_ticks: result.op_ticks,
+                    }
+                });
                 let overflowing: Vec<(usize, Task)> = chunk
                     .iter()
                     .enumerate()

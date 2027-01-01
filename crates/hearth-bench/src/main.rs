@@ -176,6 +176,8 @@ struct WaveReport {
     /// Over the wave's workers, the ticks spent expanding; and the most of one worker.
     expand_ticks: u128,
     max_expand_ticks: u64,
+    /// The worker that expanded the longest in the wave, with its operation counts.
+    heaviest: Option<HeavyReport>,
 }
 
 impl From<&Wave> for WaveReport {
@@ -198,6 +200,15 @@ impl From<&Wave> for WaveReport {
             packed_ns: wave.packed_ns,
             expand_ticks: wave.expand_ticks,
             max_expand_ticks: wave.max_expand_ticks,
+            heaviest: wave.heaviest.as_ref().map(|heaviest| HeavyReport {
+                segment: heaviest.task.segment,
+                start: heaviest.task.start,
+                limit: heaviest.task.limit,
+                expand_ticks: heaviest.expand_ticks,
+                tokens: heaviest.output,
+                ops: heaviest.ops.to_vec(),
+                op_ticks: heaviest.op_ticks.to_vec(),
+            }),
         }
     }
 }
@@ -281,6 +292,10 @@ struct HeavyReport {
     limit: u32,
     expand_ticks: u64,
     tokens: u32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    ops: Vec<u32>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    op_ticks: Vec<u64>,
 }
 
 #[derive(Serialize)]
@@ -1137,6 +1152,8 @@ fn variant(
             limit: task.limit,
             expand_ticks,
             tokens,
+            ops: Vec::new(),
+            op_ticks: Vec::new(),
         }),
         waves: device.waves.iter().map(WaveReport::from).collect(),
         ok: difference_count == 0,
