@@ -340,20 +340,24 @@ def main() -> int:
 
         def timed_step(name: str, command: list[str], extra: dict | None = None, timeout: float | None = None) -> None:
             if name in skipped:
-                return skip(name)
+                skip(name)
+                return
             before = time.time()
             run(name, command, SOURCE, env | (extra or {}), timeout=timeout)
             summary["steps"][name] = round(time.time() - before, 1)
 
-        def gpu_step(name: str, command: list[str], timeout: float | None) -> None:
-            """A timed step on the GPU, with the clock monitor running beside it."""
+        def gpu_step(name: str, command: list[str], timeout: float | None) -> bool:
+            """A timed step on the GPU, with the clock monitor running beside it; false
+            when the session asked that it not run."""
             if name in skipped:
-                return skip(name)
+                skip(name)
+                return False
             before = time.time()
             with clock_monitor(name):
                 run(name, command, SOURCE, build_env, timeout=timeout)
             summary["steps"][name] = round(time.time() - before, 1)
             summary["clocks"][name] = clock_summary(clock_rows(name))
+            return True
 
         def skip(name: str) -> None:
             log(f"{name}: skipped by the session's request")
@@ -427,8 +431,8 @@ def main() -> int:
                         # under it, and its timings are not the expansion's.
                         command = [sanitizer, "--tool", "memcheck", "--error-exitcode", "99", *command]
                         summary["expand_memcheck"] = True
-                    gpu_step(name, command, timeout=900)
-                    summary[name] = json.loads(expand_json.read_text())
+                    if gpu_step(name, command, timeout=900):
+                        summary[name] = json.loads(expand_json.read_text())
                 # The structural index of stage 3 against the host's model of it, under
                 # the memory checker: its kernels address their arrays by hand.
                 index_json = WORKING / "index.json"
@@ -437,8 +441,8 @@ def main() -> int:
                 if sanitizer is not None:
                     command = [sanitizer, "--tool", "memcheck", "--error-exitcode", "99", *command]
                     summary["index_memcheck"] = True
-                gpu_step("index", command, timeout=900)
-                summary["index"] = json.loads(index_json.read_text())
+                if gpu_step("index", command, timeout=900):
+                    summary["index"] = json.loads(index_json.read_text())
                 # The declarations of stage 4 read by the device's contexts, every
                 # record compared with the host grammar's, under the memory checker.
                 declare_json = WORKING / "declare.json"
@@ -446,8 +450,8 @@ def main() -> int:
                 if sanitizer is not None:
                     command = [sanitizer, "--tool", "memcheck", "--error-exitcode", "99", *command]
                     summary["declare_memcheck"] = True
-                gpu_step("declare", command, timeout=900)
-                summary["declare"] = json.loads(declare_json.read_text())
+                if gpu_step("declare", command, timeout=900):
+                    summary["declare"] = json.loads(declare_json.read_text())
 
         if mode == "bench":
             probes = ["--input", str(sqlite), "--input", "tests/data/realistic.c:128", "--iterations", "20"]
@@ -459,25 +463,25 @@ def main() -> int:
             # each size, and what locking the memory costs: the stages choose between
             # them by these numbers.
             transfer_json = WORKING / "transfer.json"
-            gpu_step("transfer", [bench, "--device", "0", "--json", str(transfer_json), "transfer"], timeout=600)
-            summary["transfer"] = json.loads(transfer_json.read_text())
+            if gpu_step("transfer", [bench, "--device", "0", "--json", str(transfer_json), "transfer"], timeout=600):
+                summary["transfer"] = json.loads(transfer_json.read_text())
             # A unit whose expansion depends on the order its parts are read in: the
             # workers report where they stop, and the host's walk expands it.
             counter_json = WORKING / "expand-counter.json"
-            gpu_step("expand-counter", [bench, "--device", "0", "--trace", "--json", str(counter_json), "pp-expand", "--input", "tests/data/counter.c", "--range", "8"], timeout=600)
-            summary["expand-counter"] = json.loads(counter_json.read_text())
+            if gpu_step("expand-counter", [bench, "--device", "0", "--trace", "--json", str(counter_json), "pp-expand", "--input", "tests/data/counter.c", "--range", "8"], timeout=600):
+                summary["expand-counter"] = json.loads(counter_json.read_text())
             if not sqlite.is_file():
                 raise FileNotFoundError(f"the amalgamation is not at {sqlite}: the steps named for it cannot run")
             # The structural index of the amalgamation, twenty times on a GPU under
             # load, every index compared with the host's model of it.
             index_json = WORKING / "index-sqlite.json"
-            gpu_step("index-sqlite", [bench, "--device", "0", "--trace", "--json", str(index_json), "index", "--input", str(sqlite), "--iterations", "20", "--clock", "warm"], timeout=1800)
-            summary["index-sqlite"] = json.loads(index_json.read_text())
+            if gpu_step("index-sqlite", [bench, "--device", "0", "--trace", "--json", str(index_json), "index", "--input", str(sqlite), "--iterations", "20", "--clock", "warm"], timeout=1800):
+                summary["index-sqlite"] = json.loads(index_json.read_text())
             # The declarations of the amalgamation read on the GPU, twenty times
             # under load, every record compared with the host grammar's.
             declare_json = WORKING / "declare-sqlite.json"
-            gpu_step("declare-sqlite", [bench, "--device", "0", "--trace", "--json", str(declare_json), "declare", "--input", str(sqlite), "--iterations", "20", "--clock", "warm"], timeout=1800)
-            summary["declare-sqlite"] = json.loads(declare_json.read_text())
+            if gpu_step("declare-sqlite", [bench, "--device", "0", "--trace", "--json", str(declare_json), "declare", "--input", str(sqlite), "--iterations", "20", "--clock", "warm"], timeout=1800):
+                summary["declare-sqlite"] = json.loads(declare_json.read_text())
             # The whole of stage 2 on the amalgamation: the host walk, then the
             # expansion workers over the walk's segments, at three task ranges. At
             # the middle one, with waves of two sizes: the wave sets how many
@@ -485,14 +489,14 @@ def main() -> int:
             settings = {"256": ["--workers", "4096,10240"]}
             for name, task_range in (("expand-sqlite-256", "256"), ("expand-sqlite-1024", "1024"), ("expand-sqlite-64", "64")):
                 expand_json = WORKING / f"{name}.json"
-                gpu_step(name, [bench, "--device", "0", "--trace", "--json", str(expand_json), "pp-expand", "--input", str(sqlite), "--range", task_range, *settings.get(task_range, [])], timeout=1800)
-                summary[name] = json.loads(expand_json.read_text())
+                if gpu_step(name, [bench, "--device", "0", "--trace", "--json", str(expand_json), "pp-expand", "--input", str(sqlite), "--range", task_range, *settings.get(task_range, [])], timeout=1800):
+                    summary[name] = json.loads(expand_json.read_text())
             # The tasks cut at macro names as well as every 256 tokens, in blocks
             # of 32 threads: in a wave of 10,240 tasks and in one of 32,768, which
             # holds nearly every task of the amalgamation at once.
             residency_json = WORKING / "expand-sqlite-residency.json"
-            gpu_step("expand-sqlite-residency", [bench, "--device", "0", "--trace", "--json", str(residency_json), "pp-expand", "--input", str(sqlite), "--range", "256", "--workers", "10240,32768", "--block", "32"], timeout=1800)
-            summary["expand-sqlite-residency"] = json.loads(residency_json.read_text())
+            if gpu_step("expand-sqlite-residency", [bench, "--device", "0", "--trace", "--json", str(residency_json), "pp-expand", "--input", str(sqlite), "--range", "256", "--workers", "10240,32768", "--block", "32"], timeout=1800):
+                summary["expand-sqlite-residency"] = json.loads(residency_json.read_text())
             # The kernel assembled under register limits, which set how many threads a
             # streaming multiprocessor keeps: at the assembler's choice the kernel
             # holds 255 registers a thread and 11 KB of local memory, and one block
@@ -500,8 +504,8 @@ def main() -> int:
             # do, if the spills the limit costs do not outweigh the latency the extra
             # threads hide; the waves are sized to fill each occupancy.
             registers_json = WORKING / "expand-sqlite-registers.json"
-            gpu_step("expand-sqlite-registers", [bench, "--device", "0", "--trace", "--json", str(registers_json), "pp-expand", "--input", str(sqlite), "--range", "256", "--max-registers", "64,96,128", "--workers", "10240,20480,40960", "--clock", "warm"], timeout=1800)
-            summary["expand-sqlite-registers"] = json.loads(registers_json.read_text())
+            if gpu_step("expand-sqlite-registers", [bench, "--device", "0", "--trace", "--json", str(registers_json), "pp-expand", "--input", str(sqlite), "--range", "256", "--max-registers", "64,96,128", "--workers", "10240,20480,40960", "--clock", "warm"], timeout=1800):
+                summary["expand-sqlite-registers"] = json.loads(registers_json.read_text())
             # The expansion in blocks of 32 threads in the two clock states the
             # reference compiler is measured in below: on an idle GPU and on one
             # kept under load, so that the two compilers are compared alike. Under
@@ -511,8 +515,8 @@ def main() -> int:
             for state in ("cold", "warm"):
                 variants = ["--workers", "10240,32768", "--layout", "interleaved,packed"] if state == "warm" else ["--workers", "10240"]
                 clock_json = WORKING / f"expand-sqlite-{state}.json"
-                gpu_step(f"expand-sqlite-{state}", [bench, "--device", "0", "--trace", "--json", str(clock_json), "pp-expand", "--input", str(sqlite), "--range", "256", "--block", "32", "--clock", state, *variants], timeout=1800)
-                summary[f"expand-sqlite-{state}"] = json.loads(clock_json.read_text())
+                if gpu_step(f"expand-sqlite-{state}", [bench, "--device", "0", "--trace", "--json", str(clock_json), "pp-expand", "--input", str(sqlite), "--range", "256", "--block", "32", "--clock", state, *variants], timeout=1800):
+                    summary[f"expand-sqlite-{state}"] = json.loads(clock_json.read_text())
         comparison = None
         if find_baseline() is not None:
             # The reference compiler on an idle GPU and then on one just under load: a
