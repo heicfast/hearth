@@ -360,3 +360,85 @@ fn include_next_searches_after_the_directory_of_the_including_file() {
     std::fs::remove_dir_all(&dir).ok();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// The tokens of an expansion as (kind, spelling, line, file index, space): the
+/// spelling arena offsets of two expansions of the same unit need not agree.
+fn shaped(
+    tokens: &[hearth_abi::pp::expand::PpToken],
+    arena: &[u8],
+    slabs: &[Vec<u8>],
+) -> Vec<(TokenKind, String, u32, u16, bool)> {
+    tokens
+        .iter()
+        .map(|token| {
+            let text = render(&hearth_frontend::pp::Expansion {
+                output: vec![*token],
+                arena: arena.to_vec(),
+                slabs: slabs.to_vec(),
+            });
+            (TokenKind::from_raw(token.kind).expect("lexer kind"), text, token.line, token.file, token.space)
+        })
+        .collect()
+}
+
+#[test]
+fn ranges_expanded_one_worker_after_another_match_the_walk() {
+    let mut failures = Vec::new();
+    for (index, source) in CORPUS.iter().enumerate() {
+        let mut files = std::collections::HashMap::new();
+        files.insert("file.c".to_string(), source.as_bytes().to_vec());
+        let headers = hearth_frontend::pp::MemoryHeaders { files, directories: Vec::new() };
+        let (expansion, context) = match hearth_frontend::pp::preprocess(Box::new(headers), "file.c") {
+            Ok(result) => result,
+            Err(_) => continue,
+        };
+        let expected = shaped(&expansion.output, &expansion.arena, &expansion.slabs);
+        for range_len in [1u32, 2, 3, 7, 64] {
+            let mut files = std::collections::HashMap::new();
+            files.insert("file.c".to_string(), source.as_bytes().to_vec());
+            let headers = hearth_frontend::pp::MemoryHeaders { files, directories: Vec::new() };
+            match context.expand_in_ranges(Box::new(headers), range_len) {
+                Ok((actual, arena)) if shaped(&actual, &arena, &expansion.slabs) == expected => {}
+                Ok((actual, _)) => failures.push(format!(
+                    "source {index}, ranges of {range_len}: {} tokens against the walk's {}\n  source: {source}",
+                    actual.len(),
+                    expected.len()
+                )),
+                Err(error) => {
+                    failures.push(format!("source {index}, ranges of {range_len}: {error:?}\n  source: {source}"))
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn the_kernel_transcription_of_the_directive_pass_matches_the_host_decoder() {
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/data");
+    let mut sources: Vec<Vec<u8>> = Vec::new();
+    for entry in std::fs::read_dir(data).expect("tests/data exists") {
+        let path = entry.expect("directory entry").path();
+        if path.extension().is_some_and(|e| e == "c") {
+            sources.push(std::fs::read(&path).expect("readable corpus file"));
+        }
+    }
+    sources.push(
+        b"#define f(a, b) a + b\n#define g(x, ...) f(x, __VA_ARGS__)\n#define h(x) x ## y\nint z = g(1, 2);\n".to_vec(),
+    );
+    let borrowed: Vec<&[u8]> = sources.iter().map(Vec::as_slice).collect();
+    let slab = hearth_frontend::Slab::new(&borrowed).expect("slab");
+    let tokens = hearth_frontend::reference_of_slab(&slab);
+    let model = hearth_frontend::model_decode(&slab, &tokens);
+    let decoded = hearth_frontend::Decoded {
+        slab: slab.clone(),
+        tokens: tokens.clone(),
+        directives: model.dir_records[..model.dir_count as usize].to_vec(),
+        params: model.params.clone(),
+        hashes_head: Vec::new(),
+        block_counts: Vec::new(),
+        timing: Default::default(),
+    };
+    let differences = hearth_frontend::compare_decode(&decoded, &borrowed).expect("host decoding");
+    assert!(differences.is_empty(), "{differences:#?}");
+}

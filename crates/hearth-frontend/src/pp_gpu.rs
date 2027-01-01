@@ -103,6 +103,10 @@ pub struct Decoded {
     /// `#define`'s parameter names lie in `params` at `directive * MAX_PARAMS`.
     pub directives: Vec<DirectiveRecord>,
     pub params: Vec<hearth_abi::Token>,
+    /// The first directive token indices as the kernels listed them, for diagnosis.
+    pub hashes_head: Vec<u32>,
+    /// The directives per block of tokens, for diagnosis.
+    pub block_counts: Vec<u32>,
     pub timing: Timing,
 }
 
@@ -155,11 +159,17 @@ impl GpuPreprocessor {
         self.scratch.dir_records.download_prefix(&mut directives)?;
         let mut params_out = vec![hearth_abi::Token::EMPTY; count[0] as usize * MAX_PARAMS];
         self.scratch.dir_params.download_prefix(&mut params_out)?;
+        let mut hashes_head = vec![0u32; count[0] as usize];
+        self.scratch.dir_hash.download_prefix(&mut hashes_head)?;
+        let mut block_counts = vec![0u32; blocks as usize];
+        self.scratch.block_dirs.download_prefix(&mut block_counts)?;
         Ok(Decoded {
             slab: lexed.slab,
             tokens: lexed.tokens,
             directives,
             params: params_out,
+            hashes_head,
+            block_counts,
             timing: Timing {
                 upload: lex,
                 kernels: decode,
@@ -200,13 +210,18 @@ pub fn compare_decode(
     sources: &[&[u8]],
 ) -> std::result::Result<Vec<DecodeMismatch>, hearth_abi::pp::expand::PpError> {
     let mut mismatches = Vec::new();
-    let mut first_directive = 0usize;
+    // The tokens and the directives are in slab order: a file's directives are those
+    // whose `#` lies between the file's first token and the next file's.
+    let first_tokens: Vec<usize> = (0..sources.len())
+        .map(|file| decoded.tokens.partition_point(|token| token.off < decoded.slab.starts[file]))
+        .collect();
     for (file, &source) in sources.iter().enumerate() {
         let prepared = crate::pp::prepare(source)?;
-        let first_token = decoded.tokens.partition_point(|token| token.off < decoded.slab.starts[file]);
-        first_directive +=
-            decoded.directives[first_directive..].partition_point(|record| (record.hash as usize) < first_token);
-        let mine = &decoded.directives[first_directive..];
+        let first_token = first_tokens[file];
+        let next_token = first_tokens.get(file + 1).copied().unwrap_or(decoded.tokens.len());
+        let first_directive = decoded.directives.partition_point(|record| (record.hash as usize) < first_token);
+        let next_directive = decoded.directives.partition_point(|record| (record.hash as usize) < next_token);
+        let mine = &decoded.directives[first_directive..next_directive];
         for (index, directive) in prepared.directives.iter().enumerate() {
             let Some(record) = mine.get(index) else {
                 mismatches.push(DecodeMismatch {
@@ -218,8 +233,10 @@ pub fn compare_decode(
                 });
                 break;
             };
-            let hash = prepared.segments[index].start();
-            let end = prepared.segments[index + 1].start() + prepared.segments[index + 1].len();
+            // The segment before the directive ends at its `#`; the one after it
+            // begins where the directive line ends.
+            let hash = prepared.segments[index].start() + prepared.segments[index].len();
+            let end = prepared.segments[index + 1].start();
             let mut check = |field: &'static str, expected: String, actual: String| {
                 if expected != actual {
                     mismatches.push(DecodeMismatch { file, directive: index, field, expected, actual });
@@ -233,10 +250,18 @@ pub fn compare_decode(
                 directive.operands.start().min(end).to_string(),
                 (record.operands - first_token as u32).to_string(),
             );
-            match &directive.define {
+            if record.kind != hearth_abi::pp::directive::DirectiveKind::Define.code() {
+                check("error", "0".to_string(), record.error.to_string());
+                continue;
+            }
+            match directive.define.unwrap_or(Err(hearth_abi::pp::expand::PpError::MalformedDirective { line: 0 })) {
                 Ok(define) => {
-                    check("error", "none".to_string(), format!("{}", record.error));
-                    check("function_like", format!("{}", define.function_like), format!("{}", record.function_like));
+                    check("error", "0".to_string(), record.error.to_string());
+                    check(
+                        "function_like",
+                        format!("{}", u8::from(define.function_like)),
+                        format!("{}", record.function_like),
+                    );
                     check(
                         "variadic",
                         define.variadic.map_or("none".to_string(), |v| v.to_string()),
@@ -251,11 +276,19 @@ pub fn compare_decode(
                     let names = &prepared.tokens[define.parameters.start() as usize
                         ..(define.parameters.start() + define.parameters.len()) as usize];
                     let slot = (first_directive + index) * MAX_PARAMS;
+                    // The device's parameter tokens carry offsets into the slab; the
+                    // host's into the file.
+                    let file_start = decoded.slab.starts[file];
                     for (want, got) in names.iter().zip(&decoded.params[slot..slot + names.len()]) {
+                        let got = hearth_abi::Token { off: got.off - file_start, ..*got };
                         check("parameter", format!("{want:?}"), format!("{got:?}"));
                     }
                 }
-                Err(_) => check("error", "malformed".to_string(), format!("{}", record.error)),
+                Err(_) => check(
+                    "error",
+                    format!("{}", hearth_abi::pp::directive::DefineError::Malformed as u8),
+                    format!("{}", record.error),
+                ),
             }
         }
         if mine.len() != prepared.directives.len() {
@@ -267,7 +300,6 @@ pub fn compare_decode(
                 actual: mine.len().to_string(),
             });
         }
-        first_directive += mine.len();
     }
     Ok(mismatches)
 }
@@ -278,3 +310,112 @@ fn kind_of(record: &DirectiveRecord) -> hearth_abi::pp::directive::DirectiveKind
 
 /// The errors of this module are the lexer stage's.
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// The arrays of the directive pass computed sequentially, as the kernels compute
+/// them, so that a device run can be located to one kernel.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct DecodeModel {
+    pub block_dir_tokens: Vec<u32>,
+    pub block_dirs: Vec<u32>,
+    pub block_dir_prefix: Vec<u32>,
+    pub dir_hash: Vec<u32>,
+    pub dir_records: Vec<DirectiveRecord>,
+    pub params: Vec<hearth_abi::Token>,
+    pub dir_count: u32,
+}
+
+/// Computes the directive pass for `tokens` of `slab` the way the kernels do.
+pub fn model_decode(slab: &Slab, tokens: &[hearth_abi::Token]) -> DecodeModel {
+    use hearth_abi::pp::directive::{DefineError, DirectiveKind, VARIADIC_NONE, decode_define, directive_kind};
+    let token_count = tokens.len() as u32;
+    let blocks = token_count.div_ceil(BLOCK).max(1) as usize;
+    let mut model = DecodeModel {
+        block_dir_tokens: vec![u32::MAX; blocks * BLOCK as usize],
+        block_dirs: vec![0; blocks],
+        block_dir_prefix: vec![0; blocks],
+        dir_hash: vec![0; token_count as usize],
+        dir_records: vec![DirectiveRecord::EMPTY; token_count as usize],
+        params: Vec::new(),
+        dir_count: 0,
+    };
+    for t in 0..token_count as usize {
+        let token = tokens[t];
+        if token.kind != hearth_abi::TokenKind::Hash || token.flags & hearth_abi::FLAG_STARTS_LINE == 0 {
+            continue;
+        }
+        let slot = t / BLOCK as usize * BLOCK as usize + model.block_dirs[t / BLOCK as usize] as usize;
+        model.block_dir_tokens[slot] = t as u32;
+        model.block_dirs[t / BLOCK as usize] += 1;
+    }
+    let mut running = 0u32;
+    for b in 0..blocks {
+        let count = model.block_dirs[b];
+        model.block_dir_prefix[b] = running;
+        for k in 0..count as usize {
+            model.dir_hash[running as usize + k] = model.block_dir_tokens[b * BLOCK as usize + k];
+        }
+        running += count;
+    }
+    model.dir_count = running;
+    let token_at = |index: u32| tokens[index as usize];
+    let name_of = |token: hearth_abi::Token| crate::pp::token_hash_public(&slab.bytes, token);
+    let adjacent = |a: u32, b: u32| {
+        let (a, b) = (token_at(a), token_at(b));
+        let gap = &slab.bytes[a.off as usize + a.len as usize..b.off as usize];
+        gap.is_empty() || gap == b"\\\n" || gap == b"\\\r\n"
+    };
+    model.params = vec![hearth_abi::Token::EMPTY; running as usize * MAX_PARAMS];
+    let params = &mut model.params;
+    for d in 0..running as usize {
+        let hash = model.dir_hash[d];
+        let mut end = hash + 1;
+        while end < token_count && tokens[end as usize].flags & hearth_abi::FLAG_STARTS_LINE == 0 {
+            end += 1;
+        }
+        let mut record = DirectiveRecord {
+            hash,
+            end,
+            operands: end.min(hash + 2),
+            body: end,
+            kind: DirectiveKind::Null.code(),
+            error: 0,
+            function_like: 0,
+            variadic: VARIADIC_NONE,
+            parameters: 0,
+        };
+        let word = (hash + 1 < end).then(|| {
+            let token = token_at(hash + 1);
+            (name_of(token), token.kind == hearth_abi::TokenKind::Number)
+        });
+        let kind = directive_kind(word.map(|(hash, _)| hash), word.is_some_and(|(_, number)| number));
+        record.kind = kind.code();
+        if kind == DirectiveKind::Define {
+            let slot = d * MAX_PARAMS;
+            let base = token_count + slot as u32;
+            let mut stored = 0u32;
+            let define = decode_define(
+                token_at,
+                adjacent,
+                |token| {
+                    params[slot + stored as usize] = token;
+                    stored += 1;
+                    base + stored - 1
+                },
+                |at| name_of(token_at(at)),
+                hash,
+                end,
+            );
+            match define {
+                Ok(define) => {
+                    record.function_like = u8::from(define.function_like);
+                    record.variadic = define.variadic.map_or(VARIADIC_NONE, |index| index as u8);
+                    record.parameters = stored as u8;
+                    record.body = define.body.start();
+                }
+                Err(_) => record.error = DefineError::Malformed as u8,
+            }
+        }
+        model.dir_records[d] = record;
+    }
+    model
+}

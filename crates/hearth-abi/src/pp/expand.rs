@@ -362,11 +362,39 @@ pub struct Expander<C: Context> {
     frame_count: usize,
     runs: [Run; MAX_RUNS],
     run_count: usize,
+    /// Where a worker's range of the input ends: source tokens from here on are not
+    /// read, except as part of an invocation that began before it. `None` reads to
+    /// the end of the input.
+    source_limit: Option<u32>,
+    /// Whether an invocation's parentheses or operand are being read: then the
+    /// source is read wherever the invocation leads, past the limit too.
+    collecting: bool,
 }
 
 impl<C: Context> Expander<C> {
     pub fn new(context: C) -> Self {
-        Self { context, frames: [EMPTY_FRAME; MAX_FRAMES], frame_count: 0, runs: [EMPTY_RUN; MAX_RUNS], run_count: 0 }
+        Self {
+            context,
+            frames: [EMPTY_FRAME; MAX_FRAMES],
+            frame_count: 0,
+            runs: [EMPTY_RUN; MAX_RUNS],
+            run_count: 0,
+            source_limit: None,
+            collecting: false,
+        }
+    }
+
+    /// Expands the input tokens `start..end`, stopping before `limit` unless an
+    /// invocation carries the reading past it. Returns how far the input was read:
+    /// one past the last input token consumed, which may lie past `limit`.
+    ///
+    /// A worker expanding a range of a longer input calls this with its range's end
+    /// as `limit` and the input's end as `end`; the worker for the next range then
+    /// starts at the returned position.
+    pub fn expand_range(&mut self, start: u32, limit: u32, end: u32) -> Result<u32, PpError> {
+        self.source_limit = Some(limit);
+        self.expand(TokenList::Input { start, end })?;
+        Ok(self.frames[0].next + start)
     }
 
     pub fn context(&self) -> &C {
@@ -408,15 +436,27 @@ impl<C: Context> Expander<C> {
     fn next_token(&mut self, run: usize) -> Result<Option<PpToken>, PpError> {
         let base = self.runs[run].frame_base;
         while self.frame_count > base {
-            let frame = &mut self.frames[self.frame_count - 1];
-            if frame.next < frame.list.len() {
-                let (list, index) = (frame.list, frame.next);
-                frame.next += 1;
-                return Ok(Some(self.token(list, index)));
+            let top = self.frame_count - 1;
+            let (list, next) = (self.frames[top].list, self.frames[top].next);
+            if next < list.len() {
+                if self.past_limit(list, next) {
+                    return Ok(None);
+                }
+                self.frames[top].next += 1;
+                return Ok(Some(self.token(list, next)));
             }
             self.frame_count -= 1;
         }
         Ok(None)
+    }
+
+    /// Whether input token `index` of `list` lies at the limit and no invocation is
+    /// being read.
+    fn past_limit(&self, list: TokenList, index: u32) -> bool {
+        match (list, self.source_limit) {
+            (TokenList::Input { start, .. }, Some(limit)) => !self.collecting && start + index >= limit,
+            _ => false,
+        }
     }
 
     /// The token [`Self::next_token`] would return next, left in place.
@@ -424,7 +464,7 @@ impl<C: Context> Expander<C> {
         for frame in self.frames[self.runs[run].frame_base..self.frame_count].iter().rev() {
             if frame.next < frame.list.len() {
                 let (list, index) = (frame.list, frame.next);
-                return Ok(Some(self.token(list, index)));
+                return Ok(if self.past_limit(list, index) { None } else { Some(self.token(list, index)) });
             }
         }
         Ok(None)
@@ -464,7 +504,13 @@ impl<C: Context> Expander<C> {
             return self.output(token, run);
         };
         if let Some(builtin) = macro_.builtin {
-            let operand = if builtin.takes_operand() { Some(self.operand(run, token)?) } else { None };
+            let operand = if builtin.takes_operand() {
+                self.collecting = true;
+                Some(self.operand(run, token)?)
+            } else {
+                None
+            };
+            self.collecting = false;
             let value = self.context.builtin(builtin, operand, token)?;
             let hide = self.context.hide_add(token.hide, name)?;
             let start = self.context.generated_len();
@@ -478,11 +524,16 @@ impl<C: Context> Expander<C> {
             return self.start_subst(run, macro_, [0; MAX_PARAMS + 2], 0, hide, token.line);
         }
         // A function-like macro is invoked only where its name is followed by `(`.
-        match self.peek_token(run)? {
-            Some(paren) if paren.is(TokenKind::LParen) => {}
-            _ => return self.output(token, run),
+        // The name may be the last token read before a worker's limit, and its
+        // argument list the first after it: the reading is part of the invocation.
+        self.collecting = true;
+        let invoked = matches!(self.peek_token(run)?, Some(paren) if paren.is(TokenKind::LParen));
+        if !invoked {
+            self.collecting = false;
+            return self.output(token, run);
         }
         let arguments = self.collect_arguments(run, macro_, token)?;
+        self.collecting = false;
         let hide = self.context.hide_intersect(token.hide, arguments.closing.hide)?;
         let hide = self.context.hide_add(hide, name)?;
         self.start_subst(run, macro_, arguments.bounds, arguments.count, hide, token.line)

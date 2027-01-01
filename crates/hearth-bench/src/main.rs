@@ -113,6 +113,9 @@ struct DecodeReport {
     /// transfers, in nanoseconds.
     lex_ns: SingleCall,
     decode_ns: SingleCall,
+    /// The first directive token indices, and the directives per block of tokens.
+    hashes_head: Vec<u32>,
+    block_counts: Vec<u32>,
     ok: bool,
 }
 
@@ -729,6 +732,8 @@ fn pp_decode(cli: &Cli) -> Result<DecodeReport, Box<dyn std::error::Error>> {
             download_ns: nanos(decoded.timing.download),
             total_ns: nanos(decode_total),
         },
+        hashes_head: decoded.hashes_head.iter().copied().take(16).collect(),
+        block_counts: decoded.block_counts.clone(),
         ok: differences.is_empty(),
     })
 }

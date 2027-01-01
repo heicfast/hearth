@@ -1,0 +1,122 @@
+{
+ "config": {
+  "mode": "test",
+  "inputs": [
+   "tests/data/boundary.c",
+   "tests/data/boundary_offsets.c",
+   "tests/data/comments_literals.c",
+   "tests/data/whitespace_runs.c"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "pass-a-mark-buffer",
+  "commit": "ddf9018"
+ },
+ "steps": {
+  "host-tests": 29.9,
+  "build": 6.0,
+  "bench": 5.8,
+  "slab": 0.9
+ },
+ "snapshot": {
+  "run_id": "20270101T012513Z-a1-test",
+  "commit": "ddf9018",
+  "sha256": "be212f41437eba49a3b4f9725134994096df5b6a0761e7c47c94d21465874797"
+ },
+ "gpus": [
+  "name, memory.total [MiB], compute_cap, driver_version",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04"
+ ],
+ "clocks": {
+  "bench": {
+   "rows": 22,
+   "states": {
+    "1590 MHz, reasons none": 15,
+    "300 MHz, reasons gpu-idle": 2,
+    "585 MHz, reasons none": 2,
+    "720 MHz, reasons none": 1,
+    "630 MHz, reasons none": 1,
+    "675 MHz, reasons none": 1
+   },
+   "power_w": [
+    9.27,
+    42.24
+   ],
+   "temperature_c": [
+    41,
+    45
+   ]
+  },
+  "slab": {
+   "rows": 3,
+   "states": {
+    "1590 MHz, reasons none": 3
+   },
+   "power_w": [
+    34.51,
+    38.52
+   ],
+   "temperature_c": [
+    45,
+    45
+   ]
+  }
+ },
+ "stable": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+ "nightly": "rustc 1.103.0-nightly (543beefeb 2026-12-28)",
+ "slab": {
+  "schema": 1,
+  "files": [
+   {
+    "path": "tests/data/boundary.c",
+    "bytes": 4065,
+    "tokens": 397,
+    "mismatches": 0,
+    "mismatch_details": []
+   },
+   {
+    "path": "tests/data/boundary_offsets.c",
+    "bytes": 67752,
+    "tokens": 2144,
+    "mismatches": 0,
+    "mismatch_details": []
+   },
+   {
+    "path": "tests/data/comments_literals.c",
+    "bytes": 4880,
+    "tokens": 336,
+    "mismatches": 0,
+    "mismatch_details": []
+   },
+   {
+    "path": "tests/data/whitespace_runs.c",
+    "bytes": 11303,
+    "tokens": 156,
+    "mismatches": 0,
+    "mismatch_details": []
+   }
+  ],
+  "stage_differences": [],
+  "warnings": [
+   "UnterminatedComment { file: 0 }",
+   "UnterminatedComment { file: 2 }"
+  ],
+  "expected_warnings": [
+   "UnterminatedComment { file: 0 }",
+   "UnterminatedComment { file: 2 }"
+  ],
+  "single_call_ns": {
+   "upload_ns": 165138,
+   "kernels_ns": 688485,
+   "download_ns": 40468,
+   "total_ns": 894475
+  },
+  "samples_ns": [],
+  "kernels": [],
+  "ok": true
+ },
+ "ok": false,
+ "error": "Traceback (most recent call last):\n  File \"/kaggle/src/script.py\", line 307, in main\n    gpu_step(\n    ~~~~~~~~^\n        \"decode\",\n        ^^^^^^^^^\n        [bench, \"--device\", \"0\", \"--trace\", \"--json\", str(decode_json), \"pp-decode\", *inputs],\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n        timeout=600,\n        ^^^^^^^^^^^^\n    )\n    ^\n  File \"/kaggle/src/script.py\", line 261, in gpu_step\n    run(name, command, SOURCE, build_env, timeout=timeout)\n    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/kaggle/src/script.py\", line 137, in run\n    raise RuntimeError(f\"{name} failed:\\n{output[-4000:]}\")\nRuntimeError: decode failed:\n{\n  \"schema\": 1,\n  \"files\": [\n    {\n      \"path\": \"tests/data/boundary.c\",\n      \"bytes\": 4065,\n      \"directives\": 3\n    },\n    {\n      \"path\": \"tests/data/boundary_offsets.c\",\n      \"bytes\": 67752,\n      \"directives\": 32\n    },\n    {\n      \"path\": \"tests/data/comments_literals.c\",\n      \"bytes\": 4880,\n      \"directives\": 0\n    },\n    {\n      \"path\": \"tests/data/whitespace_runs.c\",\n      \"bytes\": 11303,\n      \"directives\": 0\n    }\n  ],\n  \"directives\": 35,\n  \"differences\": [\n    \"file 0, directive 0: hash expected 0, got 307\",\n    \"file 0, directive 0: error expected none, got 0\",\n    \"file 0, directive 0: function_like expected true, got 1\",\n    \"file 0, directive 1: error expected none, got 0\",\n    \"file 0, directive 1: function_like expected true, got 1\",\n    \"file 0, directive 2: end expected 397, got 351\",\n    \"file 0, directive 2: error expected none, got 0\",\n    \"file 0, directive 2: function_like expected true, got 1\",\n    \"file 0, directive 3: count expected 3, got 35\",\n    \"file 1, directive 0: directive expected present, got missing\",\n    \"file 1, directive 32: count expected 32, got 0\"\n  ],\n  \"difference_count\": 11,\n  \"lex_ns\": {\n    \"upload_ns\": 912960,\n    \"kernels_ns\": 42226,\n    \"download_ns\": 25174,\n    \"total_ns\": 1011714\n  },\n  \"decode_ns\": {\n    \"upload_ns\": 0,\n    \"kernels_ns\": 42226,\n    \"download_ns\": 25174,\n    \"total_ns\": 1012272\n  },\n  \"ok\": false\n}\n\n",
+ "wall_seconds": 154.1
+}

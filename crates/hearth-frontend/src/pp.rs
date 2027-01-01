@@ -105,7 +105,7 @@ impl Headers for MemoryHeaders {
 
 /// Headers on disk: a quoted name is looked up next to the including file and then
 /// in the search directories; an angled name in the search directories only.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct DiskHeaders {
     pub directories: Vec<std::path::PathBuf>,
 }
@@ -146,10 +146,10 @@ pub struct Directive {
     /// The tokens after the directive's word: the defined name and body, the
     /// condition, the header name.
     pub operands: TokenList,
-    /// The decoded `#define`, for that kind, or the error it carries when the line is
-    /// malformed: the error is raised only when the walk reaches the directive in an
-    /// active region, as GCC does.
-    pub define: std::result::Result<hearth_abi::pp::directive::Define, PpError>,
+    /// For a `#define`: the decoded definition, or the error the malformed line
+    /// carries, raised only when the walk reaches the directive in an active region,
+    /// as GCC does. `None` for every other kind.
+    pub define: Option<std::result::Result<hearth_abi::pp::directive::Define, PpError>>,
 }
 
 /// A file lexed and decoded, with indices into its own token list.
@@ -195,11 +195,7 @@ pub fn prepare(source: &[u8]) -> Result<Prepared, PpError> {
         let end = line_end(&tokens, index + 1, file_tokens);
         segments.push(TokenList::Input { start: segment_start, end: index });
         let kind = directive_kind(&slab, &tokens, index, end);
-        let mut directive = Directive {
-            kind,
-            operands: TokenList::Input { start: index + 2, end },
-            define: Err(PpError::MalformedDirective { line: 0 }),
-        };
+        let mut directive = Directive { kind, operands: TokenList::Input { start: index + 2, end }, define: None };
         if kind == DirectiveKind::Define {
             // The parameter names are appended after the file's tokens, where the
             // decoder's reader never looks: it reads the directive's line only.
@@ -217,7 +213,7 @@ pub fn prepare(source: &[u8]) -> Result<Prepared, PpError> {
                 end,
             );
             tokens.extend(parameters);
-            directive.define = define;
+            directive.define = Some(define);
         }
         directives.push(directive);
         index = end;
@@ -248,6 +244,10 @@ fn directive_kind(slab: &[u8], tokens: &[Token], hash: u32, end: u32) -> Directi
 }
 
 /// The [`name_hash`] of a lexer token's spelling.
+pub fn token_hash_public(slab: &[u8], token: Token) -> u64 {
+    token_hash(slab, token)
+}
+
 fn token_hash(slab: &[u8], token: Token) -> u64 {
     name_hash(&spelling(
         slab,
@@ -318,6 +318,11 @@ pub struct SegmentRecord {
     pub tokens: TokenList,
     pub file: usize,
     pub line_map: Option<LineMap>,
+    /// The macro table position of the segment: the index of the segment, which is
+    /// the number of segments before it.
+    pub position: u32,
+    /// The include depth of the file, zero for the main file.
+    pub depth: u32,
 }
 
 /// A change to the macro table, at a position of the preprocessing order: the number
@@ -340,6 +345,7 @@ pub enum EventKind {
 }
 
 /// A file of the unit as the context holds it.
+#[derive(Clone)]
 struct File {
     name: String,
     /// The search directory the file was found in, if any.
@@ -395,6 +401,9 @@ pub struct HostContext {
     segments: Vec<SegmentRecord>,
     /// The attributes, builtins and features the compiler answers `__has_*` with.
     supported: Vec<u64>,
+    /// The length of the spelling arena before the walk expanded anything: the
+    /// names of the builtins, which a worker's context shares.
+    shared_len: u32,
     /// The result of the expansion.
     output: Vec<PpToken>,
     /// The results of argument expansions.
@@ -424,6 +433,7 @@ impl HostContext {
             position: 0,
             segments: Vec::new(),
             supported: Vec::new(),
+            shared_len: 0,
             output: Vec::new(),
             arguments: Vec::new(),
             warnings: Vec::new(),
@@ -452,12 +462,14 @@ impl HostContext {
                 .iter()
                 .map(|directive| Directive {
                     operands: shift(directive.operands),
-                    define: directive.define.map(|define| hearth_abi::pp::directive::Define {
-                        name: define.name + start,
-                        function_like: define.function_like,
-                        parameters: shift(define.parameters),
-                        variadic: define.variadic,
-                        body: shift(define.body),
+                    define: directive.define.map(|define| {
+                        define.map(|define| hearth_abi::pp::directive::Define {
+                            name: define.name + start,
+                            function_like: define.function_like,
+                            parameters: shift(define.parameters),
+                            variadic: define.variadic,
+                            body: shift(define.body),
+                        })
                     }),
                     kind: directive.kind,
                 })
@@ -521,6 +533,86 @@ impl HostContext {
     /// The changes to the macro table in preprocessing order.
     pub fn events(&self) -> &[Event] {
         &self.events
+    }
+
+    /// The worker's spelling arena, after an expansion.
+    pub fn arena(&self) -> &[u8] {
+        &self.arena
+    }
+
+    /// A worker's context over this unit: the files, the tokens, the macro table and
+    /// the builtins' spellings, with empty expansion storage. `headers` serves
+    /// `__has_include`, which the worker may meet.
+    pub fn fork(&self, headers: Box<dyn Headers>) -> Self {
+        Self {
+            headers,
+            files: self.files.clone(),
+            file_starts: self.file_starts.clone(),
+            tokens: self.tokens.clone(),
+            current: 0,
+            line_map: None,
+            base_file: self.base_file.clone(),
+            include_depth: 0,
+            generated: Vec::new(),
+            arena: self.arena[..self.shared_len as usize].to_vec(),
+            hides: Vec::new(),
+            events: self.events.clone(),
+            by_name: self.by_name.clone(),
+            position: 0,
+            segments: Vec::new(),
+            supported: self.supported.clone(),
+            shared_len: self.shared_len,
+            output: Vec::new(),
+            arguments: Vec::new(),
+            warnings: Vec::new(),
+            counter: 0,
+        }
+    }
+
+    /// Expands the tokens `start..limit` of `segment` as one worker does, with the
+    /// segment's position in the macro table, its file and line mapping. Source
+    /// tokens from `limit` on are not read unless an invocation that began before
+    /// it takes them. Returns the result and how far the segment was read: one past
+    /// the last token consumed, which may lie past `limit`.
+    pub fn expand_segment_range(
+        &mut self,
+        segment: &SegmentRecord,
+        start: u32,
+        limit: u32,
+    ) -> Result<(Vec<PpToken>, u32), PpError> {
+        self.current = segment.file;
+        self.line_map = segment.line_map.clone();
+        self.include_depth = segment.depth + 1;
+        self.position = segment.position;
+        self.output.clear();
+        let consumed =
+            Expander::new(&mut *self).expand_range(start, limit, segment.tokens.start() + segment.tokens.len())?;
+        Ok((std::mem::take(&mut self.output), consumed))
+    }
+
+    /// Expands every segment of the unit in ranges of at most `range_len` tokens, one
+    /// worker after another as the GPU does: a worker whose invocation reads past its
+    /// range's end hands the next worker the position it reached, and that worker
+    /// starts there. The result equals the walk's own expansion.
+    pub fn expand_in_ranges(
+        &self,
+        headers: Box<dyn Headers>,
+        range_len: u32,
+    ) -> Result<(Vec<PpToken>, Vec<u8>), PpError> {
+        let mut worker = self.fork(headers);
+        let mut output = Vec::new();
+        for segment in &self.segments {
+            let end = segment.tokens.start() + segment.tokens.len();
+            let mut start = segment.tokens.start();
+            while start < end {
+                let limit = (start / range_len + 1) * range_len;
+                let (tokens, consumed) = worker.expand_segment_range(segment, start, limit.min(end))?;
+                output.extend(tokens);
+                assert!(consumed > start, "a worker reads at least one token");
+                start = consumed;
+            }
+        }
+        Ok((output, worker.arena))
     }
 
     pub fn file_count(&self) -> usize {
@@ -701,16 +793,32 @@ impl HostContext {
         for (index, segment) in segments.iter().enumerate() {
             let around = groups.last().is_none_or(|group| group.active);
             if around && !segment.is_empty() {
-                self.segments.push(SegmentRecord { tokens: *segment, file, line_map: self.line_map.clone() });
+                self.segments.push(SegmentRecord {
+                    tokens: *segment,
+                    file,
+                    line_map: self.line_map.clone(),
+                    position: self.segments.len() as u32,
+                    depth: self.include_depth - 1,
+                });
                 // The segment is the position being expanded: the macro table as it
                 // stands after every change before the segment applies to it.
                 self.position = self.segments.len() as u32 - 1;
                 Expander::new(&mut *self).expand(*segment)?;
             }
             let Some(directive) = directives.get(index) else { continue };
+            // A directive sees every segment emitted so far, and its changes to the
+            // table take their position from the same count.
+            self.position = self.segments.len() as u32;
             let line = self.line_of(directive.operands.start().saturating_sub(2));
             match directive.kind {
-                DirectiveKind::Define if around => self.define(directive.define?)?,
+                DirectiveKind::Define if around => {
+                    // A `#define` line always carries its decoding, well formed or not.
+                    match directive.define {
+                        Some(Ok(define)) => self.define(define)?,
+                        Some(Err(error)) => return Err(error),
+                        None => return Err(PpError::MalformedDirective { line }),
+                    }
+                }
                 DirectiveKind::Undef if around => {
                     let name = self.input(directive.operands.start());
                     self.undefine(name);
@@ -904,15 +1012,18 @@ pub fn preprocess_with(
     for (name, builtin) in BUILTINS {
         context.define_builtin(name, builtin)?;
     }
+    context.shared_len = context.arena.len() as u32;
     let header = match context.headers.resolve(main, false, None, None) {
         Some(header) => header,
         None => return Err(PpError::MissingHeader { line: 0 }),
     };
     let file = context.add_file(header)?;
     context.walk(file)?;
+    // The context keeps its arena: a worker forked from it shares the builtins'
+    // spellings at its start.
     let expansion = Expansion {
         output: std::mem::take(&mut context.output),
-        arena: std::mem::take(&mut context.arena),
+        arena: context.arena.clone(),
         slabs: context.files.iter().map(|file| file.slab.clone()).collect(),
     };
     Ok((expansion, context))

@@ -12,4 +12,4 @@ pub use lex::{
     first_mismatch,
 };
 pub use model::{StageMismatch, StageModel, compare_stages, model_slab, model_stages, reference_of_slab};
-pub use pp_gpu::{DecodeMismatch, GpuPreprocessor, compare_decode};
+pub use pp_gpu::{DecodeMismatch, Decoded, GpuPreprocessor, compare_decode, model_decode};
