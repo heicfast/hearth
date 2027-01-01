@@ -134,7 +134,7 @@ def run(name: str, command: list[str], cwd: Path, env: dict | None = None, check
     (WORKING / f"{name}.log").write_text(output)
     log(f"{name}: exit {process.returncode} in {time.time() - started:.1f}s")
     if check and process.returncode != 0:
-        raise RuntimeError(f"{name} failed:\n{output[-4000:]}")
+        raise RuntimeError(f"{name} failed:\n{output[-8000:]}")
     return subprocess.CompletedProcess(command, process.returncode, output)
 
 
@@ -334,7 +334,13 @@ def main() -> int:
                 # configured input, which exercises segments spanning `#if` blocks.
                 for name, source, task_range in (("expand8", "tests/data/macros.c", "8"), ("expand64", "tests/data/macros.c", "64"), ("expand-input", RUN_CONFIG.get("inputs", ["tests/data/boundary.c"])[0], "16")):
                     expand_json = WORKING / f"{name}.json"
-                    gpu_step(name, [bench, "--device", "0", "--trace", "--json", str(expand_json), "pp-expand", "--input", source, "--range", task_range], timeout=600)
+                    command = [bench, "--device", "0", "--trace", "--json", str(expand_json), "pp-expand", "--input", source, "--range", task_range]
+                    sanitizer = find_compute_sanitizer()
+                    if sanitizer is not None:
+                        # The memory checker names the kernel, thread and address of
+                        # every faulty access, before the driver reports the fault.
+                        command = [sanitizer, "--tool", "memcheck", "--error-exitcode", "99", *command]
+                    gpu_step(name, command, timeout=900)
                     summary[name] = json.loads(expand_json.read_text())
 
         if mode == "bench":
