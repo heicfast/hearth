@@ -28,7 +28,7 @@
 //! to `int`, and `char *const *p` a pointer to a const pointer to `char`.
 
 use crate::TokenKind;
-use crate::pp::expand::name_hash;
+use crate::pp::expand::{PpToken, name_hash};
 use crate::types::{QUAL_CONST, QUAL_RESTRICT, QUAL_VOLATILE};
 
 /// The index of no record in a table.
@@ -426,6 +426,84 @@ pub enum DeclareErrorKind {
 
 /// The most layers of parentheses a declarator may nest in.
 pub const MAX_LAYERS: usize = 32;
+
+/// A unit's files as the device reads them: one slab of bytes and, per file, the
+/// offset of its first byte in the slab.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct Slab {
+    pub bytes: *const u8,
+    /// Per file: where its bytes start in `bytes`.
+    pub starts: *const u32,
+}
+
+/// The arrays the device's declaration kernels read and write. A declaration's records
+/// stand together in each table: the counting kernel writes how many a declaration
+/// holds into `counts`, a row of [`TABLES`] counts per declaration, the host lays the
+/// rows out into `bases`, and the writing kernel stores each record at its table's
+/// base for the declaration. An error is packed as the kind in the low eight bits and
+/// the token in the rest.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct DeclareParams {
+    pub tokens: *const PpToken,
+    pub token_count: u32,
+    /// The external declarations, as the index found them.
+    pub declarations: *const crate::index::Declaration,
+    pub declaration_count: u32,
+    pub slab: Slab,
+    /// The expansion's spelling arena, which the tokens of [`SPELLING_ARENA`] file read.
+    pub arena: *const u8,
+    pub arena_len: u32,
+    /// The typedef names the unit declares, an open-addressed table of names with zero
+    /// for a free slot.
+    pub typedefs: *mut u64,
+    pub typedef_capacity: u32,
+    /// Per declaration, a row of [`TABLES`] counts or bases.
+    pub counts: *mut u32,
+    pub bases: *const u32,
+    pub specifiers: *mut Specifiers,
+    pub layers: *mut Layer,
+    pub pointers: *mut u32,
+    pub suffixes: *mut Suffix,
+    pub declarators: *mut Declarator,
+    pub members: *mut MemberDecl,
+    pub enumerators: *mut EnumeratorDecl,
+    pub params: *mut ParamDecl,
+    pub initializers: *mut Initializer,
+    pub init_declarators: *mut InitDeclarator,
+    pub attributes: *mut Attribute,
+    /// Per declaration: the error its reading ended with, packed; zero for none.
+    pub errors: *mut u32,
+    /// Per declaration: the record of the declaration as read, for one that read whole.
+    pub found: *mut Declaration,
+}
+
+impl DeclareParams {
+    /// An error packed for `errors`.
+    pub fn pack(error: DeclareError) -> u32 {
+        (error.kind as u32) | (error.at << 8)
+    }
+
+    /// The error packed in `word`, when there is one.
+    pub fn unpack(word: u32) -> Option<DeclareError> {
+        let kind = (word & 0xff) as u8;
+        let at = word >> 8;
+        let kind = match kind {
+            0 => return None,
+            1 => DeclareErrorKind::UnexpectedToken,
+            2 => DeclareErrorKind::NoName,
+            3 => DeclareErrorKind::CutShort,
+            4 => DeclareErrorKind::OpenList,
+            5 => DeclareErrorKind::NoTerminator,
+            6 => DeclareErrorKind::NotAFunction,
+            7 => DeclareErrorKind::OldStyle,
+            8 => DeclareErrorKind::TooDeep,
+            _ => DeclareErrorKind::OutOfStorage,
+        };
+        Some(DeclareError { kind, at })
+    }
+}
 
 /// The tokens the parser reads and the tables it writes. One implementation holds the
 /// unit's tokens and growable tables on the host; another a region of device memory.

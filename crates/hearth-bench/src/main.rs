@@ -153,6 +153,19 @@ enum Command {
         #[arg(long, default_value = "any")]
         clock: ClockArg,
     },
+    /// Read a preprocessed translation unit's declarations on the GPU, compare every
+    /// record with the host grammar's, and time repeated readings.
+    Declare {
+        /// The main file of the unit; its headers are found beside it.
+        #[arg(long = "input", required = true)]
+        inputs: PathBuf,
+        /// Timed readings, each compared with the host's.
+        #[arg(long, default_value_t = 20)]
+        iterations: u32,
+        /// The clock state the readings are timed in; see `PpExpand::clock`.
+        #[arg(long, default_value = "any")]
+        clock: ClockArg,
+    },
     /// Describe the GPU and the kernel module without running anything.
     Info,
 }
@@ -1739,9 +1752,177 @@ fn index(cli: &Cli) -> Result<IndexReport, Box<dyn std::error::Error>> {
     })
 }
 
+/// What reading a unit's declarations on the device cost and how its records compare
+/// with the host grammar's.
+#[derive(Serialize)]
+struct DeclareReport {
+    schema: u32,
+    path: String,
+    tokens: usize,
+    declarations: usize,
+    /// The records of every table the host grammar read.
+    records: usize,
+    /// The host grammar's reading, in nanoseconds.
+    host_ns: u128,
+    /// The launches that found the typedef names before they settled, and the names.
+    typedef_launches: u32,
+    typedef_names: usize,
+    kernels: [&'static str; hearth_frontend::declare_gpu::KERNELS.len()],
+    /// The clock policy and the readings around the first and the last reading.
+    clock: ClockReport,
+    ok: bool,
+    differences: Vec<String>,
+    calls: Vec<DeclareCall>,
+}
+
+/// One reading on the device, in nanoseconds: the upload, the launches that found the
+/// typedef names, the counting, the writing and the download.
+#[derive(Serialize)]
+struct DeclareCall {
+    upload_ns: u128,
+    typedef_ns: u128,
+    count_ns: u128,
+    write_ns: u128,
+    download_ns: u128,
+    total_ns: u128,
+}
+
+impl From<hearth_frontend::declare_gpu::Timing> for DeclareCall {
+    fn from(timing: hearth_frontend::declare_gpu::Timing) -> Self {
+        Self {
+            upload_ns: timing.upload_ns,
+            typedef_ns: timing.typedef_ns,
+            count_ns: timing.count_ns,
+            write_ns: timing.write_ns,
+            download_ns: timing.download_ns,
+            total_ns: timing.total_ns,
+        }
+    }
+}
+
+/// Reads a unit's declarations on the device, `iterations` times, comparing every
+/// reading with the host grammar's.
+fn declare(cli: &Cli) -> Result<DeclareReport, Box<dyn std::error::Error>> {
+    let Command::Declare { inputs, iterations, clock } = &cli.command else {
+        return Err("not a declare command".into());
+    };
+    let main = inputs.canonicalize()?;
+    let (expansion, walk) = hearth_frontend::pp_target::preprocess_as_gcc(&main, "gnu99")
+        .map_err(|error| format!("host walk failed: {error}"))?;
+    let tokens = &expansion.output;
+    let sources: Vec<&[u8]> = walk.file_sources().iter().map(|source| &source[..]).collect();
+    let arena = walk.arena();
+    let index = hearth_frontend::index::model(tokens);
+    if index.status != 0 {
+        return Err(format!(
+            "the index of {main:?}: {}",
+            hearth_frontend::index::Index::errors(index.status).join(", ")
+        )
+        .into());
+    }
+    let reading = Instant::now();
+    let host = hearth_frontend::declare::read(tokens, &index, &sources, arena);
+    let host_ns = nanos(reading.elapsed());
+    let records: usize = [
+        host.records.specifiers.len(),
+        host.records.layers.len(),
+        host.records.pointers.len(),
+        host.records.suffixes.len(),
+        host.records.declarators.len(),
+        host.records.members.len(),
+        host.records.enumerators.len(),
+        host.records.params.len(),
+        host.records.initializers.len(),
+        host.records.init_declarators.len(),
+        host.records.attributes.len(),
+    ]
+    .iter()
+    .sum();
+
+    let (context, module) = hearth_gpu::open_device(cli.device)?;
+    let mut declarer = hearth_frontend::declare_gpu::GpuDeclarer::new(&context, &module)?;
+    let bus_id = context.device().pci_bus_id()?;
+    // The load that raises the GPU's clock: the readings themselves, run after run.
+    let (settled_mhz, waited_ms) = settle_clock(&bus_id, *clock, &mut || {
+        let _ = declarer.declare(tokens, &index, &sources, arena);
+    });
+    let kernels = hearth_frontend::declare_gpu::KERNELS.map(|name| name.to_str().expect("a kernel's name is UTF-8"));
+    let (mut differences, mut calls) = (Vec::new(), Vec::with_capacity(*iterations as usize));
+    let (mut launches, mut names) = (0u32, 0usize);
+    let mut clocks = [None; 4];
+    for iteration in 0..*iterations {
+        if iteration == 0 {
+            clocks[0] = sm_clock(&bus_id);
+        }
+        let found = declarer.declare(tokens, &index, &sources, arena);
+        if iteration == 0 {
+            clocks[1] = sm_clock(&bus_id);
+        }
+        if iteration + 1 == *iterations {
+            clocks[2] = sm_clock(&bus_id);
+        }
+        match found {
+            Ok((found, timing)) => {
+                differences.extend(
+                    hearth_frontend::declare_gpu::differences(&found, &host.records)
+                        .into_iter()
+                        .map(|difference| format!("reading {iteration}: {difference}")),
+                );
+                launches = timing.typedef_launches;
+                names = timing.typedef_names;
+                calls.push(timing.into());
+            }
+            Err(error) => differences.extend(std::iter::once(format!("reading {iteration}: {error}"))),
+        }
+        if iteration + 1 == *iterations {
+            clocks[3] = sm_clock(&bus_id);
+        }
+    }
+    differences.truncate(16);
+    Ok(DeclareReport {
+        schema: 1,
+        path: main.display().to_string(),
+        tokens: tokens.len(),
+        declarations: index.declarations.len(),
+        records,
+        host_ns,
+        typedef_launches: launches,
+        typedef_names: names,
+        kernels,
+        clock: ClockReport {
+            policy: clock_policy_name(*clock),
+            settled_mhz,
+            waited_ms,
+            first: [clocks[0], clocks[1]],
+            steady: [clocks[2], clocks[3]],
+        },
+        ok: differences.is_empty(),
+        differences,
+        calls,
+    })
+}
+
 fn main() -> std::process::ExitCode {
     let cli = Cli::parse();
     let json_path = cli.json.clone();
+    if let Command::Declare { .. } = cli.command {
+        let report = match declare(&cli) {
+            Ok(report) => report,
+            Err(error) => return failure(error),
+        };
+        let ok = report.ok;
+        let json = match serde_json::to_string_pretty(&report) {
+            Ok(json) => json,
+            Err(error) => return failure(error),
+        };
+        println!("{json}");
+        if let Some(path) = json_path
+            && let Err(error) = std::fs::write(&path, json.as_bytes())
+        {
+            return failure(error);
+        }
+        return if ok { std::process::ExitCode::SUCCESS } else { std::process::ExitCode::FAILURE };
+    }
     if let Command::Index { .. } = cli.command {
         let report = match index(&cli) {
             Ok(report) => report,

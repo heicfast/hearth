@@ -347,6 +347,27 @@ pub unsafe fn atomic_cas(address: *mut u32, expected: u32, desired: u32) -> u32 
     old
 }
 
+/// Relaxed, GPU-scoped compare-and-swap of eight bytes. Returns the previous value.
+///
+/// # Safety
+///
+/// `address` must point to writable, 8-byte-aligned memory in global or shared space.
+#[inline(always)]
+pub unsafe fn atomic_cas_u64(address: *mut u64, expected: u64, desired: u64) -> u64 {
+    let old: u64;
+    unsafe {
+        core::arch::asm!(
+            "atom.relaxed.gpu.cas.b64 {0}, [{1}], {2}, {3};",
+            out(reg64) old,
+            in(reg64) address as usize as u64,
+            in(reg64) expected,
+            in(reg64) desired,
+            options(nostack),
+        );
+    }
+    old
+}
+
 /// Relaxed, GPU-scoped bitwise or. Returns the previous value.
 ///
 /// # Safety

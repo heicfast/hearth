@@ -72,3 +72,17 @@ impl hearth_abi::tokenizer::Source for DeviceSource {
 /// Source text the kernel itself wrote during this launch; on the host every read is
 /// coherent, so this is [`DeviceSource`].
 pub type CoherentSource = DeviceSource;
+
+/// The host build's stand-in for the device's eight-byte compare-and-swap: one thread
+/// runs at a time, so the read and the write need no atomicity.
+///
+/// # Safety
+///
+/// `address` must point to writable memory.
+pub unsafe fn atomic_cas_u64(address: *mut u64, expected: u64, desired: u64) -> u64 {
+    let old = unsafe { *address };
+    if old == expected {
+        unsafe { address.write(desired) };
+    }
+    old
+}

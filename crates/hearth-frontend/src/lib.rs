@@ -3,6 +3,7 @@
 
 pub mod bind;
 pub mod declare;
+pub mod declare_gpu;
 pub mod index;
 pub mod init;
 pub mod lex;
