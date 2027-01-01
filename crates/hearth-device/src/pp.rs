@@ -18,9 +18,10 @@ use hearth_abi::pp::directive::VARIADIC_NONE;
 use hearth_abi::pp::directive::{DefineError, DirectiveKind, DirectiveRecord, decode_define, directive_kind};
 use hearth_abi::pp::expand::NameHasher;
 use hearth_abi::pp::expand::{Builtin, Context, Expander, Macro, NO_HIDE, PpError, PpToken, SPELLING_ARENA, TokenList};
+#[cfg(feature = "host")]
+use hearth_abi::pp::worker::Task;
 use hearth_abi::pp::worker::{
-    EventKind, GatherParams, HasIncludeAnswer, SegmentRecord, Span, Task, WorkerParams, WorkerResult, WorkerStatus,
-    name_slot,
+    EventKind, GatherParams, HasIncludeAnswer, SegmentRecord, Span, WorkerParams, WorkerResult, WorkerStatus, name_slot,
 };
 use hearth_abi::pp::{PpParams, expr};
 use hearth_abi::tokenizer;
