@@ -146,6 +146,8 @@ class FetchSqlite(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(prefix="hearth-sqlite-")
         self.session = load_session(Path(self.tmp.name))
         self.session.SQLITE = Path(self.tmp.name) / "sqlite-amalgamation-3470200" / "sqlite3.c"
+        # No amalgamation ships with the source unless a test puts one there.
+        self.session.SOURCE = Path(self.tmp.name) / "source"
         # The release the tests download holds a file of their own.
         digest = mock.patch.object(self.session, "SQLITE_SHA256", hashlib.sha256(CONTENT).hexdigest())
         digest.start()
@@ -171,6 +173,24 @@ class FetchSqlite(unittest.TestCase):
         # Each attempt is bounded: a session's GPU time is not to wait on a dead socket.
         self.assertEqual(download.timeouts, [self.session.FETCH_TIMEOUT_SECONDS])
         sleep.assert_not_called()
+
+    def test_the_amalgamation_shipped_with_the_source_is_taken_before_the_network(self):
+        shipped = self.session.SOURCE / "sqlite-amalgamation-3470200" / "sqlite3.c"
+        shipped.parent.mkdir(parents=True)
+        shipped.write_bytes(CONTENT)
+        download = self.downloads()
+        with mock.patch("urllib.request.urlopen", download), mock.patch("time.sleep"):
+            path = self.session.fetch_sqlite()
+        self.assertEqual(path.read_bytes(), CONTENT)
+        self.assertEqual(download.calls, 0, "nothing was downloaded")
+
+    def test_an_amalgamation_shipped_that_is_not_the_pinned_one_is_refused(self):
+        shipped = self.session.SOURCE / "sqlite-amalgamation-3470200" / "sqlite3.c"
+        shipped.parent.mkdir(parents=True)
+        shipped.write_bytes(b"int other;\n")
+        with mock.patch("urllib.request.urlopen", self.downloads()):
+            with self.assertRaises(RuntimeError):
+                self.session.fetch_sqlite()
 
     def test_a_download_of_another_file_is_refused(self):
         download = self.downloads()
@@ -291,3 +311,35 @@ class ClockMonitor(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SnapshotAmalgamation(unittest.TestCase):
+    """The host side of the shipped amalgamation: tools/kaggle/run.py."""
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("kaggle_run", Path(__file__).resolve().parents[1] / "run.py")
+        cls.runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.runner)
+
+    def test_the_two_sides_pin_the_same_amalgamation(self):
+        session = load_session(Path(tempfile.mkdtemp(prefix="hearth-sqlite-")))
+        self.assertEqual(self.runner.SQLITE_SHA256, session.SQLITE_SHA256)
+        self.assertEqual(self.runner.SQLITE_IN_SNAPSHOT, "sqlite-amalgamation-3470200/sqlite3.c")
+
+    def test_a_named_amalgamation_must_be_the_pinned_one(self):
+        with tempfile.TemporaryDirectory(prefix="hearth-sqlite-") as tmp:
+            path = Path(tmp) / "sqlite3.c"
+            path.write_bytes(CONTENT)
+            digest = mock.patch.object(self.runner, "SQLITE_SHA256", hashlib.sha256(CONTENT).hexdigest())
+            named = mock.patch.dict("os.environ", {"HEARTH_SQLITE": str(path)})
+            with digest, named:
+                self.assertEqual(self.runner.amalgamation(), path)
+            path.write_bytes(b"int other;\n")
+            with digest, named:
+                with self.assertRaises(SystemExit):
+                    self.runner.amalgamation()
+
+    def test_nothing_is_shipped_unless_named(self):
+        with mock.patch.dict("os.environ", {"HEARTH_SQLITE": ""}):
+            self.assertIsNone(self.runner.amalgamation())

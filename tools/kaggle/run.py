@@ -74,9 +74,32 @@ class Kaggle:
 # a session writes its own, and the copies of the others would only enlarge its upload.
 SNAPSHOT_EXCLUDED = ("results/",)
 
+# The amalgamation's sqlite3.c as the pinned release holds it, the same digest
+# kaggle/hearth_run.py checks a download against; tools/kaggle/tests hold the two equal.
+SQLITE_SHA256 = "b947b84b8c45d1513ecf2df8f46bf099d9f6d7a0acac0928061ddbb4ea6fe54b"
+SQLITE_IN_SNAPSHOT = "sqlite-amalgamation-3470200/sqlite3.c"
+
+
+def amalgamation() -> Path | None:
+    """The SQLite amalgamation a session ships with its source when the host has it:
+    the file `HEARTH_SQLITE` names, which must be the pinned release's. A kernel's
+    network has failed between its toolchain downloads and this download, and a
+    session is not to be lost to that."""
+    named = os.environ.get("HEARTH_SQLITE")
+    if not named:
+        return None
+    path = Path(named)
+    if not path.is_file():
+        fail(f"HEARTH_SQLITE names no file: {named}")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if digest != SQLITE_SHA256:
+        fail(f"{named} is not the pinned amalgamation: sha256 {digest}")
+    return path
+
 
 def snapshot(destination: Path) -> str:
-    """Zips tracked and untracked (non-ignored) files other than earlier results; refuses to ship secrets."""
+    """Zips tracked and untracked (non-ignored) files other than earlier results, and
+    the amalgamation when the host has it; refuses to ship secrets."""
     listing = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "-z"], cwd=ROOT, capture_output=True, check=True).stdout
     files = sorted(set(p.decode() for p in listing.split(b"\0") if p))
     files = [name for name in files if not name.startswith(SNAPSHOT_EXCLUDED)]
@@ -90,6 +113,10 @@ def snapshot(destination: Path) -> str:
             info = zipfile.ZipInfo(name, date_time=(2027, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             archive.writestr(info, data)
+        if (amalgamation := amalgamation()) is not None:
+            info = zipfile.ZipInfo(SQLITE_IN_SNAPSHOT, date_time=(2027, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, amalgamation.read_bytes())
     commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True)
     return commit.stdout.strip() if commit.returncode == 0 else "unknown"
 

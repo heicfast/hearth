@@ -170,6 +170,18 @@ def fetch_sqlite() -> Path:
     built the project must not be lost to a momentary failure of the container's
     network. The last failure is raised.
     """
+    # The session's source may carry the amalgamation, shipped by the host for the
+    # case this kernel's network fails: the same bytes, by the digest.
+    shipped = SOURCE / "sqlite-amalgamation-3470200" / "sqlite3.c"
+    if shipped.is_file():
+        digest = hashlib.sha256(shipped.read_bytes()).hexdigest()
+        if digest != SQLITE_SHA256:
+            raise RuntimeError(f"the amalgamation shipped with the source is not the pinned one: sha256 {digest}")
+        SQLITE.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(shipped, SQLITE)
+        log("sqlite: the amalgamation shipped with the source")
+        return SQLITE
+
     import urllib.request
     import zipfile
 
