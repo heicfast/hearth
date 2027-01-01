@@ -1,0 +1,6 @@
+back to back: mean 6 min 6 median 7 max 8
+with a product: mean 12 min 12 median 13 max 14
+four global loads: mean 5420 min 5146 median 5427 max 5691
+four global loads, a reading between: mean 5393 min 5164 median 5402 max 5652
+four local loads: mean 7038 min 6676 median 7040 max 7376
+four local loads, a reading between: mean 6295 min 5985 median 6291 max 6612

@@ -330,3 +330,9 @@ declaration's top-level tokens alone, by the partners.
 
 `results/20270101T143951Z-a1-bench` ran the same steps on `tests/data/realistic.c`, as
 the amalgamation's download failed there; its index of that file agrees with the model's.
+
+The parallel index's first passing run is `results/20270101T152818Z-a3-bench` (the
+T4 at 585 MHz, `tests/data/realistic.c`, 16,516 tokens in 65 blocks): the device's index
+equals the model's, 252 declarations, in 0.47 ms, of which the eleven kernels take
+0.18 ms together; the model's on the host takes 0.18 ms. The amalgamation's timing with
+these kernels awaits a run that fetches it.
