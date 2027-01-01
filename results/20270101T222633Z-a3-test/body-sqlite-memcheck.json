@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "path": "/kaggle/working/sqlite-amalgamation-3470200/sqlite3.c",
+  "tokens": 688156,
+  "bodies": 2544,
+  "records": 303964,
+  "host_ns": 40047747,
+  "regions": 0,
+  "kernels": [
+    "hearth_body_read"
+  ],
+  "clock": {
+    "policy": "any",
+    "settled_mhz": 585,
+    "waited_ms": 0,
+    "first": [
+      585,
+      1590
+    ],
+    "steady": [
+      1590,
+      1590
+    ]
+  },
+  "ok": false,
+  "differences": [
+    "reading 0: cuCtxSynchronize failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 1: cuMemcpyHtoD_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)"
+  ],
+  "calls": []
+}

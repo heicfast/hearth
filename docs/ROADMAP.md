@@ -157,7 +157,11 @@ walk is the reference for the GPU passes.
       device read every file's bytes from offset 0 — fixed; the rerun
       `results/20270101T221522Z-a2-test` reads the unit as the host does twenty times
       under the memory checker (its first reading once failed on a stale error word,
-      which the launcher now clears before each reading).
+      which the launcher now clears before each reading). Its first run
+      `20270101T222633Z-a3-test` faulted on 8-byte stores 4 bytes off alignment: a
+      region's size was not a multiple of the records' alignment, so the region after
+      it began misaligned; `Layout::of` now aligns every table and rounds a region's
+      size up (`docs/review/2027-01-02-device-bodies.md`).
 
 ## M4 — Parser to IR
 

@@ -297,6 +297,44 @@ impl Records {
         }) as u32
     }
 
+    /// The alignment of a record of the table, which the device's loads and stores keep.
+    pub fn align(self) -> u32 {
+        use crate::sema::{Operands, Typed};
+        use crate::types::{Enumerator, Member, Param, Type};
+        use declare::{
+            Attribute, Declarator, EnumeratorDecl, InitDeclarator, Initializer, Layer, MemberDecl, ParamDecl, Suffix,
+        };
+        (match self {
+            Records::Statements => core::mem::align_of::<Stmt>(),
+            Records::Next | Records::Marks | Records::Pointers | Records::TypedFrom | Records::Sections => {
+                core::mem::align_of::<u32>()
+            }
+            Records::Expressions => core::mem::align_of::<expr::Expr>(),
+            Records::Spans => core::mem::align_of::<declare::Span>(),
+            Records::Arguments | Records::TypedArgs | Records::InitializerTypes => core::mem::align_of::<expr::Arg>(),
+            Records::Scopes => core::mem::align_of::<ScopeEntry>(),
+            Records::Blocks => core::mem::align_of::<declare::Declaration>(),
+            Records::Specifiers => core::mem::align_of::<declare::Specifiers>(),
+            Records::Layers => core::mem::align_of::<Layer>(),
+            Records::Suffixes => core::mem::align_of::<Suffix>(),
+            Records::Declarators => core::mem::align_of::<Declarator>(),
+            Records::Members => core::mem::align_of::<MemberDecl>(),
+            Records::Enumerators => core::mem::align_of::<EnumeratorDecl>(),
+            Records::Params => core::mem::align_of::<ParamDecl>(),
+            Records::Initializers => core::mem::align_of::<Initializer>(),
+            Records::InitDeclarators => core::mem::align_of::<InitDeclarator>(),
+            Records::Attributes => core::mem::align_of::<Attribute>(),
+            Records::Typed => core::mem::align_of::<Typed>(),
+            Records::Operands => core::mem::align_of::<Operands>(),
+            Records::Bindings => core::mem::align_of::<(u64, Scoped)>(),
+            Records::Types => core::mem::align_of::<Type>(),
+            Records::TypeMembers => core::mem::align_of::<Member>(),
+            Records::TypeParams => core::mem::align_of::<Param>(),
+            Records::TypeEnumerators => core::mem::align_of::<Enumerator>(),
+            Records::Statics => core::mem::align_of::<Static>(),
+        }) as u32
+    }
+
     /// How many records the table holds for a body of `tokens` tokens: one per token,
     /// except the typed nodes and the parse nodes they were read from, four per token —
     /// a parse node is typed by one node and at most three conversions (a read, a
@@ -336,17 +374,23 @@ pub struct Layout {
     pub bytes: u32,
 }
 
+/// The alignment of a region's start: that of the most aligned record a table holds.
+pub const ALIGN: u32 = 8;
+
 impl Layout {
     /// The layout of the region of a body of `tokens` tokens.
     pub fn of(tokens: u32) -> Self {
         let mut offsets = [0; RECORDS];
         let mut at = 0u64;
         for (table, records) in Records::ALL.iter().enumerate() {
-            let size = records.size();
-            at = (at + 7) & !7;
+            let align = u64::from(records.align());
+            at = (at + align - 1) & !(align - 1);
             offsets[table] = at as u32;
-            at += u64::from(size) * u64::from(tokens) * u64::from(records.per_token());
+            at += u64::from(records.size()) * u64::from(tokens) * u64::from(records.per_token());
         }
+        // The region's size is a multiple of the alignment of every table, so that
+        // regions packed one after another each begin aligned.
+        at = (at + u64::from(ALIGN) - 1) & !(u64::from(ALIGN) - 1);
         Layout { offsets, tokens, bytes: at as u32 }
     }
 
@@ -943,3 +987,41 @@ impl<'c, C: Context> Parser<'c, C> {
     }
 }
 
+#[cfg(test)]
+extern crate std;
+
+#[cfg(test)]
+mod layout_tests {
+    use super::{ALIGN, Layout, RECORDS, Records};
+
+    #[test]
+    fn every_table_starts_aligned_whatever_the_body_and_its_place() {
+        for records in Records::ALL {
+            assert!(records.align() <= ALIGN, "{records:?} is aligned beyond a region's start");
+            assert!(records.size() % records.align() == 0, "{records:?} has a size its alignment does not divide");
+        }
+        let mut packed = 0u64;
+        for tokens in [1, 2, 3, 5, 17, 64, 1000, 6000] {
+            let layout = Layout::of(tokens);
+            assert_eq!(layout.bytes % ALIGN, 0, "{tokens} tokens");
+            for (table, records) in Records::ALL.iter().enumerate() {
+                let start = packed + u64::from(layout.offsets[table]);
+                assert_eq!(start % u64::from(records.align()), 0, "{records:?} of a body of {tokens} tokens");
+            }
+            packed += u64::from(layout.bytes);
+        }
+        assert_eq!(Layout::of(0).bytes, 0);
+    }
+
+    #[test]
+    fn a_regions_tables_do_not_overlap() {
+        let layout = Layout::of(100);
+        let mut end = 0u32;
+        for (table, records) in Records::ALL.iter().enumerate() {
+            assert!(layout.offsets[table] >= end, "{records:?} begins within the table before it");
+            end = layout.offsets[table] + records.size() * layout.capacity(*records);
+        }
+        assert_eq!(layout.bytes, end);
+        assert_eq!(RECORDS, Records::ALL.len());
+    }
+}

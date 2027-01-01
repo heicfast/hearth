@@ -1,0 +1,150 @@
+[{"stream_name":"stdout","time":32.371626596,"data":"[hearth 22:27:55] nvidia-smi: nvidia-smi --query-gpu=name,memory.total,compute_cap,driver_version --format=csv\n"}
+,{"stream_name":"stdout","time":32.410569893,"data":"[hearth 22:27:55] nvidia-smi: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":32.41059192,"data":"[hearth 22:27:55] nvidia-smi-clock-query: nvidia-smi --query-gpu=timestamp,index,clocks.sm,clocks.mem,power.draw,temperature.gpu,utilization.gpu,clocks_throttle_reasons.active --format=csv\n"}
+,{"stream_name":"stdout","time":32.523480681,"data":"[hearth 22:27:55] nvidia-smi-clock-query: exit 0 in 0.1s\n"}
+,{"stream_name":"stdout","time":32.523668998,"data":"[hearth 22:27:55] rustup-init: sh /tmp/hearth/tools/bootstrap-rustup.sh\n"}
+,{"stream_name":"stdout","time":33.29404882,"data":"[hearth 22:27:55] rustup-init: exit 0 in 0.8s\n"}
+,{"stream_name":"stdout","time":33.294079634,"data":"[hearth 22:27:55] rust-stable: rustup toolchain install 1.101.0 --profile minimal -c rustfmt -c clippy\n"}
+,{"stream_name":"stdout","time":45.513024226,"data":"[hearth 22:28:08] rust-stable: exit 0 in 12.2s\n"}
+,{"stream_name":"stdout","time":45.513046473,"data":"[hearth 22:28:08] rust-nightly: rustup toolchain install nightly-2026-12-29 --profile minimal -c rust-src -c llvm-tools -c llvm-bitcode-linker\n"}
+,{"stream_name":"stdout","time":61.901980112,"data":"[hearth 22:28:24] rust-nightly: exit 0 in 16.4s\n"}
+,{"stream_name":"stdout","time":61.902022974,"data":"[hearth 22:28:24] rustc-stable-version: rustc +1.101.0 --version\n"}
+,{"stream_name":"stdout","time":61.916832651,"data":"[hearth 22:28:24] rustc-stable-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":61.916852726,"data":"[hearth 22:28:24] rustc-nightly-version: rustc +nightly-2026-12-29 --version\n"}
+,{"stream_name":"stdout","time":61.931481831,"data":"[hearth 22:28:24] rustc-nightly-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":61.931511531,"data":"[hearth 22:28:24] cuda-fetch: /usr/bin/python3 tools/cuda/fetch_cuda.py --prefix /root/.cache/hearth/cuda\n"}
+,{"stream_name":"stdout","time":86.35504437,"data":"[hearth 22:28:49] cuda-fetch: exit 0 in 24.4s\n"}
+,{"stream_name":"stdout","time":87.197735201,"data":"[hearth 22:28:49] host-tests: cargo test --workspace --release\n"}
+,{"stream_name":"stdout","time":231.816851938,"data":"[hearth 22:31:14] host-tests: exit 0 in 144.6s\n"}
+,{"stream_name":"stdout","time":231.816903872,"data":"[hearth 22:31:14] build: cargo build --workspace --release\n"}
+,{"stream_name":"stdout","time":280.977928386,"data":"[hearth 22:32:03] build: exit 0 in 49.2s\n"}
+,{"stream_name":"stdout","time":280.991478147,"data":"[hearth 22:32:03] bench: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/bench.json --label body-t4-2 lex --input tests/data/boundary.c --input tests/data/boundary_offsets.c --input tests/data/comments_literals.c --input tests/data/whitespace_runs.c --tile 1 --iterations 20 --verify\n"}
+,{"stream_name":"stdout","time":285.893556612,"data":"[hearth 22:32:08] bench: exit 0 in 4.9s\n"}
+,{"stream_name":"stdout","time":286.020865437,"data":"[hearth 22:32:08] slab: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/slab.json slab --input tests/data/boundary.c --input tests/data/boundary_offsets.c --input tests/data/comments_literals.c --input tests/data/whitespace_runs.c --verify\n"}
+,{"stream_name":"stdout","time":286.638242969,"data":"[hearth 22:32:09] slab: exit 0 in 0.6s\n"}
+,{"stream_name":"stdout","time":286.654666803,"data":"[hearth 22:32:09] decode: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/decode.json pp-decode --input tests/data/boundary.c --input tests/data/boundary_offsets.c --input tests/data/comments_literals.c --input tests/data/whitespace_runs.c\n"}
+,{"stream_name":"stdout","time":287.338851419,"data":"[hearth 22:32:09] decode: exit 0 in 0.7s\n"}
+,{"stream_name":"stdout","time":287.503858284,"data":"[hearth 22:32:10] expand8: /usr/local/cuda/bin/compute-sanitizer --tool memcheck --error-exitcode 99 /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/expand8.json pp-expand --input tests/data/macros.c --range 8\n"}
+,{"stream_name":"stdout","time":297.189368828,"data":"[hearth 22:32:19] expand8: exit 0 in 9.7s\n"}
+,{"stream_name":"stdout","time":297.30492361,"data":"[hearth 22:32:19] expand64: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/expand64.json pp-expand --input tests/data/macros.c --range 64\n"}
+,{"stream_name":"stdout","time":300.941515261,"data":"[hearth 22:32:23] expand64: exit 0 in 3.6s\n"}
+,{"stream_name":"stdout","time":301.106783869,"data":"[hearth 22:32:23] expand-input: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/expand-input.json pp-expand --input tests/data/boundary.c --range 16\n"}
+,{"stream_name":"stdout","time":304.903967828,"data":"[hearth 22:32:27] expand-input: exit 0 in 3.8s\n"}
+,{"stream_name":"stdout","time":304.970181983,"data":"[hearth 22:32:27] index: /usr/local/cuda/bin/compute-sanitizer --tool memcheck --error-exitcode 99 /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/index.json index --input tests/data/macros.c\n"}
+,{"stream_name":"stdout","time":325.714384225,"data":"[hearth 22:32:48] index: exit 0 in 20.7s\n"}
+,{"stream_name":"stdout","time":325.780387919,"data":"[hearth 22:32:48] declare: /usr/local/cuda/bin/compute-sanitizer --tool memcheck --error-exitcode 99 /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/declare.json declare --input tests/data/macros.c\n"}
+,{"stream_name":"stdout","time":335.501500249,"data":"[hearth 22:32:58] declare: exit 0 in 9.7s\n"}
+,{"stream_name":"stdout","time":335.566609118,"data":"[hearth 22:32:58] body-sqlite-memcheck: /usr/local/cuda/bin/compute-sanitizer --tool memcheck --error-exitcode 99 /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/body-sqlite-memcheck.json body --input /kaggle/working/sqlite-amalgamation-3470200/sqlite3.c --iterations 2\n"}
+,{"stream_name":"stdout","time":394.0091744,"data":"[hearth 22:33:56] body-sqlite-memcheck: exit 99 in 58.4s\n"}
+,{"stream_name":"stdout","time":394.074631748,"data":"[hearth 22:33:56] Traceback (most recent call last):\n"}
+,{"stream_name":"stdout","time":394.074660169,"data":"  File \"/kaggle/src/script.py\", line 464, in main\n"}
+,{"stream_name":"stdout","time":394.074665853,"data":"    if gpu_step(\"body-sqlite-memcheck\", command, timeout=1800):\n"}
+,{"stream_name":"stdout","time":394.074670379,"data":"       ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":394.074676474,"data":"  File \"/kaggle/src/script.py\", line 357, in gpu_step\n"}
+,{"stream_name":"stdout","time":394.074685084,"data":"    run(name, command, SOURCE, build_env, timeout=timeout)\n"}
+,{"stream_name":"stdout","time":394.074688488,"data":"    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":394.074691535,"data":"  File \"/kaggle/src/script.py\", line 137, in run\n"}
+,{"stream_name":"stdout","time":394.074694515,"data":"    raise RuntimeError(f\"{name} failed:\\n{output[-8000:]}\")\n"}
+,{"stream_name":"stdout","time":394.074697731,"data":"RuntimeError: body-sqlite-memcheck failed:\n"}
+,{"stream_name":"stdout","time":394.074700491,"data":"ost backtrace up to driver entry point at error\n"}
+,{"stream_name":"stdout","time":394.074722309,"data":"=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtCs6CzA139IhX9_10hearth_abi7declare9AttributeENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0xcb23c7] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074734606,"data":"=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend8body_gpu13GpuBodyReaderECs8HwsTeWXar4_12hearth_bench [0xc64462] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.07473735,"data":"=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0xc803df] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074739626,"data":"=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0xcc4632] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074742103,"data":"=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.6655978729431598673 [0xcbfab8] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074744534,"data":"=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xde1b97] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074746933,"data":"=========         Host Frame: main [0xc96a94] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074749178,"data":"========= \n"}
+,{"stream_name":"stdout","time":394.074751413,"data":"========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to \"unspecified launch failure\" on CUDA API call to cuMemFree_v2.\n"}
+,{"stream_name":"stdout","time":394.074753919,"data":"=========     Saved host backtrace up to driver entry point at error\n"}
+,{"stream_name":"stdout","time":394.074757294,"data":"=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtCs6CzA139IhX9_10hearth_abi7declare9AttributeENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0xcb23c7] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074759915,"data":"=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend8body_gpu13GpuBodyReaderECs8HwsTeWXar4_12hearth_bench [0xc64483] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074762304,"data":"=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0xc803df] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074764572,"data":"=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0xcc4632] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074767034,"data":"=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.6655978729431598673 [0xcbfab8] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074769436,"data":"=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xde1b97] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.0747717,"data":"=========         Host Frame: main [0xc96a94] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074773894,"data":"========= \n"}
+,{"stream_name":"stdout","time":394.074776018,"data":"========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to \"unspecified launch failure\" on CUDA API call to cuMemFree_v2.\n"}
+,{"stream_name":"stdout","time":394.074778389,"data":"=========     Saved host backtrace up to driver entry point at error\n"}
+,{"stream_name":"stdout","time":394.074780642,"data":"=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtCs6CzA139IhX9_10hearth_abi7declare9AttributeENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0xcb23c7] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074785422,"data":"=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend8body_gpu13GpuBodyReaderECs8HwsTeWXar4_12hearth_bench [0xc644a4] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074788084,"data":"=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0xc803df] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074790394,"data":"=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0xcc4632] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074796127,"data":"=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.6655978729431598673 [0xcbfab8] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074798963,"data":"=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xde1b97] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.0748013,"data":"=========         Host Frame: main [0xc96a94] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074803529,"data":"========= \n"}
+,{"stream_name":"stdout","time":394.074805754,"data":"========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to \"unspecified launch failure\" on CUDA API call to cuMemFree_v2.\n"}
+,{"stream_name":"stdout","time":394.074808127,"data":"=========     Saved host backtrace up to driver entry point at error\n"}
+,{"stream_name":"stdout","time":394.074810386,"data":"=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtCs6CzA139IhX9_10hearth_abi7declare9AttributeENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0xcb23c7] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074812966,"data":"=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend8body_gpu13GpuBodyReaderECs8HwsTeWXar4_12hearth_bench [0xc644c5] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074815395,"data":"=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0xc803df] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074817747,"data":"=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0xcc4632] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.07482015,"data":"=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.6655978729431598673 [0xcbfab8] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074822551,"data":"=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xde1b97] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074824853,"data":"=========         Host Frame: main [0xc96a94] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074827088,"data":"========= \n"}
+,{"stream_name":"stdout","time":394.074829194,"data":"========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to \"unspecified launch failure\" on CUDA API call to cuMemFree_v2.\n"}
+,{"stream_name":"stdout","time":394.074831559,"data":"=========     Saved host backtrace up to driver entry point at error\n"}
+,{"stream_name":"stdout","time":394.074833817,"data":"=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtCs6CzA139IhX9_10hearth_abi7declare9AttributeENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0xcb23c7] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074836297,"data":"=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend8body_gpu13GpuBodyReaderECs8HwsTeWXar4_12hearth_bench [0xc644e6] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074841014,"data":"=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0xc803df] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074843395,"data":"=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0xcc4632] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074845834,"data":"=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.6655978729431598673 [0xcbfab8] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074848246,"data":"=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xde1b97] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.07485055,"data":"=========         Host Frame: main [0xc96a94] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074852765,"data":"========= \n"}
+,{"stream_name":"stdout","time":394.074854895,"data":"========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to \"unspecified launch failure\" on CUDA API call to cuModuleUnload.\n"}
+,{"stream_name":"stdout","time":394.074857279,"data":"=========     Saved host backtrace up to driver entry point at error\n"}
+,{"stream_name":"stdout","time":394.074859534,"data":"=========         Host Frame: _RNvXsh_CscJVCaRBfu9p_10hearth_gpuNtB5_6ModuleNtNtNtCs94eATGASGt5_4core3ops4drop4Drop4drop [0xd5f012] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074861898,"data":"=========         Host Frame: _RNvMsn_NtNtCshFfFXSTVTi9_5alloc3rcs3arcINtB5_3ArcNtCscJVCaRBfu9p_10hearth_gpu6ModuleE9drop_slowCs4WPrlin96cy_15hearth_frontend [0xd1e224] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074864316,"data":"=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0xc803fb] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074866583,"data":"=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0xcc4632] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.07486901,"data":"=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.6655978729431598673 [0xcbfab8] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074871417,"data":"=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xde1b97] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.074873835,"data":"=========         Host Frame: main [0xc96a94] in hearth-bench\n"}
+,{"stream_name":"stdout","time":394.07487607,"data":"========= \n"}
+,{"stream_name":"stdout","time":394.074878177,"data":"{\n"}
+,{"stream_name":"stdout","time":394.074880297,"data":"  \"schema\": 1,\n"}
+,{"stream_name":"stdout","time":394.074882695,"data":"  \"path\": \"/kaggle/working/sqlite-amalgamation-3470200/sqlite3.c\",\n"}
+,{"stream_name":"stdout","time":394.074885168,"data":"  \"tokens\": 688156,\n"}
+,{"stream_name":"stdout","time":394.07488755,"data":"  \"bodies\": 2544,\n"}
+,{"stream_name":"stdout","time":394.074889708,"data":"  \"records\": 303964,\n"}
+,{"stream_name":"stdout","time":394.074891984,"data":"  \"host_ns\": 40047747,\n"}
+,{"stream_name":"stdout","time":394.074894159,"data":"  \"regions\": 0,\n"}
+,{"stream_name":"stdout","time":394.07489631,"data":"  \"kernels\": [\n"}
+,{"stream_name":"stdout","time":394.074898535,"data":"    \"hearth_body_read\"\n"}
+,{"stream_name":"stdout","time":394.074900751,"data":"  ],\n"}
+,{"stream_name":"stdout","time":394.07490287,"data":"  \"clock\": {\n"}
+,{"stream_name":"stdout","time":394.074906824,"data":"    \"policy\": \"any\",\n"}
+,{"stream_name":"stdout","time":394.074909158,"data":"    \"settled_mhz\": 585,\n"}
+,{"stream_name":"stdout","time":394.074911352,"data":"    \"waited_ms\": 0,\n"}
+,{"stream_name":"stdout","time":394.074913602,"data":"    \"first\": [\n"}
+,{"stream_name":"stdout","time":394.074916115,"data":"      585,\n"}
+,{"stream_name":"stdout","time":394.07491836,"data":"      1590\n"}
+,{"stream_name":"stdout","time":394.074920506,"data":"    ],\n"}
+,{"stream_name":"stdout","time":394.074922608,"data":"    \"steady\": [\n"}
+,{"stream_name":"stdout","time":394.074924764,"data":"      1590,\n"}
+,{"stream_name":"stdout","time":394.074926902,"data":"      1590\n"}
+,{"stream_name":"stdout","time":394.074929,"data":"    ]\n"}
+,{"stream_name":"stdout","time":394.074931126,"data":"  },\n"}
+,{"stream_name":"stdout","time":394.074933221,"data":"  \"ok\": false,\n"}
+,{"stream_name":"stdout","time":394.074935382,"data":"  \"differences\": [\n"}
+,{"stream_name":"stdout","time":394.074937582,"data":"    \"reading 0: cuCtxSynchronize failed: CUDA_ERROR_LAUNCH_FAILED (719)\",\n"}
+,{"stream_name":"stdout","time":394.074939909,"data":"    \"reading 1: cuMemcpyHtoD_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)\"\n"}
+,{"stream_name":"stdout","time":394.074942203,"data":"  ],\n"}
+,{"stream_name":"stdout","time":394.074944297,"data":"  \"calls\": []\n"}
+,{"stream_name":"stdout","time":394.074946457,"data":"}\n"}
+,{"stream_name":"stdout","time":394.074948573,"data":"========= Target application returned an error\n"}
+,{"stream_name":"stdout","time":394.0749508,"data":"========= ERROR SUMMARY: 78 errors\n"}
+,{"stream_name":"stdout","time":394.074952991,"data":"\n"}
+,{"stream_name":"stdout","time":394.074955087,"data":"\n"}
+,{"stream_name":"stdout","time":394.076255607,"data":"[hearth 22:33:56] done: ok=False in 392.9s\n"}
+,{"stream_name":"stderr","time":396.449908981,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":396.449936189,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":396.815249943,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":396.815274819,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":398.964857722,"data":"[NbConvertApp] Converting notebook __script__.ipynb to html\n"}
+,{"stream_name":"stderr","time":400.19315429,"data":"[NbConvertApp] Writing 414984 bytes to __results__.html\n"}
+]

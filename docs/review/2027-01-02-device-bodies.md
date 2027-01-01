@@ -82,3 +82,21 @@ indices with `Layout`.
 timings are of one thread on the host and are not the device's. The device's are
 `hearth-bench body`'s: the upload, the kernel and the download of twenty readings under
 load, on record with the clock readings around them.
+
+## Addendum: the first run on a T4
+
+The run `20270101T222633Z-a3-test` (`hearth-bench body` under the memory checker)
+failed: the kernel's stores of 8-byte records faulted, 65 of them, every one at an
+address 4 bytes off a multiple of 8, and the launch failed. The host's run of the same
+thread body had passed because x86 stores an 8-byte record at any address, and the
+device does not. The regions of two bodies began one after another at the byte
+`Layout::bytes` named, which the sizes of the 4-byte tables left a multiple of neither
+8 nor of the alignment of the records after them: each table began at an aligned offset
+within its region, and the region itself did not.
+
+`Layout::of` now aligns every table to the alignment of its record
+(`Records::align`) and rounds a region's size up to the greatest of them
+(`Layout::ALIGN`), so that regions packed one after another each begin aligned. The
+tests `every_table_starts_aligned_whatever_the_body_and_its_place` (bodies of 1 to
+6,000 tokens, packed) and `a_regions_tables_do_not_overlap` hold the property. The
+rerun on a T4 is recorded below when it completes.
