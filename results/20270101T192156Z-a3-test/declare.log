@@ -1,0 +1,156 @@
+========= COMPUTE-SANITIZER
+{
+  "schema": 1,
+  "path": "/tmp/hearth/tests/data/macros.c",
+  "tokens": 247,
+  "declarations": 23,
+  "records": 119,
+  "host_ns": 31397,
+  "typedef_launches": 1,
+  "typedef_names": 11,
+  "kernels": [
+    "hearth_declare_typedefs",
+    "hearth_declare_count",
+    "hearth_declare_write"
+  ],
+  "clock": {
+    "policy": "any",
+    "settled_mhz": 810,
+    "waited_ms": 0,
+    "first": [
+      810,
+      810
+    ],
+    "steady": [
+      1590,
+      1590
+    ]
+  },
+  "ok": false,
+  "differences": [
+    "reading 0: record 0 of `layers`: device Layer { name: 14104716735044417044, pointers: Span { start: 0, end: 0 }, suffixes: Span { start: 0, end: 0 } }, host Layer { name: 9413272369427828315, pointers: Span { start: 0, end: 0 }, suffixes: Span { start: 0, end: 0 } }",
+    "reading 0: record 0 of `declarators`: device Declarator { layers: Span { start: 0, end: 1 }, span: Span { start: 1, end: 2 }, name: 14104716735044417044, attributes: 4294967295, function: false }, host Declarator { layers: Span { start: 0, end: 1 }, span: Span { start: 1, end: 2 }, name: 9413272369427828315, attributes: 4294967295, function: false }",
+    "reading 1: the typedef table has no free slot",
+    "reading 2: record 0 of `layers`: device Layer { name: 14104716735044417044, pointers: Span { start: 0, end: 0 }, suffixes: Span { start: 0, end: 0 } }, host Layer { name: 9413272369427828315, pointers: Span { start: 0, end: 0 }, suffixes: Span { start: 0, end: 0 } }",
+    "reading 2: record 0 of `declarators`: device Declarator { layers: Span { start: 0, end: 1 }, span: Span { start: 1, end: 2 }, name: 14104716735044417044, attributes: 4294967295, function: false }, host Declarator { layers: Span { start: 0, end: 1 }, span: Span { start: 1, end: 2 }, name: 9413272369427828315, attributes: 4294967295, function: false }",
+    "reading 3: record 0 of `layers`: device Layer { name: 810386133280984331, pointers: Span { start: 0, end: 0 }, suffixes: Span { start: 0, end: 0 } }, host Layer { name: 9413272369427828315, pointers: Span { start: 0, end: 0 }, suffixes: Span { start: 0, end: 0 } }",
+    "reading 3: record 0 of `declarators`: device Declarator { layers: Span { start: 0, end: 1 }, span: Span { start: 1, end: 2 }, name: 810386133280984331, attributes: 4294967295, function: false }, host Declarator { layers: Span { start: 0, end: 1 }, span: Span { start: 1, end: 2 }, name: 9413272369427828315, attributes: 4294967295, function: false }",
+    "reading 4: the typedef table has no free slot",
+    "reading 5: record 0 of `layers`: device Layer { name: 14104716735044417044, pointers: Span { start: 0, end: 0 }, suffixes: Span { start: 0, end: 0 } }, host Layer { name: 9413272369427828315, pointers: Span { start: 0, end: 0 }, suffixes: Span { start: 0, end: 0 } }",
+    "reading 5: record 0 of `declarators`: device Declarator { layers: Span { start: 0, end: 1 }, span: Span { start: 1, end: 2 }, name: 14104716735044417044, attributes: 4294967295, function: false }, host Declarator { layers: Span { start: 0, end: 1 }, span: Span { start: 1, end: 2 }, name: 9413272369427828315, attributes: 4294967295, function: false }",
+    "reading 6: record 0 of `layers`: device Layer { name: 810386133280984331, pointers: Span { start: 0, end: 0 }, suffixes: Span { start: 0, end: 0 } }, host Layer { name: 9413272369427828315, pointers: Span { start: 0, end: 0 }, suffixes: Span { start: 0, end: 0 } }",
+    "reading 6: record 0 of `declarators`: device Declarator { layers: Span { start: 0, end: 1 }, span: Span { start: 1, end: 2 }, name: 810386133280984331, attributes: 4294967295, function: false }, host Declarator { layers: Span { start: 0, end: 1 }, span: Span { start: 1, end: 2 }, name: 9413272369427828315, attributes: 4294967295, function: false }",
+    "reading 7: the typedef table has no free slot",
+    "reading 8: record 0 of `layers`: device Layer { name: 14104716735044417044, pointers: Span { start: 0, end: 0 }, suffixes: Span { start: 0, end: 0 } }, host Layer { name: 9413272369427828315, pointers: Span { start: 0, end: 0 }, suffixes: Span { start: 0, end: 0 } }",
+    "reading 8: record 0 of `declarators`: device Declarator { layers: Span { start: 0, end: 1 }, span: Span { start: 1, end: 2 }, name: 14104716735044417044, attributes: 4294967295, function: false }, host Declarator { layers: Span { start: 0, end: 1 }, span: Span { start: 1, end: 2 }, name: 9413272369427828315, attributes: 4294967295, function: false }",
+    "reading 9: record 0 of `layers`: device Layer { name: 810386133280984331, pointers: Span { start: 0, end: 0 }, suffixes: Span { start: 0, end: 0 } }, host Layer { name: 9413272369427828315, pointers: Span { start: 0, end: 0 }, suffixes: Span { start: 0, end: 0 } }"
+  ],
+  "calls": [
+    {
+      "upload_ns": 338482,
+      "typedef_ns": 61819465,
+      "count_ns": 2315435,
+      "write_ns": 3756784,
+      "download_ns": 124394,
+      "total_ns": 68563741
+    },
+    {
+      "upload_ns": 117734,
+      "typedef_ns": 61684495,
+      "count_ns": 2451213,
+      "write_ns": 3886721,
+      "download_ns": 130535,
+      "total_ns": 68361465
+    },
+    {
+      "upload_ns": 103240,
+      "typedef_ns": 61808216,
+      "count_ns": 2503117,
+      "write_ns": 4090262,
+      "download_ns": 210280,
+      "total_ns": 68824202
+    },
+    {
+      "upload_ns": 125875,
+      "typedef_ns": 31130480,
+      "count_ns": 1385905,
+      "write_ns": 2144478,
+      "download_ns": 114377,
+      "total_ns": 34967603
+    },
+    {
+      "upload_ns": 122758,
+      "typedef_ns": 31130582,
+      "count_ns": 1385362,
+      "write_ns": 2219428,
+      "download_ns": 127180,
+      "total_ns": 35047231
+    },
+    {
+      "upload_ns": 107337,
+      "typedef_ns": 31093936,
+      "count_ns": 1355328,
+      "write_ns": 2145615,
+      "download_ns": 113111,
+      "total_ns": 34875590
+    },
+    {
+      "upload_ns": 105064,
+      "typedef_ns": 31178770,
+      "count_ns": 1417859,
+      "write_ns": 2224171,
+      "download_ns": 114195,
+      "total_ns": 35121583
+    },
+    {
+      "upload_ns": 133785,
+      "typedef_ns": 31150162,
+      "count_ns": 1397570,
+      "write_ns": 2151904,
+      "download_ns": 117137,
+      "total_ns": 35020623
+    },
+    {
+      "upload_ns": 118882,
+      "typedef_ns": 31160133,
+      "count_ns": 1402348,
+      "write_ns": 2215747,
+      "download_ns": 119918,
+      "total_ns": 35079366
+    },
+    {
+      "upload_ns": 111275,
+      "typedef_ns": 31108076,
+      "count_ns": 1379973,
+      "write_ns": 2144735,
+      "download_ns": 115358,
+      "total_ns": 34924141
+    },
+    {
+      "upload_ns": 117586,
+      "typedef_ns": 31116235,
+      "count_ns": 1383270,
+      "write_ns": 2155078,
+      "download_ns": 116395,
+      "total_ns": 34959274
+    },
+    {
+      "upload_ns": 118517,
+      "typedef_ns": 31101925,
+      "count_ns": 1352694,
+      "write_ns": 2146948,
+      "download_ns": 112776,
+      "total_ns": 34896926
+    },
+    {
+      "upload_ns": 104604,
+      "typedef_ns": 31131349,
+      "count_ns": 1381080,
+      "write_ns": 2232363,
+      "download_ns": 111342,
+      "total_ns": 35018846
+    }
+  ]
+}
+========= Target application returned an error
+========= ERROR SUMMARY: 0 errors

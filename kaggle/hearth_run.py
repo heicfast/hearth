@@ -320,7 +320,10 @@ def expand_ok(report: dict) -> bool:
 
 def main() -> int:
     started = time.time()
-    summary: dict = {"config": RUN_CONFIG, "steps": {}}
+    summary: dict = {"config": RUN_CONFIG, "steps": {}, "skipped": []}
+    # Steps the session asked not to run, by name: each is named in the record, and
+    # the steps after it run.
+    skipped = set(RUN_CONFIG.get("skip", []))
     global SOURCE
     SOURCE = writable_copy(find_source())
     # Identity of the source snapshot, written by the runner into the dataset.
@@ -336,17 +339,25 @@ def main() -> int:
         env = {key: toolchains[key] for key in ("CARGO_HOME", "RUSTUP_HOME", "PATH")}
 
         def timed_step(name: str, command: list[str], extra: dict | None = None, timeout: float | None = None) -> None:
+            if name in skipped:
+                return skip(name)
             before = time.time()
             run(name, command, SOURCE, env | (extra or {}), timeout=timeout)
             summary["steps"][name] = round(time.time() - before, 1)
 
         def gpu_step(name: str, command: list[str], timeout: float | None) -> None:
             """A timed step on the GPU, with the clock monitor running beside it."""
+            if name in skipped:
+                return skip(name)
             before = time.time()
             with clock_monitor(name):
                 run(name, command, SOURCE, build_env, timeout=timeout)
             summary["steps"][name] = round(time.time() - before, 1)
             summary["clocks"][name] = clock_summary(clock_rows(name))
+
+        def skip(name: str) -> None:
+            log(f"{name}: skipped by the session's request")
+            summary["skipped"].append(name)
 
         run("cuda-fetch", [sys.executable, "tools/cuda/fetch_cuda.py", "--prefix", str(CUDA_PREFIX)], SOURCE)
         # Stage names in the log, and a bound on the GPU step so that a hung kernel

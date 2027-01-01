@@ -199,6 +199,7 @@ def main() -> None:
     parser.add_argument("--label", default="")
     parser.add_argument("--baseline", action="store_true", help="attach the published reference compiler for the comparison")
     parser.add_argument("--no-count", action="store_true", help="build the workers without their operation counting")
+    parser.add_argument("--skip", action="append", default=None, metavar="STEP", help="a step the session asks the kernel not to run; the record names it")
     args = parser.parse_args()
 
     started = time.time()
@@ -207,7 +208,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="hearth-kaggle-") as temporary:
         workdir = Path(temporary)
         commit = snapshot(workdir / "source.zip")
-        config = {"mode": args.mode, "inputs": args.input or DEFAULT_INPUTS[args.mode], "tile": args.tile, "iterations": args.iterations, "label": args.label or run_id, "commit": commit, **({"count": False} if args.no_count else {})}
+        config = {"mode": args.mode, "inputs": args.input or DEFAULT_INPUTS[args.mode], "tile": args.tile, "iterations": args.iterations, "label": args.label or run_id, "commit": commit, **({"count": False} if args.no_count else {}), **({"skip": args.skip} if args.skip else {})}
         kaggle = Kaggle(args.account, workdir)
         username = kaggle.username()
         print(f"account {args.account}: {username}; snapshot {commit}", flush=True)
