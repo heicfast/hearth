@@ -232,6 +232,12 @@ def slab_ok(report: dict) -> bool:
     return bool(files) and all(m == 0 for m in mismatches) and not report["stage_differences"] and report["warnings"] == report["expected_warnings"]
 
 
+def expand_ok(report: dict) -> bool:
+    """Whether the GPU's expansion of a unit matched the host walk's token for token,
+    every worker having finished. A report without these keys is malformed and raises."""
+    return report["difference_count"] == 0 and report["tokens"] > 0 and report["ok"]
+
+
 def main() -> int:
     started = time.time()
     summary: dict = {"config": RUN_CONFIG, "steps": {}}
@@ -310,6 +316,13 @@ def main() -> int:
                     timeout=600,
                 )
                 summary["decode"] = json.loads(decode_json.read_text())
+                # The expansion workers of stage 2 against the host walk's expansion:
+                # the macro forms file with short and long task ranges, and the first
+                # configured input, which exercises segments spanning `#if` blocks.
+                for name, source, task_range in (("expand8", "tests/data/macros.c", "8"), ("expand64", "tests/data/macros.c", "64"), ("expand-input", RUN_CONFIG.get("inputs", ["tests/data/boundary.c"])[0], "16")):
+                    expand_json = WORKING / f"{name}.json"
+                    gpu_step(name, [bench, "--device", "0", "--trace", "--json", str(expand_json), "pp-expand", "--input", source, "--range", task_range], timeout=600)
+                    summary[name] = json.loads(expand_json.read_text())
 
         if mode == "bench":
             probes = ["--input", "tests/data/realistic.c:64", "--iterations", "20"]
@@ -341,6 +354,9 @@ def main() -> int:
             summary["ok"] = slab_ok(summary["slab"])
         if summary["ok"] and "decode" in summary:
             summary["ok"] = decode_ok(summary["decode"])
+        for name in ("expand8", "expand64", "expand-input"):
+            if summary["ok"] and name in summary:
+                summary["ok"] = expand_ok(summary[name])
     except Exception:
         summary["ok"] = False
         summary["error"] = traceback.format_exc()

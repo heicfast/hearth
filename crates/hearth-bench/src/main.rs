@@ -7,9 +7,10 @@ use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand};
 use hearth_frontend::BenchRun;
+use hearth_frontend::pp::DiskHeaders;
 use hearth_frontend::{
-    GpuLexer, GpuPreprocessor, Slab, compare_decode, compare_stages, first_mismatch, model_slab, model_stages,
-    reference, reference_of_slab,
+    GpuLexer, GpuPreprocessor, Slab, compare_decode, compare_stages, device_shapes, first_mismatch, model_slab,
+    model_stages, reference, reference_of_slab, walk_shapes,
 };
 use serde::Serialize;
 
@@ -97,8 +98,38 @@ enum Command {
         #[arg(long = "input", required = true, num_args = 1..)]
         inputs: Vec<PathBuf>,
     },
+    /// Expand a translation unit with the GPU's workers, after a host walk, and
+    /// compare the expansion with the host's.
+    PpExpand {
+        /// The main file of the unit; its headers are found beside it.
+        #[arg(long = "input", required = true)]
+        inputs: PathBuf,
+        /// Tokens per worker task; small values exercise the workers' hand-over.
+        #[arg(long, default_value_t = 64)]
+        range: u32,
+    },
     /// Describe the GPU and the kernel module without running anything.
     Info,
+}
+
+#[derive(Serialize)]
+struct ExpandReport {
+    schema: u32,
+    path: String,
+    range: u32,
+    segments: usize,
+    /// Tasks the workers ran, counting every run again.
+    tasks: usize,
+    rounds: usize,
+    tokens: usize,
+    /// Differences from the host's expansion, at most sixteen, and their number.
+    differences: Vec<String>,
+    difference_count: usize,
+    /// Wall time of the whole device expansion, including the host walk's upload.
+    device_ns: SingleCall,
+    /// Wall time of the host walk that produced the workers' input.
+    walk_ns: u128,
+    ok: bool,
 }
 
 #[derive(Serialize)]
@@ -738,9 +769,101 @@ fn pp_decode(cli: &Cli) -> Result<DecodeReport, Box<dyn std::error::Error>> {
     })
 }
 
+/// Expands a unit on the GPU after a host walk and compares the two expansions.
+fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
+    let Command::PpExpand { inputs, range } = &cli.command else {
+        return Err("not a pp-expand command".into());
+    };
+    let main = inputs.canonicalize()?;
+    let mut directories = vec![main.parent().map_or_else(|| PathBuf::from("."), ToOwned::to_owned)];
+    directories.push(PathBuf::from("/usr/include"));
+    let (expansion, walk) =
+        hearth_frontend::pp::preprocess_with(Box::new(DiskHeaders { directories }), &main.to_string_lossy(), &[])
+            .map_err(|error| format!("host walk failed: {error:?}"))?;
+    let walk_ns = nanos(Instant::now().elapsed());
+    let (context, module) = hearth_gpu::open_device(cli.device)?;
+    let mut preprocessor = GpuPreprocessor::new(&context, &module)?;
+    let mut differences = Vec::new();
+    let device = match preprocessor.expand(&walk, *range) {
+        Ok(device) => device,
+        Err(error) => {
+            return Ok(ExpandReport {
+                schema: 1,
+                path: main.display().to_string(),
+                range: *range,
+                segments: walk.segments().len(),
+                tasks: 0,
+                rounds: 0,
+                tokens: 0,
+                differences: vec![format!("{error}")],
+                difference_count: 1,
+                device_ns: SingleCall { upload_ns: 0, kernels_ns: 0, download_ns: 0, total_ns: 0 },
+                walk_ns,
+                ok: false,
+            });
+        }
+    };
+    let slabs: Vec<Vec<u8>> = walk.file_sources().iter().map(|s| s.to_vec()).collect();
+    let expected = walk_shapes(&expansion.output, walk.arena(), walk.shared_len(), &slabs);
+    let actual = device_shapes(&device, &slabs);
+    for (index, (a, e)) in actual.iter().zip(&expected).enumerate() {
+        if a != e && differences.len() < 16 {
+            differences.push(format!(
+                "token {index}: device {a:?}, host {e:?}; around: {:?}",
+                expected[index.saturating_sub(4)..(index + 4).min(expected.len())]
+                    .iter()
+                    .map(|s| String::from_utf8_lossy(&s.spelling).into_owned())
+                    .collect::<Vec<_>>()
+            ));
+        }
+    }
+    if actual.len() != expected.len() {
+        differences.push(format!("{} tokens against the host's {}", actual.len(), expected.len()));
+    }
+    let tasks = device.segments.iter().map(Vec::len).sum();
+    Ok(ExpandReport {
+        schema: 1,
+        path: main.display().to_string(),
+        range: *range,
+        segments: device.segments.len(),
+        tasks,
+        rounds: device.rounds,
+        tokens: actual.len(),
+        difference_count: actual.iter().zip(&expected).filter(|(a, e)| a != e).count()
+            + actual.len().abs_diff(expected.len()),
+        differences,
+        device_ns: SingleCall {
+            upload_ns: nanos(device.timing.upload),
+            kernels_ns: nanos(device.timing.kernels),
+            download_ns: nanos(device.timing.download),
+            total_ns: nanos(device.timing.total),
+        },
+        walk_ns,
+        ok: actual == expected,
+    })
+}
+
 fn main() -> std::process::ExitCode {
     let cli = Cli::parse();
     let json_path = cli.json.clone();
+    if let Command::PpExpand { .. } = cli.command {
+        let report = match pp_expand(&cli) {
+            Ok(report) => report,
+            Err(error) => return failure(error),
+        };
+        let ok = report.ok;
+        let json = match serde_json::to_string_pretty(&report) {
+            Ok(json) => json,
+            Err(error) => return failure(error),
+        };
+        println!("{json}");
+        if let Some(path) = json_path
+            && let Err(error) = std::fs::write(&path, json.as_bytes())
+        {
+            return failure(error);
+        }
+        return if ok { std::process::ExitCode::SUCCESS } else { std::process::ExitCode::FAILURE };
+    }
     if let Command::PpDecode { .. } = cli.command {
         let report = match pp_decode(&cli) {
             Ok(report) => report,

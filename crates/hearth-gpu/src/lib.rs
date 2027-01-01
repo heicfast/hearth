@@ -418,6 +418,17 @@ impl<T> DeviceBuffer<T> {
         })
     }
 
+    /// Copies the elements from `offset` to `offset + out.len()` of the buffer to `out`.
+    pub fn download_prefix_at(&self, out: &mut [T], offset: usize) -> Result<()> {
+        if offset.saturating_add(out.len()) > self.count {
+            return Err(Error::SizeMismatch { expected: self.count, actual: offset.saturating_add(out.len()) });
+        }
+        let address = self.address + std::mem::size_of::<T>() * offset;
+        self.enter_copy("cuMemcpyDtoH_v2", |api| {
+            api.memcpy_dtoh(out.as_mut_ptr().cast(), address, std::mem::size_of_val(out))
+        })
+    }
+
     pub fn fill_zero(&self) -> Result<()> {
         let bytes = Self::byte_len(self.count)?;
         self.context.enter("cuMemsetD8_v2", |api| (api.memset_d8(self.address, 0, bytes), ()))

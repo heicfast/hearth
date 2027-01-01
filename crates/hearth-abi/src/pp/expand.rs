@@ -124,6 +124,47 @@ impl Builtin {
     }
 }
 
+impl Builtin {
+    /// The builtin's code for [`crate::pp::worker::EventRecord`].
+    pub const fn code(self) -> u8 {
+        match self {
+            Builtin::Line => 0,
+            Builtin::File => 1,
+            Builtin::BaseFile => 2,
+            Builtin::IncludeLevel => 3,
+            Builtin::Counter => 4,
+            Builtin::Date => 5,
+            Builtin::Time => 6,
+            Builtin::Timestamp => 7,
+            Builtin::HasInclude { next: false } => 8,
+            Builtin::HasInclude { next: true } => 9,
+            Builtin::Has => 10,
+        }
+    }
+
+    /// The builtin with code `code`.
+    ///
+    /// # Panics
+    ///
+    /// Panics when no builtin has that code.
+    pub const fn from_code(code: u8) -> Self {
+        match code {
+            0 => Builtin::Line,
+            1 => Builtin::File,
+            2 => Builtin::BaseFile,
+            3 => Builtin::IncludeLevel,
+            4 => Builtin::Counter,
+            5 => Builtin::Date,
+            6 => Builtin::Time,
+            7 => Builtin::Timestamp,
+            8 => Builtin::HasInclude { next: false },
+            9 => Builtin::HasInclude { next: true },
+            10 => Builtin::Has,
+            _ => panic!("no builtin has this code"),
+        }
+    }
+}
+
 /// A macro as the table stores it. Token lists refer to the input stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Macro {

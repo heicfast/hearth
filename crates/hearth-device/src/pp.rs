@@ -11,8 +11,11 @@
 use crate::lex::scan;
 use crate::simt::{DeviceSource, block_idx, thread_idx};
 use hearth_abi::pp::directive::{DefineError, DirectiveKind, DirectiveRecord, VARIADIC_NONE, decode_define, directive_kind};
-use hearth_abi::pp::{MAX_PARAMS, PpParams};
+use hearth_abi::pp::expand::{Builtin, Context, Expander, Macro, NO_HIDE, PpError, PpToken, SPELLING_ARENA, TokenList};
+use hearth_abi::pp::worker::{EventKind, SegmentRecord, Span, WorkerParams, WorkerResult, WorkerStatus, name_slot};
+use hearth_abi::pp::{MAX_PARAMS, PpParams, expr};
 use hearth_abi::pp::expand::NameHasher;
+use hearth_abi::tokenizer;
 use hearth_abi::tokenizer::Source as _;
 use hearth_abi::{FLAG_STARTS_LINE, Token, TokenKind};
 
@@ -202,5 +205,564 @@ pub extern "ptx-kernel" fn hearth_pp_decode_directives(p: PpParams) {
             }
         }
         *p.dir_records.add(d as usize) = record;
+    }
+}
+
+/// One expansion worker's view of the unit and of its own storage.
+struct WorkerContext<'a> {
+    p: &'a WorkerParams,
+    /// The worker's slot in the per-worker arrays.
+    slot: usize,
+    work_len: u32,
+    output_len: u32,
+    arguments_len: u32,
+    hides_len: u32,
+    /// The worker's own spellings, which follow the shared ones in the arena's
+    /// address space: a token's offset counts from the start of the shared spellings.
+    arena_len: u32,
+    /// [`WorkerStatus`] flags set when a storage ran short.
+    status: u32,
+    position: u32,
+    /// The name `__FILE__` reports: the line mapping's, or the file's.
+    file_name: Span,
+    depth: u32,
+    line_from: u32,
+    line_to: u32,
+}
+
+impl<'a> WorkerContext<'a> {
+    fn new(p: &'a WorkerParams, slot: usize, segment: &SegmentRecord) -> Self {
+        Self {
+            p,
+            slot,
+            work_len: 0,
+            output_len: 0,
+            arguments_len: 0,
+            hides_len: 0,
+            arena_len: 0,
+            status: 0,
+            position: segment.position,
+            file_name: if segment.name[1] != 0 {
+                Span { off: segment.name[0], len: segment.name[1] }
+            } else {
+                unsafe { *p.file_names.add(segment.file as usize) }
+            },
+            depth: segment.depth,
+            line_from: segment.line_from,
+            line_to: segment.line_to,
+        }
+    }
+
+    fn work(&self) -> *mut PpToken {
+        unsafe { self.p.work.add(self.slot * self.p.work_capacity as usize) }
+    }
+
+    fn output(&self) -> *mut PpToken {
+        unsafe { self.p.output.add(self.slot * self.p.output_capacity as usize) }
+    }
+
+    fn arguments(&self) -> *mut PpToken {
+        unsafe { self.p.arguments.add(self.slot * self.p.arguments_capacity as usize) }
+    }
+
+    /// Node `i` of the hide sets is the pair of `u64` at `2 * i`: the parent, then the name.
+    fn hides(&self) -> *mut u64 {
+        unsafe { self.p.hides.add(self.slot * 2 * self.p.hides_capacity as usize) }
+    }
+
+    /// The worker's arena, with sixteen bytes of slack after its capacity.
+    fn arena(&self) -> *mut u8 {
+        unsafe { self.p.arena.add(self.slot * (self.p.arena_capacity as usize + 16)) }
+    }
+
+    /// Records that the storage `flag` names ran short, and ends the worker.
+    fn overflow<T>(&mut self, flag: WorkerStatus) -> Result<T, PpError> {
+        self.status |= flag as u32;
+        Err(PpError::OutOfTokens)
+    }
+
+    /// A unit token as the engine sees it: with its file, its spacing and its line
+    /// under the mapping in force. Its offset counts from its file's start, as the
+    /// host's tokens do, so that both spellings read the same way.
+    fn pp_token(&self, token: Token) -> PpToken {
+        unsafe {
+            let file = self.file_of(token.off);
+            let start = *self.p.file_starts.add(file as usize);
+            let mut src = DeviceSource::new(self.p.src);
+            let space = token.flags & FLAG_STARTS_LINE != 0
+                || (token.off > start && hearth_abi::lex_state::is_space(src.byte(token.off - 1)));
+            let line = if token.line >= self.line_from { token.line - self.line_from + self.line_to } else { token.line };
+            PpToken {
+                off: token.off - start,
+                len: token.len,
+                line,
+                kind: token.kind as u16,
+                file: file as u16,
+                hide: NO_HIDE,
+                space,
+            }
+        }
+    }
+
+    /// The file a slab offset lies in.
+    fn file_of(&self, offset: u32) -> u32 {
+        unsafe {
+            let (mut low, mut high) = (0u32, self.p.file_count);
+            while low < high {
+                let middle = (low + high) / 2;
+                if *self.p.file_starts.add(middle as usize) <= offset {
+                    low = middle + 1;
+                } else {
+                    high = middle;
+                }
+            }
+            low - 1
+        }
+    }
+
+    /// Appends `bytes` to the worker's arena and returns them as a token of `kind`
+    /// placed at `at`.
+    fn append(&mut self, bytes: impl Iterator<Item = u8>, len: usize, kind: TokenKind, at: PpToken) -> Result<PpToken, PpError> {
+        if self.arena_len as usize + len > self.p.arena_capacity as usize {
+            return self.overflow(WorkerStatus::ArenaOverflow);
+        }
+        let off = self.arena_len;
+        unsafe {
+            let arena = self.arena();
+            for (k, b) in bytes.enumerate() {
+                *arena.add(off as usize + k) = b;
+            }
+        }
+        self.arena_len += len as u32;
+        Ok(PpToken {
+            off: self.p.shared_len + off,
+            len: len as u32,
+            line: at.line,
+            kind: kind as u16,
+            file: SPELLING_ARENA,
+            hide: NO_HIDE,
+            space: false,
+        })
+    }
+
+    /// A number token with the decimal spelling of `value`.
+    fn decimal(&mut self, value: u64, at: PpToken) -> Result<PpToken, PpError> {
+        let mut text = [0u8; 20];
+        let mut len = 0;
+        let mut value = value;
+        loop {
+            text[len] = b'0' + (value % 10) as u8;
+            value /= 10;
+            len += 1;
+            if value == 0 {
+                break;
+            }
+        }
+        text[..len].reverse();
+        self.append(text[..len].iter().copied(), len, TokenKind::Number, at)
+    }
+
+    /// A string literal holding the bytes of the span `text` of the shared spellings.
+    fn quoted(&mut self, text: Span, at: PpToken) -> Result<PpToken, PpError> {
+        let bytes = core::iter::once(b'"')
+            .chain((0..text.len).map(|k| unsafe { *self.p.shared.add((text.off + k) as usize) }))
+            .chain(core::iter::once(b'"'));
+        self.append(bytes, text.len as usize + 2, TokenKind::StringLiteral, at)
+    }
+
+    /// The span of the shared spellings that spells a constant builtin's value.
+    fn constant(&mut self, kind: TokenKind, text: &'static [u8], at: PpToken) -> Result<PpToken, PpError> {
+        self.append(text.iter().copied(), text.len(), kind, at)
+    }
+}
+
+/// The bytes of one token's spelling without spliced line endings.
+struct Speller<'a> {
+    context: &'a WorkerContext<'a>,
+    token: PpToken,
+    /// The next byte: an offset into the spellings for an arena token, into the
+    /// file otherwise.
+    next: u32,
+    /// Where the token's file starts in the slab.
+    base: u32,
+}
+
+impl<'a> Speller<'a> {
+    fn new(context: &'a WorkerContext<'a>, token: PpToken) -> Self {
+        let base =
+            if token.file == SPELLING_ARENA { 0 } else { unsafe { *context.p.file_starts.add(token.file as usize) } };
+        Self { context, token, next: token.off, base }
+    }
+}
+
+impl Iterator for Speller<'_> {
+    type Item = u8;
+
+    fn next(&mut self) -> Option<u8> {
+        let end = self.token.off + self.token.len;
+        if self.next >= end {
+            return None;
+        }
+        unsafe {
+            if self.token.file == SPELLING_ARENA {
+                let byte = if self.next < self.context.p.shared_len {
+                    *self.context.p.shared.add(self.next as usize)
+                } else {
+                    *self.context.arena().add((self.next - self.context.p.shared_len) as usize)
+                };
+                self.next += 1;
+                return Some(byte);
+            }
+            let mut src = DeviceSource::new(self.context.p.src);
+            let i = self.base + self.next;
+            let byte = src.byte(i);
+            if byte == b'\\' && self.next + 1 < end && src.byte(i + 1) == b'\n' {
+                self.next += 2;
+                return self.next();
+            }
+            if byte == b'\\' && self.next + 2 < end && src.byte(i + 1) == b'\r' && src.byte(i + 2) == b'\n' {
+                self.next += 3;
+                return self.next();
+            }
+            self.next += 1;
+            Some(byte)
+        }
+    }
+}
+
+impl Context for WorkerContext<'_> {
+    fn input(&mut self, index: u32) -> PpToken {
+        unsafe {
+            if index < self.p.token_count {
+                self.pp_token(*self.p.tokens.add(index as usize))
+            } else if index - self.p.token_count < self.p.params_count {
+                self.pp_token(*self.p.params.add((index - self.p.token_count) as usize))
+            } else {
+                expr::END
+            }
+        }
+    }
+
+    fn push(&mut self, token: PpToken) -> Result<(), PpError> {
+        if self.work_len >= self.p.work_capacity {
+            return self.overflow(WorkerStatus::WorkOverflow);
+        }
+        unsafe { *self.work().add(self.work_len as usize) = token };
+        self.work_len += 1;
+        Ok(())
+    }
+
+    fn generated(&self, index: u32) -> PpToken {
+        unsafe { *self.work().add(index as usize) }
+    }
+
+    fn replace(&mut self, index: u32, token: PpToken) {
+        unsafe { *self.work().add(index as usize) = token }
+    }
+
+    fn generated_len(&self) -> u32 {
+        self.work_len
+    }
+
+    fn emit(&mut self, token: PpToken, argument: bool) -> Result<(), PpError> {
+        if argument {
+            if self.arguments_len >= self.p.arguments_capacity {
+                return self.overflow(WorkerStatus::ArgumentsOverflow);
+            }
+            unsafe { *self.arguments().add(self.arguments_len as usize) = token };
+            self.arguments_len += 1;
+        } else {
+            if self.output_len >= self.p.output_capacity {
+                return self.overflow(WorkerStatus::OutputOverflow);
+            }
+            unsafe { *self.output().add(self.output_len as usize) = token };
+            self.output_len += 1;
+        }
+        Ok(())
+    }
+
+    fn arguments_len(&self) -> u32 {
+        self.arguments_len
+    }
+
+    fn argument(&self, index: u32) -> PpToken {
+        unsafe { *self.arguments().add(index as usize) }
+    }
+
+    fn truncate_arguments(&mut self, len: u32) {
+        self.arguments_len = len;
+    }
+
+    fn name_of(&mut self, token: PpToken) -> u64 {
+        let mut hasher = NameHasher::new();
+        for byte in Speller::new(self, token) {
+            hasher.push(byte);
+        }
+        hasher.finish()
+    }
+
+    fn same_spelling(&mut self, a: PpToken, b: PpToken) -> bool {
+        let mut left = Speller::new(self, a);
+        let mut right = Speller::new(self, b);
+        loop {
+            match (left.next(), right.next()) {
+                (None, None) => return true,
+                (Some(x), Some(y)) if x == y => {}
+                _ => return false,
+            }
+        }
+    }
+
+    fn paste(&mut self, left: PpToken, right: PpToken) -> Result<PpToken, PpError> {
+        let len = Speller::new(self, left).count() + Speller::new(self, right).count();
+        if self.arena_len as usize + len > self.p.arena_capacity as usize {
+            return self.overflow(WorkerStatus::ArenaOverflow);
+        }
+        let off = self.arena_len;
+        let arena = self.arena();
+        for (k, byte) in (off..).zip(Speller::new(self, left).chain(Speller::new(self, right))) {
+            unsafe { *arena.add(k as usize) = byte };
+        }
+        self.arena_len += len as u32;
+        // The pasted bytes must be one preprocessing token.
+        let mut lexed = [Token::EMPTY; 2];
+        let mut count = 0;
+        unsafe {
+            let source = DeviceSource::new(arena);
+            let found = tokenizer::walk_region(
+                source,
+                self.p.arena_capacity + 16,
+                off,
+                off + len as u32,
+                left.line,
+                false,
+                &mut |token| {
+                    if count < 2 {
+                        lexed[count as usize] = token;
+                    }
+                    count += 1;
+                },
+            );
+            if found != 1 || lexed[0].len as usize != len || lexed[0].off != off {
+                return Err(PpError::InvalidPaste { line: left.line });
+            }
+            let kind = TokenKind::from_raw(lexed[0].kind as u16).ok_or(PpError::InvalidPaste { line: left.line })?;
+            Ok(PpToken {
+                off: self.p.shared_len + off,
+                len: len as u32,
+                line: left.line,
+                kind: kind as u16,
+                file: SPELLING_ARENA,
+                hide: NO_HIDE,
+                space: false,
+            })
+        }
+    }
+
+    fn stringize(&mut self, tokens: TokenList, at: PpToken) -> Result<PpToken, PpError> {
+        let off = self.arena_len;
+        let capacity = self.p.arena_capacity;
+        let arena = self.arena();
+        let mut k = off;
+        let mut overflow = false;
+        let mut put = |byte: u8| {
+            if k < capacity {
+                unsafe { *arena.add(k as usize) = byte };
+                k += 1;
+            } else {
+                overflow = true;
+            }
+        };
+        put(b'"');
+        for index in 0..tokens.len() {
+            let token = match tokens {
+                TokenList::Generated { start, .. } => self.generated(start + index),
+                TokenList::Input { start, .. } => self.input(start + index),
+            };
+            if index > 0 && token.space {
+                put(b' ');
+            }
+            let literal = token.kind == TokenKind::StringLiteral as u16 || token.kind == TokenKind::CharLiteral as u16;
+            for byte in Speller::new(self, token) {
+                if literal && (byte == b'\\' || byte == b'"') {
+                    put(b'\\');
+                }
+                put(byte);
+            }
+        }
+        put(b'"');
+        if overflow {
+            return self.overflow(WorkerStatus::ArenaOverflow);
+        }
+        self.arena_len = k;
+        Ok(PpToken {
+            off: self.p.shared_len + off,
+            len: k - off,
+            line: at.line,
+            kind: TokenKind::StringLiteral as u16,
+            file: SPELLING_ARENA,
+            hide: NO_HIDE,
+            space: false,
+        })
+    }
+
+    fn lookup(&mut self, name: u64) -> Option<Macro> {
+        unsafe {
+            let slots = self.p.name_slots;
+            let mut slot = name_slot(name, slots);
+            let entry = loop {
+                let entry = *self.p.names.add(slot as usize);
+                if entry.name == name {
+                    break entry;
+                }
+                if entry.name == 0 {
+                    return None;
+                }
+                slot = (slot + 1) % slots;
+            };
+            // The latest of the name's events at or before the position.
+            let events = self.p.events.add(entry.first as usize);
+            let mut low = 0u32;
+            let mut high = entry.count;
+            while low < high {
+                let middle = (low + high) / 2;
+                if (*events.add(middle as usize)).position <= self.position {
+                    low = middle + 1;
+                } else {
+                    high = middle;
+                }
+            }
+            let event = *events.add(low.checked_sub(1)? as usize);
+            match EventKind::from_code(event.kind)? {
+                EventKind::Undef => None,
+                EventKind::Define => Some(Macro {
+                    name: event.name_token,
+                    invoked_at: 0,
+                    function_like: event.function_like != 0,
+                    parameters: TokenList::Input { start: event.parameters[0], end: event.parameters[1] },
+                    variadic: (event.variadic != VARIADIC_NONE).then_some(event.variadic as u32),
+                    body: TokenList::Input { start: event.body[0], end: event.body[1] },
+                    builtin: None,
+                }),
+                EventKind::Builtin => Some(Macro {
+                    name: event.name_token,
+                    invoked_at: 0,
+                    function_like: event.function_like != 0,
+                    parameters: TokenList::EMPTY,
+                    variadic: None,
+                    body: TokenList::EMPTY,
+                    builtin: Some(Builtin::from_code(event.builtin)),
+                }),
+            }
+        }
+    }
+
+    fn hide_add(&mut self, parent: u32, name: u64) -> Result<u32, PpError> {
+        if self.hides_len >= self.p.hides_capacity {
+            return self.overflow(WorkerStatus::HidesOverflow);
+        }
+        unsafe {
+            *self.hides().add(2 * self.hides_len as usize) = u64::from(parent);
+            *self.hides().add(2 * self.hides_len as usize + 1) = name;
+        }
+        let node = self.hides_len;
+        self.hides_len += 1;
+        Ok(node)
+    }
+
+    fn hide_has(&self, hide: u32, name: u64) -> bool {
+        let mut node = hide;
+        unsafe {
+            while node != NO_HIDE {
+                let (parent, stored) = (*self.hides().add(2 * node as usize), *self.hides().add(2 * node as usize + 1));
+                if stored == name {
+                    return true;
+                }
+                node = parent as u32;
+            }
+        }
+        false
+    }
+
+    fn hide_intersect(&mut self, a: u32, b: u32) -> Result<u32, PpError> {
+        let mut result = NO_HIDE;
+        let mut node = a;
+        while node != NO_HIDE {
+            let (parent, name) = unsafe { (*self.hides().add(2 * node as usize), *self.hides().add(2 * node as usize + 1)) };
+            if self.hide_has(b, name) {
+                result = self.hide_add(result, name)?;
+            }
+            node = parent as u32;
+        }
+        Ok(result)
+    }
+
+    fn hide_union(&mut self, a: u32, b: u32) -> Result<u32, PpError> {
+        let mut result = a;
+        let mut node = b;
+        while node != NO_HIDE {
+            let (parent, name) = unsafe { (*self.hides().add(2 * node as usize), *self.hides().add(2 * node as usize + 1)) };
+            if !self.hide_has(result, name) {
+                result = self.hide_add(result, name)?;
+            }
+            node = parent as u32;
+        }
+        Ok(result)
+    }
+
+    fn builtin(&mut self, builtin: Builtin, operand: Option<TokenList>, at: PpToken) -> Result<PpToken, PpError> {
+        match builtin {
+            Builtin::Line => self.decimal(u64::from(at.line), at),
+            Builtin::File => self.quoted(self.file_name, at),
+            Builtin::BaseFile => self.quoted(self.p.base_file, at),
+            Builtin::IncludeLevel => self.decimal(u64::from(self.depth), at),
+            Builtin::Date => self.constant(TokenKind::StringLiteral, b"\"Jan  1 2027\"", at),
+            Builtin::Time => self.constant(TokenKind::StringLiteral, b"\"00:00:00\"", at),
+            Builtin::Timestamp => self.constant(TokenKind::StringLiteral, b"\"Fri Jan  1 00:00:00 2027\"", at),
+            Builtin::Counter | Builtin::HasInclude { .. } => self.overflow(WorkerStatus::Sequential),
+            Builtin::Has => {
+                let operand = operand.ok_or(PpError::InvalidBody { line: at.line })?;
+                let name = match operand {
+                    TokenList::Generated { start, .. } => self.generated(start),
+                    TokenList::Input { start, .. } => self.input(start),
+                };
+                let found = name.is_name() && unsafe {
+                    let hash = self.name_of(name);
+                    (0..self.p.supported_count).any(|k| *self.p.supported.add(k as usize) == hash)
+                };
+                self.decimal(u64::from(found), at)
+            }
+        }
+    }
+
+    fn number(&mut self, value: u64, at: PpToken) -> Result<PpToken, PpError> {
+        self.decimal(value, at)
+    }
+}
+
+/// Expands every task with one worker: one thread per task.
+///
+/// # Safety
+///
+/// See [`WorkerParams`]. Every per-worker array must hold `task_count` workers'
+/// strides, and the arenas sixteen bytes of slack more each.
+#[unsafe(no_mangle)]
+pub extern "ptx-kernel" fn hearth_pp_expand(p: WorkerParams) {
+    unsafe {
+        let w = block_idx() * PpParams::BLOCK + thread_idx();
+        if w >= p.task_count {
+            return;
+        }
+        *p.results.add(w as usize) = WorkerResult::PENDING;
+        let task = *p.tasks.add(w as usize);
+        let segment = *p.segments.add(task.segment as usize);
+        let mut context = WorkerContext::new(&p, w as usize, &segment);
+        let expanded = Expander::new(&mut context).expand_range(task.start, task.limit, segment.tokens[1]);
+        let (consumed, status) = match expanded {
+            Ok(consumed) if context.status == 0 => (consumed, 0),
+            Ok(consumed) => (consumed, context.status),
+            Err(_) => (task.start, context.status | WorkerStatus::Failed as u32),
+        };
+        *p.results.add(w as usize) = WorkerResult { consumed, output: context.output_len, arena: context.arena_len, status };
     }
 }

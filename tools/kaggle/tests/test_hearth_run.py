@@ -218,6 +218,24 @@ class DecodeOk(unittest.TestCase):
             self.session.decode_ok({"ok": True})
 
 
+class ExpandOk(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="hearth-expand-")
+        self.session = load_session(Path(self.tmp.name))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_agrees_only_with_tokens_and_without_differences(self):
+        self.assertTrue(self.session.expand_ok({"difference_count": 0, "tokens": 400, "ok": True}))
+        self.assertFalse(self.session.expand_ok({"difference_count": 0, "tokens": 0, "ok": True}))
+        self.assertFalse(self.session.expand_ok({"difference_count": 1, "tokens": 400, "ok": False}))
+
+    def test_a_report_without_a_count_is_malformed(self):
+        with self.assertRaises(KeyError):
+            self.session.expand_ok({"tokens": 4, "ok": True})
+
+
 class ClockMonitor(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="hearth-clocks-")

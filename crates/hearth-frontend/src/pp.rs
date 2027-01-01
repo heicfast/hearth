@@ -243,6 +243,11 @@ fn directive_kind(slab: &[u8], tokens: &[Token], hash: u32, end: u32) -> Directi
     hearth_abi::pp::directive::directive_kind(word.map(|(hash, _)| hash), word.is_some_and(|(_, number)| number))
 }
 
+/// The bytes of a source token's spelling without spliced line endings.
+pub fn spelling_bytes(slab: &[u8], off: u32, len: u32) -> Vec<u8> {
+    spelling(slab, &[], PpToken { off, len, line: 0, kind: 0, file: 0, hide: NO_HIDE, space: false })
+}
+
 /// The [`name_hash`] of a lexer token's spelling.
 pub fn token_hash_public(slab: &[u8], token: Token) -> u64 {
     token_hash(slab, token)
@@ -348,6 +353,9 @@ pub enum EventKind {
 #[derive(Clone)]
 struct File {
     name: String,
+    /// How many parameter name tokens of the file's `#define` lines follow its own
+    /// tokens in the unit's token list.
+    params_count: u32,
     /// The search directory the file was found in, if any.
     directory: Option<String>,
     slab: Vec<u8>,
@@ -452,8 +460,10 @@ impl HostContext {
             TokenList::Input { start: from, end } => TokenList::Input { start: from + start, end: end + start },
             TokenList::Generated { start, end } => TokenList::Generated { start, end },
         };
+        let file_tokens = prepared.segments.last().map_or(0, |segment| segment.start() + segment.len());
         let file = File {
             name: header.name,
+            params_count: prepared.tokens.len() as u32 - file_tokens,
             directory: header.directory,
             slab: prepared.slab,
             segments: prepared.segments.iter().map(|list| shift(*list)).collect(),
@@ -535,9 +545,51 @@ impl HostContext {
         &self.events
     }
 
-    /// The worker's spelling arena, after an expansion.
+    /// The names of the unit's files in the order the walk reached them, which is the
+    /// order the device lays them out.
+    pub fn file_names(&self) -> Vec<&str> {
+        self.files.iter().map(|file| file.name.as_str()).collect()
+    }
+
+    /// The files' contents in the order the walk reached them.
+    pub fn file_sources(&self) -> Vec<&[u8]> {
+        self.files.iter().map(|file| file.slab.as_slice()).collect()
+    }
+
+    /// The name hashes the `__has_*` builtins answer true for.
+    pub fn supported(&self) -> &[u64] {
+        &self.supported
+    }
+
+    /// The spelling arena: the builtins' names first, then the walk's own spellings.
     pub fn arena(&self) -> &[u8] {
         &self.arena
+    }
+
+    /// The length of the arena's shared part: the builtins' names.
+    pub fn shared_len(&self) -> u32 {
+        self.shared_len
+    }
+
+    /// The unit's tokens in the walk's order: each file's tokens, then the parameter
+    /// names of its `#define` lines.
+    pub fn tokens(&self) -> &[Token] {
+        &self.tokens
+    }
+
+    /// The index in `tokens` of each file's first token.
+    pub fn file_starts_of(&self, index: u32) -> usize {
+        self.file_starts.partition_point(|&start| start <= index).saturating_sub(1)
+    }
+
+    /// Per file: how many parameter name tokens follow the file's own tokens.
+    pub fn file_param_counts(&self) -> Vec<u32> {
+        self.files.iter().map(|file| file.params_count).collect()
+    }
+
+    /// The name of the main file as `__BASE_FILE__` reports it.
+    pub fn base_file_name(&self) -> &str {
+        &self.base_file
     }
 
     /// A worker's context over this unit: the files, the tokens, the macro table and

@@ -437,6 +437,12 @@ impl GpuLexer {
         self.scratch.source.as_ptr()
     }
 
+    /// The first byte of every file of the input prepared last, as it lies on the
+    /// device. Valid as long as [`Self::device_tokens`].
+    pub fn device_file_starts(&self) -> *const u32 {
+        self.scratch.file_starts.as_ptr()
+    }
+
     /// Downloads the arrays of the input prepared last. The last launch must have
     /// completed.
     pub fn diagnostics(&self) -> Result<StageDiagnostics> {

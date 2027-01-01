@@ -1,0 +1,201 @@
+//! What the expansion workers of pass C read: the unit as the walk left it, and the
+//! storage each worker owns. Decision record `docs/adr/0005-preprocessor-structure.md`.
+
+use crate::Token;
+use crate::pp::expand::PpToken;
+
+/// A change to the macro table, as the workers read it: the definition in force at a
+/// position is the one of the latest event for the name at or before the position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(C)]
+pub struct EventRecord {
+    pub name: u64,
+    /// The number of segments the walk emitted before the event.
+    pub position: u32,
+    /// An [`EventKind`] code.
+    pub kind: u8,
+    pub function_like: u8,
+    /// The index of the parameter holding the variable arguments, or
+    /// [`crate::pp::directive::VARIADIC_NONE`].
+    pub variadic: u8,
+    /// A builtin's [`Builtin`] code, for that kind.
+    pub builtin: u8,
+    /// The token naming the macro: a `#define`'s name among the unit's tokens, a
+    /// builtin's name in the shared spellings.
+    pub name_token: PpToken,
+    /// The parameter names, as token indices (parameter names lie after the unit's
+    /// tokens), and the replacement list, as token indices into the unit's tokens.
+    pub parameters: [u32; 2],
+    pub body: [u32; 2],
+}
+
+/// The kind of an [`EventRecord`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum EventKind {
+    Undef = 0,
+    Define = 1,
+    Builtin = 2,
+}
+
+impl EventKind {
+    /// The kind with code `code`.
+    pub const fn from_code(code: u8) -> Option<Self> {
+        Some(match code {
+            0 => EventKind::Undef,
+            1 => EventKind::Define,
+            2 => EventKind::Builtin,
+            _ => return None,
+        })
+    }
+}
+
+/// An active segment of the unit, as the workers expand it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(C)]
+pub struct SegmentRecord {
+    /// The tokens, by index into the unit's tokens.
+    pub tokens: [u32; 2],
+    /// The file the tokens lie in, for `__FILE__`.
+    pub file: u32,
+    /// The macro table position of the segment: the number of segments before it.
+    pub position: u32,
+    /// The include depth of the file, zero for the main file.
+    pub depth: u32,
+    /// A `#line` mapping in force: lines from `line_from` on are reported from
+    /// `line_to` on, in the file named by `name` (a span of the shared spellings)
+    /// when `name[1]` is not zero. `line_from` is `u32::MAX` without a mapping.
+    pub line_from: u32,
+    pub line_to: u32,
+    pub name: [u32; 2],
+}
+
+/// One entry of the table from macro names to their events: open addressing over
+/// `name_slots` slots.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(C)]
+pub struct NameEntry {
+    /// The name's hash, zero for a free slot.
+    pub name: u64,
+    /// The index of the name's first event in the event list.
+    pub first: u32,
+    /// How many events the name has, in order of position.
+    pub count: u32,
+}
+
+/// A span of the shared spellings.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct Span {
+    pub off: u32,
+    pub len: u32,
+}
+
+/// One worker's assignment: the tokens `start..limit` of a segment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(C)]
+pub struct Task {
+    pub segment: u32,
+    pub start: u32,
+    pub limit: u32,
+}
+
+/// What a worker reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(C)]
+pub struct WorkerResult {
+    /// One past the last token of the segment the worker read; at or past `limit`
+    /// when an invocation carried the reading on.
+    pub consumed: u32,
+    /// How many tokens the worker produced.
+    pub output: u32,
+    /// How many bytes of the worker's arena the tokens' spellings take.
+    pub arena: u32,
+    /// Zero, or a [`WorkerStatus`] flag.
+    pub status: u32,
+}
+
+impl WorkerResult {
+    pub const PENDING: Self = WorkerResult { consumed: 0, output: 0, arena: 0, status: WorkerStatus::Pending as u32 };
+}
+
+/// Why a worker stopped without a result. Every one is reported to the host, which
+/// then expands the unit another way or with more storage; none is silent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u32)]
+pub enum WorkerStatus {
+    /// The worker has not run.
+    Pending = 1,
+    /// The work storage was exhausted.
+    WorkOverflow = 2,
+    /// The output storage was exhausted.
+    OutputOverflow = 4,
+    /// The argument results storage was exhausted.
+    ArgumentsOverflow = 8,
+    /// The hide set storage was exhausted.
+    HidesOverflow = 16,
+    /// The spelling arena was exhausted.
+    ArenaOverflow = 32,
+    /// The unit needs sequential expansion: it uses `__COUNTER__` or `__has_include`,
+    /// whose answers depend on what came before or on the header search.
+    Sequential = 64,
+    /// The expansion failed with an error that the sequential expansion reports.
+    Failed = 128,
+}
+
+/// The unit and the storage of the expansion workers.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct WorkerParams {
+    pub src: *const u8,
+    pub tokens: *const Token,
+    pub token_count: u32,
+    /// The parameter names of the `#define` directives: token index `i` with
+    /// `i >= token_count` is `params[i - token_count]`.
+    pub params: *const Token,
+    pub params_count: u32,
+    pub file_starts: *const u32,
+    pub file_count: u32,
+    /// Per file: the name as the walk knows it, a span of the shared spellings.
+    pub file_names: *const Span,
+    /// The spellings every worker reads: the builtins' names, the file names, the
+    /// date and time. A worker's own spellings follow them in its arena.
+    pub shared: *const u8,
+    pub shared_len: u32,
+    /// The names the `__has_*` builtins answer true for.
+    pub supported: *const u64,
+    pub supported_count: u32,
+    pub segments: *const SegmentRecord,
+    pub events: *const EventRecord,
+    pub names: *const NameEntry,
+    pub name_slots: u32,
+    pub base_file: Span,
+    pub tasks: *const Task,
+    pub task_count: u32,
+    pub results: *mut WorkerResult,
+    /// Per worker, `strides` apart: the work storage, the output, the argument
+    /// results, the hide set nodes (a parent index and a name each) and the spelling
+    /// arena. Every arena has sixteen bytes of slack after its capacity for the
+    /// paste's lexer.
+    pub work: *mut PpToken,
+    pub output: *mut PpToken,
+    pub arguments: *mut PpToken,
+    pub hides: *mut u64,
+    pub arena: *mut u8,
+    pub work_capacity: u32,
+    pub output_capacity: u32,
+    pub arguments_capacity: u32,
+    pub hides_capacity: u32,
+    pub arena_capacity: u32,
+    /// The names of the builtins whose answers depend on what came before.
+    pub counter_name: u64,
+    pub has_include_name: u64,
+}
+
+/// The slot a name's entry is probed at first: the upper and lower halves of the
+/// hash mixed, modulo the slot count. The host fills the table with the same probe,
+/// linear probing onward, so that both find every entry.
+pub fn name_slot(name: u64, slots: u32) -> u32 {
+    let mixed = name ^ (name >> 29) ^ (name << 31);
+    (mixed % u64::from(slots.max(1))) as u32
+}
