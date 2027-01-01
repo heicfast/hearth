@@ -259,6 +259,36 @@ The host's model of the same rules (`hearth_frontend::index::model`) is the orac
 `hearth-bench index` runs the kernels on a unit and compares nesting, partners,
 declarations and status with the model's, timing every kernel.
 
+## Stage 4: declarations read and bound
+
+The grammar of `hearth_abi::declare` reads each external declaration's tokens into
+records: its specifier list, its declarators as layers from the name outward, each with
+the pointers before it and the array and function suffixes after it, the member and
+enumerator lists of the types it defines, its parameter lists, its initializer's tokens
+and its attributes. A declarator's parentheses are ambiguous without the typedefs in
+scope, so the host reads the declarations in order with the typedefs bound before each
+known to it (`hearth_frontend::declare::Unit`), recording where each was bound for the
+device, which will read every declaration at once.
+
+The binding pass (`hearth_abi::bind`) folds the declarations in order of position over
+a `Tables` trait: the grammar's records by index, and the tables the pass builds — types,
+members, parameters, enumerators and the names bound as typedefs, tags, constants and
+symbols. A specifier list resolves to a base type; a declarator derives its type from
+the base through its layers, from the outermost in; a structure or union is laid out as
+its members resolve (`hearth_abi::types::layout`, the x86-64 System V rules with GCC's
+bit-field allocation, `packed`, `aligned`, `_Alignas` and `mode`); an enumeration's
+enumerators are valued as they are read. Constant expressions — array bounds, bit-field
+widths, enumerator values, static assertions — are read by `hearth_abi::expr` and
+evaluated through the tables themselves. Two declarations of a name must agree in kind
+and type; a typedef's, a tag's or an enumerator's redefinition is reported, as are
+members of incomplete type, arrays of incomplete element type and objects of incomplete
+type. The host's tables (`hearth_frontend::bind`) are vectors and maps; the rules are
+written once for the device's open-addressed tables.
+
+The oracle of the pass is GCC: the host test generates a static assertion for every
+size, offset and enumerator value bound and compiles them with the unit. On the SQLite
+amalgamation with glibc's headers all 5,825 hold.
+
 ## Toolchain constraints
 
 Recorded in `docs/adr/0001-toolchain-split.md`: host code on stable Rust, device code on

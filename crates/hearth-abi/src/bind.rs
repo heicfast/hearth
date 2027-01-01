@@ -1,0 +1,983 @@
+//! The binding pass: the declarations of a unit, as the grammar of `hearth_abi::declare`
+//! read them into tables, resolved in order of position into types, layouts and names.
+//! The pass folds over the declarations: each is resolved with the typedefs, tags and
+//! enumerators the declarations before it bound, and binds its own. Everything it reads
+//! and writes goes through [`Tables`], which the host backs with maps and vectors and a
+//! device kernel with open-addressed tables: the rules are written once.
+//!
+//! A specifier list resolves to a base type; a declarator derives its type from the
+//! base through its layers, from the outermost in: the pointers, then the arrays and
+//! the functions, each bound evaluated where it is written. A structure or union
+//! defined in a specifier list is laid out as its members resolve, by
+//! [`types::layout`], with the `packed` and `aligned` attributes the specifier list
+//! carries; an enumeration's enumerators are valued as they are read, each visible to
+//! the next. A name is bound unless an earlier declaration of it disagrees in kind or
+//! in type.
+//!
+//! Constant expressions are evaluated by [`expr::evaluate`] through the tables
+//! themselves, which implement [`expr::Resolver`]: names resolve to the enumerators
+//! bound so far, and the types casts and `sizeof`s name through the same rules, in the
+//! x86-64 model's integers of 64 bits at most.
+
+use crate::TokenKind;
+use crate::declare::{
+    self, Base, DeclarationKind, DeclareErrorKind, InitDeclarator, Layer, MemberDecl, NO_NAME, NO_NODE, ParamDecl,
+    Suffix, SuffixKind,
+};
+use crate::expr::{self, ExprParser, Value};
+use crate::pp::expand::name_hash;
+use crate::types::{
+    self, Enumerator, INCOMPLETE, Member, NO_TYPE, PROTOTYPED, Param, QUAL_ATOMIC, Type, TypeId, TypeKind, VARIADIC,
+};
+
+/// What a name of the unit names.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SymbolKind {
+    Object = 0,
+    Function,
+    Typedef,
+    Enumerator,
+}
+
+/// The body of a function that has none.
+pub const NO_BODY: u32 = u32::MAX;
+
+/// A name the unit binds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(C)]
+pub struct Symbol {
+    pub name: u64,
+    pub kind: SymbolKind,
+    /// The type of the object or function; of a typedef, the type it names; of an
+    /// enumerator, the type of its value.
+    pub ty: TypeId,
+    /// The declaration that first bound the name, by number of position.
+    pub declaration: u32,
+    /// The `EXTERN`, `STATIC` and `THREAD_LOCAL` flags of `hearth_abi::declare`.
+    pub storage: u8,
+    /// Whether a declaration of the name defines it: a function definition, or an
+    /// object declared without `extern`.
+    pub definition: bool,
+    /// The `{` of a function definition's body, else [`NO_BODY`].
+    pub body: u32,
+    /// An enumerator's value; else zero.
+    pub value: u64,
+    /// An object's least alignment: its type's, raised by `_Alignas` or `aligned`.
+    /// Zero for a function, a typedef or an enumerator.
+    pub align: u32,
+}
+
+/// What went wrong binding a declaration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BindError {
+    pub kind: BindErrorKind,
+    /// The declaration, by number of position, and the token the error is at.
+    pub declaration: u32,
+    pub at: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BindErrorKind {
+    /// A typedef's name that no declaration before it bound a type for: one of GCC's
+    /// predefined types Hearth has no kind for, among others.
+    UnboundTypedef(u64),
+    /// A tag used as a different kind of type than it was bound as.
+    WrongTagKind(u64),
+    /// A tag, an enumerator or a typedef of another type bound again.
+    Redefinition(u64),
+    /// Two declarations of a name with kinds or types that disagree.
+    ConflictingDeclaration(u64),
+    /// A member of function type or of an incomplete type, or an array of unknown size
+    /// that is not the last member.
+    InvalidMember(u64),
+    /// A bit-field whose declared type is no integer or enumeration, whose width is
+    /// negative or wider than its type, or a named one of width zero.
+    InvalidBitField(u64),
+    /// An array bound that is negative or beyond the table's range.
+    InvalidArrayBound,
+    /// An array whose element type is a function or an incomplete type.
+    InvalidArrayElement,
+    /// An array of unknown size for an object declared without `extern` and without an
+    /// initializer, or for a type name.
+    MissingArrayBound,
+    /// An object declared without `extern` of an incomplete type.
+    IncompleteObject,
+    /// A list of type specifiers that names no type.
+    NotAType,
+    /// An expression that does not evaluate to an integer constant.
+    NotConstant(expr::EvalError),
+    /// An expression the grammar could not read.
+    Expression(expr::ExprErrorKind),
+    /// A type name the declaration grammar could not read.
+    Declaration(DeclareErrorKind),
+    /// An `_Alignas` or `aligned` operand that is no positive power of two.
+    InvalidAlignment,
+    /// A static assertion whose condition is false.
+    AssertionFailed,
+    /// A construct the pass does not read yet.
+    Unsupported(&'static str),
+    /// A table has no room for another record.
+    OutOfStorage,
+}
+
+/// What went wrong, at a token, before the declaration is known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Fault {
+    kind: BindErrorKind,
+    at: u32,
+}
+
+type Resolved<T> = core::result::Result<T, Fault>;
+
+/// The tables the binding pass reads and writes: the grammar's records, by index, and
+/// the types, members, parameters and names the pass builds.
+pub trait Tables: declare::Context + expr::Context {
+    fn declaration(&self, index: u32) -> declare::Declaration;
+    fn declaration_count(&self) -> u32;
+    fn specifier(&self, index: u32) -> declare::Specifiers;
+    fn attribute(&self, index: u32) -> declare::Attribute;
+    fn declarator(&self, index: u32) -> declare::Declarator;
+    fn layer(&self, index: u32) -> Layer;
+    fn pointer(&self, index: u32) -> u32;
+    fn suffix(&self, index: u32) -> Suffix;
+    fn param_decl(&self, index: u32) -> ParamDecl;
+    fn member_decl(&self, index: u32) -> MemberDecl;
+    fn enumerator_decl(&self, index: u32) -> declare::EnumeratorDecl;
+    fn init_declarator(&self, index: u32) -> InitDeclarator;
+
+    /// Appends a type; [`None`] when the table has no room.
+    fn add_type(&mut self, ty: Type) -> Option<TypeId>;
+    fn ty(&self, id: TypeId) -> Type;
+    /// Rewrites a type the pass completes: a structure's, union's or enumeration's
+    /// record, size and alignment.
+    fn complete(&mut self, id: TypeId, ty: Type);
+    /// Appends `count` members without a type: a structure reserves its range in the
+    /// table before its members resolve, as a member's type may be a structure defined
+    /// inline, whose members would else stand among them. [`None`] without room.
+    fn reserve_members(&mut self, count: u32) -> Option<u32>;
+    fn set_member(&mut self, index: u32, member: Member);
+    /// Lays out the `count` members from `start` by [`types::layout`] over the
+    /// table's types, and returns the size and the alignment.
+    fn lay_out(&mut self, start: u32, count: u32, union: bool, packed: bool) -> (u64, u32);
+    /// Appends `count` parameters without a type, as [`Tables::reserve_members`] does.
+    fn reserve_params(&mut self, count: u32) -> Option<u32>;
+    fn set_param(&mut self, index: u32, param: Param);
+    fn param(&self, index: u32) -> Param;
+    fn add_enumerator(&mut self, enumerator: Enumerator) -> Option<u32>;
+    fn enumerator_count(&self) -> u32;
+    fn enumerator(&self, index: u32) -> Enumerator;
+    /// Binds an enumerator's value, for the constant expressions that name it.
+    fn bind_enumerator(&mut self, name: u64, value: Value);
+    /// The value bound for the enumerator `name`.
+    fn enumerator_value(&self, name: u64) -> Option<Value>;
+    fn typedef(&self, name: u64) -> Option<TypeId>;
+    fn bind_typedef(&mut self, name: u64, ty: TypeId);
+    fn tag(&self, name: u64) -> Option<TypeId>;
+    fn bind_tag(&mut self, name: u64, ty: TypeId);
+    fn symbol(&self, name: u64) -> Option<Symbol>;
+    /// Binds `symbol`, or merges it with the symbol of the same name bound before:
+    /// the name keeps its first declaration and gains the later's definition.
+    fn bind_symbol(&mut self, symbol: Symbol);
+}
+
+/// The evaluator's resolution of names and types through the tables: the enumerators
+/// bound before, and the types named as the declaration pass names them.
+impl<T: Tables> expr::Resolver for T {
+    fn constant(&mut self, name: u64) -> Option<Value> {
+        self.enumerator_value(name)
+    }
+
+    fn integer_type(&mut self, specs: u32, declarator: u32) -> Option<Option<u8>> {
+        let named = named_type(self, specs, declarator)?;
+        let ty = self.ty(named);
+        Some(match ty.kind {
+            TypeKind::Enum => Some(if ty.size == 4 { expr::INT } else { expr::LONG }),
+            kind if ty.is_integer() => Some(kind as u8),
+            _ => None,
+        })
+    }
+
+    fn type_layout(&mut self, specs: u32, declarator: u32) -> Option<(u64, u32)> {
+        let named = named_type(self, specs, declarator)?;
+        let ty = self.ty(named);
+        (ty.size != 0).then_some((ty.size, ty.align))
+    }
+}
+
+/// The type a cast, a `sizeof` or a `typeof` names by its records, when it resolves.
+fn named_type<T: Tables>(tables: &mut T, specs: u32, declarator: u32) -> Option<TypeId> {
+    let base = resolve_specifiers(tables, specs).ok()?;
+    resolve_declarator(tables, declarator, base, Role::TypeName).ok()
+}
+
+/// Binds the declaration `which` of the unit with the names the declarations before
+/// it bound, and binds its own. Each declarator's type is given to `declared` as it
+/// resolves; the declarators after one that fails are given none.
+pub fn bind_declaration<T: Tables>(
+    tables: &mut T,
+    which: u32,
+    declared: &mut impl FnMut(TypeId),
+) -> Result<(), BindError> {
+    let fault = |Fault { kind, at }| BindError { kind, declaration: which, at };
+    let declaration = tables.declaration(which);
+    if declaration.kind == DeclarationKind::Assertion {
+        // The condition ends at the comma before the message, when there is one.
+        let condition = declare::Span { start: declaration.assertion.start + 1, end: declaration.assertion.end - 1 };
+        let holds = condition_value(tables, condition).map(|value| value.bits != 0);
+        return match holds {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(fault(Fault { kind: BindErrorKind::AssertionFailed, at: condition.start })),
+            Err(found) => Err(fault(found)),
+        };
+    }
+    let specs = tables.specifier(declaration.specs);
+    let enumerators = tables.enumerator_count();
+    let base = resolve_specifiers(tables, declaration.specs).map_err(fault)?;
+    // The enumerators an enumeration of the specifier list valued: names of the unit.
+    for at in enumerators..tables.enumerator_count() {
+        let enumerator = tables.enumerator(at);
+        let symbol = Symbol {
+            name: enumerator.name,
+            kind: SymbolKind::Enumerator,
+            ty: enumerator.ty,
+            declaration: which,
+            storage: 0,
+            definition: true,
+            body: NO_BODY,
+            value: enumerator.value as u64,
+            align: 0,
+        };
+        bind_name(tables, symbol, specs.span.start).map_err(fault)?;
+    }
+    let is_typedef = specs.storage & declare::TYPEDEF != 0;
+    let storage = specs.storage & (declare::EXTERN | declare::STATIC | declare::THREAD_LOCAL);
+    for at in declaration.declarators.start..declaration.declarators.end {
+        let init = tables.init_declarator(at);
+        let declarator = tables.declarator(init.declarator);
+        let role = if is_typedef {
+            Role::Typedef
+        } else {
+            Role::Object { external: storage & declare::EXTERN != 0, initialized: init.initializer != NO_NODE }
+        };
+        let resolved = resolve_declarator(tables, init.declarator, base, role).map_err(fault)?;
+        // The attributes after the declarator and in the specifier list may give the
+        // declared type a machine mode, or the object a greater alignment.
+        let mut layout = attribute_layout(tables, declarator.attributes).map_err(fault)?;
+        let list = attribute_layout(tables, specs.attributes).map_err(fault)?;
+        layout.mode = layout.mode.or(list.mode);
+        layout.align = layout.align.max(list.align).max(alignas(tables, &specs).map_err(fault)?);
+        let ty = match layout.mode {
+            Some(mode) => apply_mode(tables, resolved, mode, declarator.span.start).map_err(fault)?,
+            None => resolved,
+        };
+        declared(ty);
+        let function = tables.ty(ty).kind == TypeKind::Function;
+        let align = if function { 0 } else { layout.align.max(tables.ty(ty).align) };
+        let symbol = Symbol {
+            name: declarator.name,
+            kind: if is_typedef {
+                SymbolKind::Typedef
+            } else if function {
+                SymbolKind::Function
+            } else {
+                SymbolKind::Object
+            },
+            ty,
+            declaration: which,
+            storage,
+            definition: is_typedef
+                || declaration.kind == DeclarationKind::Function
+                || !function && storage & declare::EXTERN == 0,
+            body: if declaration.kind == DeclarationKind::Function { declaration.body } else { NO_BODY },
+            value: 0,
+            align,
+        };
+        bind_name(tables, symbol, declarator.span.start).map_err(fault)?;
+        if is_typedef {
+            tables.bind_typedef(declarator.name, ty);
+        }
+    }
+    Ok(())
+}
+
+/// Binds `symbol`'s name, unless an earlier declaration of it disagrees: in kind, or
+/// in type. A typedef of the same type again binds nothing new.
+fn bind_name<T: Tables>(tables: &mut T, symbol: Symbol, at: u32) -> Resolved<()> {
+    let conflict = |kind: BindErrorKind| Err(Fault { kind, at });
+    if let Some(previous) = tables.symbol(symbol.name) {
+        match (previous.kind, symbol.kind) {
+            (SymbolKind::Typedef, SymbolKind::Typedef) if compatible(tables, previous.ty, symbol.ty) => return Ok(()),
+            (SymbolKind::Enumerator, SymbolKind::Enumerator) => {
+                return conflict(BindErrorKind::Redefinition(symbol.name));
+            }
+            (before, now) if before != now => return conflict(BindErrorKind::ConflictingDeclaration(symbol.name)),
+            (SymbolKind::Typedef, _) => return conflict(BindErrorKind::Redefinition(symbol.name)),
+            _ if compatible(tables, previous.ty, symbol.ty) => {}
+            _ => return conflict(BindErrorKind::ConflictingDeclaration(symbol.name)),
+        }
+    }
+    tables.bind_symbol(symbol);
+    Ok(())
+}
+
+/// Whether two types agree for two declarations of one name to be compatible: the same
+/// kind and qualifiers and, recursively, the same targets; arrays agree when a bound is
+/// unknown on either side; functions agree in their return type and, when both are
+/// prototypes, in their parameters.
+fn compatible<T: Tables>(tables: &T, a: TypeId, b: TypeId) -> bool {
+    if a == b {
+        return true;
+    }
+    let (a, b) = (tables.ty(a), tables.ty(b));
+    if a.kind != b.kind || a.qualifiers != b.qualifiers {
+        return false;
+    }
+    match a.kind {
+        TypeKind::Pointer | TypeKind::Qualified => compatible(tables, a.target, b.target),
+        TypeKind::Array => {
+            (a.count == b.count || a.count == INCOMPLETE || b.count == INCOMPLETE)
+                && compatible(tables, a.target, b.target)
+        }
+        TypeKind::Struct | TypeKind::Union | TypeKind::Enum => a.record != 0 && a.record == b.record,
+        TypeKind::Function => {
+            compatible(tables, a.target, b.target)
+                && (a.count & PROTOTYPED == 0
+                    || b.count & PROTOTYPED == 0
+                    || a.count & VARIADIC == b.count & VARIADIC
+                        && a.record_len == b.record_len
+                        && (0..a.record_len).all(|at| {
+                            compatible(tables, tables.param(a.record + at).ty, tables.param(b.record + at).ty)
+                        }))
+        }
+        _ => true,
+    }
+}
+
+/// What a declarator declares, which tells whether a type may be incomplete.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Role {
+    /// An object or function declared in the unit.
+    Object { external: bool, initialized: bool },
+    /// A member of a structure or union; `last` when no member follows it, as only
+    /// the last may be an array of unknown size.
+    Member { last: bool },
+    /// A parameter of a function's type.
+    Parameter,
+    /// A typedef's name: of any type, complete or not.
+    Typedef,
+    /// A type name: a cast's, a `sizeof`'s, a `typeof`'s.
+    TypeName,
+}
+
+/// Resolves the specifier list `index` to the type it names, its qualifiers included.
+fn resolve_specifiers<T: Tables>(tables: &mut T, index: u32) -> Resolved<TypeId> {
+    let specs = tables.specifier(index);
+    let at = specs.span.start;
+    let ty = match specs.kind {
+        declare::SpecKind::Default => Ok(TypeKind::Int as TypeId),
+        declare::SpecKind::Basic if specs.base & Base::Complex as u8 != 0 => {
+            Err(Fault { kind: BindErrorKind::Unsupported("_Complex"), at })
+        }
+        declare::SpecKind::Basic => basic_type(&specs).ok_or(Fault { kind: BindErrorKind::NotAType, at }),
+        declare::SpecKind::TypedefName => {
+            tables.typedef(specs.name).ok_or(Fault { kind: BindErrorKind::UnboundTypedef(specs.name), at })
+        }
+        declare::SpecKind::Struct | declare::SpecKind::Union => {
+            let union = specs.kind == declare::SpecKind::Union;
+            let kind = if union { TypeKind::Union } else { TypeKind::Struct };
+            let ty = match specs.name {
+                NO_NAME => add(tables, record(kind), at)?,
+                name => match tables.tag(name) {
+                    Some(ty) if tables.ty(ty).kind == kind => ty,
+                    Some(_) => return Err(Fault { kind: BindErrorKind::WrongTagKind(name), at }),
+                    None => {
+                        let ty = add(tables, record(kind), at)?;
+                        tables.bind_tag(name, ty);
+                        ty
+                    }
+                },
+            };
+            if !specs.record.is_empty() {
+                define_record(tables, ty, &specs)?;
+            }
+            Ok(ty)
+        }
+        declare::SpecKind::Enum => {
+            let ty = match specs.name {
+                NO_NAME => add(tables, record(TypeKind::Enum), at)?,
+                name => match tables.tag(name) {
+                    Some(ty) if tables.ty(ty).kind == TypeKind::Enum => ty,
+                    Some(_) => return Err(Fault { kind: BindErrorKind::WrongTagKind(name), at }),
+                    None => {
+                        let ty = add(tables, record(TypeKind::Enum), at)?;
+                        tables.bind_tag(name, ty);
+                        ty
+                    }
+                },
+            };
+            if !specs.record.is_empty() {
+                define_enum(tables, ty, &specs)?;
+            }
+            Ok(ty)
+        }
+        declare::SpecKind::Typeof | declare::SpecKind::Atomic => {
+            // The operand is a type name here; the type of an expression is known once
+            // the bodies are read.
+            let operand = declare::Span { start: specs.operand.start + 1, end: specs.operand.end - 1 };
+            let mut parser = declare::Parser::new(tables, operand);
+            if !parser.begins_type(operand.start) {
+                return Err(Fault { kind: BindErrorKind::Unsupported("typeof of an expression"), at });
+            }
+            let (inner_specs, inner_declarator) = parser
+                .type_name()
+                .map_err(|found| Fault { kind: BindErrorKind::Declaration(found.kind), at: found.at })?;
+            let inner = resolve_specifiers(tables, inner_specs)?;
+            let ty = resolve_declarator(tables, inner_declarator, inner, Role::TypeName)?;
+            if specs.kind == declare::SpecKind::Atomic { qualified(tables, ty, QUAL_ATOMIC, at) } else { Ok(ty) }
+        }
+        declare::SpecKind::Auto => Err(Fault { kind: BindErrorKind::Unsupported("__auto_type"), at }),
+    }?;
+    if specs.qualifiers == 0 { Ok(ty) } else { qualified(tables, ty, specs.qualifiers, at) }
+}
+
+/// A structure, union or enumeration before its record is bound: of no size.
+fn record(kind: TypeKind) -> Type {
+    Type { kind, qualifiers: 0, target: NO_TYPE, count: 0, record: 0, record_len: 0, size: 0, align: 0 }
+}
+
+fn add<T: Tables>(tables: &mut T, ty: Type, at: u32) -> Resolved<TypeId> {
+    tables.add_type(ty).ok_or(Fault { kind: BindErrorKind::OutOfStorage, at })
+}
+
+/// The type `qualifiers` qualifies; `ty` itself when there are none. A qualified
+/// type's qualifiers merge with the ones it has.
+fn qualified<T: Tables>(tables: &mut T, ty: TypeId, qualifiers: u8, at: u32) -> Resolved<TypeId> {
+    if qualifiers == 0 {
+        return Ok(ty);
+    }
+    let under = tables.ty(ty);
+    let (target, merged) = if under.kind == TypeKind::Qualified {
+        (under.target, under.qualifiers | qualifiers)
+    } else {
+        (ty, qualifiers)
+    };
+    add(
+        tables,
+        Type {
+            kind: TypeKind::Qualified,
+            qualifiers: merged,
+            target,
+            count: 0,
+            record: under.record,
+            record_len: under.record_len,
+            size: under.size,
+            align: under.align,
+        },
+        at,
+    )
+}
+
+/// The type of a qualified one: itself when it is not one.
+fn unqualified<T: Tables>(tables: &T, mut ty: TypeId) -> TypeId {
+    while tables.ty(ty).kind == TypeKind::Qualified {
+        ty = tables.ty(ty).target;
+    }
+    ty
+}
+
+/// The basic type a list of the basic type keywords names.
+fn basic_type(specs: &declare::Specifiers) -> Option<TypeId> {
+    use TypeKind::{
+        Bool, Char, Double, Float, Int, Int128, Long, LongDouble, LongLong, SChar, Short, UChar, UInt, UInt128, ULong,
+        ULongLong, UShort, Void,
+    };
+    let base = |flag: Base| specs.base == flag as u8;
+    // The sign the keywords give: none, `signed` or `unsigned`; both is no type.
+    let sign = match (specs.signed, specs.unsigned) {
+        (false, false) => 0,
+        (true, false) => 1,
+        (false, true) => 2,
+        (true, true) => return None,
+    };
+    let pick = |plain: TypeKind, signed: TypeKind, unsigned: TypeKind| [plain, signed, unsigned][sign] as TypeId;
+    if specs.short {
+        return (specs.base == 0 || base(Base::Int)).then(|| pick(Short, Short, UShort));
+    }
+    Some(match specs.longs {
+        0 if specs.base == 0 || base(Base::Int) => pick(Int, Int, UInt),
+        0 if base(Base::Char) => pick(Char, SChar, UChar),
+        0 if base(Base::Void) && sign == 0 => Void as TypeId,
+        0 if base(Base::Bool) && sign == 0 => Bool as TypeId,
+        0 if base(Base::Float) && sign == 0 => Float as TypeId,
+        0 if base(Base::Double) && sign == 0 => Double as TypeId,
+        0 if base(Base::Int128) => pick(Int128, Int128, UInt128),
+        1 if base(Base::Double) && sign == 0 => LongDouble as TypeId,
+        1 if specs.base == 0 || base(Base::Int) => pick(Long, Long, ULong),
+        2 if specs.base == 0 || base(Base::Int) => pick(LongLong, LongLong, ULongLong),
+        _ => return None,
+    })
+}
+
+/// The alignment `aligned` gives without an operand: GCC's for x86-64.
+const BIGGEST_ALIGNMENT: u32 = 16;
+
+const PACKED: u64 = name_hash(b"packed");
+const PACKED_GNU: u64 = name_hash(b"__packed__");
+const ALIGNED: u64 = name_hash(b"aligned");
+const ALIGNED_GNU: u64 = name_hash(b"__aligned__");
+const MODE: u64 = name_hash(b"mode");
+const MODE_GNU: u64 = name_hash(b"__mode__");
+const VECTOR_SIZE: u64 = name_hash(b"vector_size");
+const VECTOR_SIZE_GNU: u64 = name_hash(b"__vector_size__");
+
+/// A machine mode the `mode` attribute names, by the type's width.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Byte,
+    Half,
+    Single,
+    Double,
+    Quad,
+    /// The machine word, 64 bits on x86-64.
+    Word,
+    /// A pointer, 64 bits on x86-64.
+    Pointer,
+}
+
+impl Mode {
+    /// The mode the identifier `name` names, in GCC's spellings and their underscored
+    /// forms.
+    fn named(name: u64) -> Option<Mode> {
+        const SPELLINGS: [(&[u8], Mode); 16] = [
+            (b"QI", Mode::Byte),
+            (b"__QI__", Mode::Byte),
+            (b"byte", Mode::Byte),
+            (b"__byte__", Mode::Byte),
+            (b"HI", Mode::Half),
+            (b"__HI__", Mode::Half),
+            (b"SI", Mode::Single),
+            (b"__SI__", Mode::Single),
+            (b"DI", Mode::Double),
+            (b"__DI__", Mode::Double),
+            (b"TI", Mode::Quad),
+            (b"__TI__", Mode::Quad),
+            (b"word", Mode::Word),
+            (b"__word__", Mode::Word),
+            (b"pointer", Mode::Pointer),
+            (b"__pointer__", Mode::Pointer),
+        ];
+        SPELLINGS.iter().find(|(spelling, _)| name_hash(spelling) == name).map(|(_, mode)| *mode)
+    }
+}
+
+/// What the attributes of a declaration say of its type or layout: whether `packed`
+/// applies, the least alignment `aligned` gives, and the machine mode `mode` names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Layout {
+    packed: bool,
+    align: u32,
+    mode: Option<Mode>,
+}
+
+/// Reads the attributes in the chain from `head`, in the attribute table.
+fn attribute_layout<T: Tables>(tables: &mut T, head: u32) -> Resolved<Layout> {
+    let mut found = Layout { packed: false, align: 0, mode: None };
+    let mut next = head;
+    while next != NO_NODE {
+        let attribute = tables.attribute(next);
+        let mut token = attribute.tokens.start;
+        while token < attribute.tokens.end {
+            if tables.kind(token) == TokenKind::Identifier {
+                let name = tables.name(token);
+                if name == PACKED || name == PACKED_GNU {
+                    found.packed = true;
+                } else if name == ALIGNED || name == ALIGNED_GNU {
+                    if tables.kind(token + 1) == TokenKind::LParen {
+                        let end = closing(tables, token + 1);
+                        let operand = constant(tables, declare::Span { start: token + 2, end })?;
+                        found.align = found.align.max(operand.bits as u32);
+                        token = end + 1;
+                        continue;
+                    }
+                    found.align = found.align.max(BIGGEST_ALIGNMENT);
+                } else if (name == MODE || name == MODE_GNU)
+                    && tables.kind(token + 1) == TokenKind::LParen
+                    && tables.kind(token + 2) == TokenKind::Identifier
+                {
+                    found.mode = Mode::named(tables.name(token + 2));
+                    token = closing(tables, token + 1) + 1;
+                    continue;
+                } else if name == VECTOR_SIZE || name == VECTOR_SIZE_GNU {
+                    return Err(Fault { kind: BindErrorKind::Unsupported("vector_size"), at: token });
+                }
+            }
+            token += 1;
+        }
+        next = attribute.next;
+    }
+    Ok(found)
+}
+
+/// The alignment `_Alignas` gives in the specifier list `specs`, zero for none: a
+/// constant, or the alignment of a type name.
+fn alignas<T: Tables>(tables: &mut T, specs: &declare::Specifiers) -> Resolved<u32> {
+    let operand = specs.alignas;
+    if operand.is_empty() {
+        return Ok(0);
+    }
+    let inner = declare::Span { start: operand.start + 1, end: operand.end - 1 };
+    let mut parser = declare::Parser::new(tables, inner);
+    let align = if parser.begins_type(inner.start) {
+        let (specs, declarator) =
+            parser.type_name().map_err(|found| Fault { kind: BindErrorKind::Declaration(found.kind), at: found.at })?;
+        let base = resolve_specifiers(tables, specs)?;
+        let ty = resolve_declarator(tables, declarator, base, Role::TypeName)?;
+        tables.ty(ty).align
+    } else {
+        constant(tables, inner)?.bits as u32
+    };
+    if align == 0 || !align.is_power_of_two() {
+        return Err(Fault { kind: BindErrorKind::InvalidAlignment, at: operand.start });
+    }
+    Ok(align)
+}
+
+/// The type the `mode` attribute gives the integer type `ty`: one of the mode's width
+/// and the type's signedness.
+fn apply_mode<T: Tables>(tables: &mut T, ty: TypeId, mode: Mode, at: u32) -> Resolved<TypeId> {
+    let kind = unqualified(tables, ty);
+    let signed = match tables.ty(kind).kind {
+        TypeKind::Bool
+        | TypeKind::Char
+        | TypeKind::SChar
+        | TypeKind::Short
+        | TypeKind::Int
+        | TypeKind::Long
+        | TypeKind::LongLong => true,
+        TypeKind::UChar | TypeKind::UShort | TypeKind::UInt | TypeKind::ULong | TypeKind::ULongLong => false,
+        _ => return Err(Fault { kind: BindErrorKind::Unsupported("mode on a type that is no integer"), at }),
+    };
+    use TypeKind::{Int, Long, SChar, Short, UChar, UInt, ULong, UShort};
+    Ok(match (mode, signed) {
+        (Mode::Byte, true) => SChar,
+        (Mode::Byte, false) => UChar,
+        (Mode::Half, true) => Short,
+        (Mode::Half, false) => UShort,
+        (Mode::Single, true) => Int,
+        (Mode::Single, false) => UInt,
+        (Mode::Double | Mode::Word | Mode::Pointer, true) => Long,
+        (Mode::Double | Mode::Word | Mode::Pointer, false) => ULong,
+        (Mode::Quad, true) => TypeKind::Int128,
+        (Mode::Quad, false) => TypeKind::UInt128,
+    } as TypeId)
+}
+
+/// The token that closes the parenthesis group opening at `open`.
+fn closing<T: Tables>(tables: &mut T, open: u32) -> u32 {
+    let mut depth = 1u32;
+    let mut at = open + 1;
+    loop {
+        match tables.kind(at) {
+            TokenKind::LParen => depth += 1,
+            TokenKind::RParen => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 {
+            return at;
+        }
+        at += 1;
+    }
+}
+
+/// Lays out the members of the structure or union `ty` the specifier list `specs`
+/// defines, and completes the type.
+fn define_record<T: Tables>(tables: &mut T, ty: TypeId, specs: &declare::Specifiers) -> Resolved<()> {
+    if tables.ty(ty).record_len != 0 {
+        return Err(Fault { kind: BindErrorKind::Redefinition(specs.name), at: specs.span.start });
+    }
+    let record = attribute_layout(tables, specs.attributes)?;
+    let (packed, attribute_align) = (record.packed, record.align);
+    // The members' range is reserved before any resolves: a member's type may be a
+    // structure defined inline, whose members would else stand among them.
+    let members = specs.record;
+    let start = tables
+        .reserve_members(members.len())
+        .ok_or(Fault { kind: BindErrorKind::OutOfStorage, at: specs.span.start })?;
+    for at in members.start..members.end {
+        let member = tables.member_decl(at);
+        // The member's own attributes: those after its declarator, those of its
+        // specifier list when it defines no type of its own, and its `_Alignas`.
+        let member_specs = tables.specifier(member.specs);
+        let mut own = attribute_layout(
+            tables,
+            if member.declarator == NO_NODE { NO_NODE } else { tables.declarator(member.declarator).attributes },
+        )?;
+        if member_specs.record.is_empty() {
+            let list = attribute_layout(tables, member_specs.attributes)?;
+            own.packed |= list.packed;
+            own.align = own.align.max(list.align);
+            own.mode = own.mode.or(list.mode);
+        }
+        own.align = own.align.max(alignas(tables, &member_specs)?);
+        let base = resolve_specifiers(tables, member.specs)?;
+        let (mut ty_of, name) = if member.declarator == NO_NODE && member.bits.is_empty() {
+            // An anonymous structure or union, whose members belong to the enclosing
+            // one: its size and alignment are the member's here.
+            let inner = unqualified(tables, base);
+            if !matches!(tables.ty(inner).kind, TypeKind::Struct | TypeKind::Union) {
+                return Err(Fault { kind: BindErrorKind::InvalidMember(NO_NAME), at: member.span.start });
+            }
+            (base, NO_NAME)
+        } else {
+            let role = Role::Member { last: at + 1 == members.end };
+            let ty = resolve_declarator(tables, member.declarator, base, role)?;
+            // A bit-field without a declarator, `int : 3`, is unnamed.
+            (ty, if member.declarator == NO_NODE { NO_NAME } else { tables.declarator(member.declarator).name })
+        };
+        if let Some(mode) = own.mode {
+            ty_of = apply_mode(tables, ty_of, mode, member.span.start)?;
+        }
+        let declared = tables.ty(unqualified(tables, ty_of));
+        // An array of unknown size is a flexible member, at the end alone.
+        let flexible = declared.kind == TypeKind::Array && declared.count == INCOMPLETE;
+        if !declared.is_complete() && !flexible || flexible && at + 1 != members.end {
+            return Err(Fault { kind: BindErrorKind::InvalidMember(name), at: member.span.start });
+        }
+        let (bit_offset, bit_width) = if member.bits.is_empty() {
+            (0, 0)
+        } else {
+            let width = constant(tables, member.bits)?.as_i128();
+            // A bit-field's declared type is an integer or enumeration type its width
+            // fits; a `_Bool`'s width is one bit at most; a width of zero is unnamed.
+            let valid = width >= 0
+                && (declared.kind == TypeKind::Bool && width <= 1
+                    || declared.is_integer() && width <= declared.size as i128 * 8)
+                && (width != 0 || name == NO_NAME);
+            if !valid {
+                return Err(Fault { kind: BindErrorKind::InvalidBitField(name), at: member.bits.start });
+            }
+            (if width == 0 { types::BIT_FIELD } else { 0 }, width as u8)
+        };
+        tables.set_member(
+            start + at - members.start,
+            Member { name, ty: ty_of, offset: 0, bit_offset, bit_width, align: own.align, packed: own.packed },
+        );
+    }
+    let (size, align) = tables.lay_out(start, members.len(), specs.kind == declare::SpecKind::Union, packed);
+    let align = align.max(attribute_align);
+    let mut defined = tables.ty(ty);
+    defined.record = start;
+    defined.record_len = members.len();
+    defined.size = size.div_ceil(u64::from(align)) * u64::from(align);
+    defined.align = align;
+    tables.complete(ty, defined);
+    Ok(())
+}
+
+/// Values the enumerators of the enumeration `ty` the specifier list `specs` defines,
+/// each visible to the next; the enumeration's representation is `int` unless the
+/// values need eight bytes.
+fn define_enum<T: Tables>(tables: &mut T, ty: TypeId, specs: &declare::Specifiers) -> Resolved<()> {
+    if tables.ty(ty).record_len != 0 {
+        return Err(Fault { kind: BindErrorKind::Redefinition(specs.name), at: specs.span.start });
+    }
+    let start = tables.enumerator_count();
+    let mut next: i128 = 0;
+    let (mut low, mut high) = (0i128, -1i128);
+    for at in specs.record.start..specs.record.end {
+        let enumerator = tables.enumerator_decl(at);
+        let value = if enumerator.value.is_empty() { next } else { constant(tables, enumerator.value)?.as_i128() };
+        if !(i64::MIN as i128..=u64::MAX as i128).contains(&value) {
+            return Err(Fault {
+                kind: BindErrorKind::Unsupported("an enumeration value beyond 64 bits"),
+                at: specs.record.start,
+            });
+        }
+        next = value + 1;
+        low = low.min(value);
+        high = high.max(value);
+        let kind = if (i32::MIN as i128..=i32::MAX as i128).contains(&value) {
+            expr::INT
+        } else if (0..=u32::MAX as i128).contains(&value) {
+            expr::UINT
+        } else if value <= i64::MAX as i128 {
+            expr::LONG
+        } else {
+            expr::ULONG
+        };
+        tables
+            .add_enumerator(Enumerator { name: enumerator.name, value: value as i64, ty: kind as TypeId })
+            .ok_or(Fault { kind: BindErrorKind::OutOfStorage, at: specs.record.start })?;
+        tables.bind_enumerator(enumerator.name, Value { bits: value as u64, kind });
+    }
+    let fits_32 = (i32::MIN as i128..=i32::MAX as i128).contains(&low) && high <= i32::MAX as i128
+        || low >= 0 && high <= u32::MAX as i128;
+    let mut defined = tables.ty(ty);
+    defined.record = start;
+    defined.record_len = tables.enumerator_count() - start;
+    defined.size = if fits_32 { 4 } else { 8 };
+    defined.align = defined.size as u32;
+    tables.complete(ty, defined);
+    Ok(())
+}
+
+/// Resolves the declarator `index` to the type it declares over the `base` type, or
+/// `base` when there is no declarator. The declarator's layers apply from the
+/// outermost in; in each, the pointers from the left, then the suffixes from the
+/// right.
+fn resolve_declarator<T: Tables>(tables: &mut T, index: u32, base: TypeId, role: Role) -> Resolved<TypeId> {
+    if index == NO_NODE {
+        return Ok(base);
+    }
+    let declarator = tables.declarator(index);
+    let at = declarator.span.start;
+    let mut ty = base;
+    for layer in (declarator.layers.start..declarator.layers.end).rev() {
+        let layer = tables.layer(layer);
+        // The pointers of a layer, left to right: the leftmost is the innermost level
+        // of indirection, the pointee's; the qualifiers after a `*` qualify that
+        // pointer type itself.
+        for pointer in layer.pointers.start..layer.pointers.end {
+            let pointee = ty;
+            ty = add(tables, Type::pointer(pointee), at)?;
+            ty = qualified(tables, ty, tables.pointer(pointer) as u8, at)?;
+        }
+        for suffix in (layer.suffixes.start..layer.suffixes.end).rev() {
+            let suffix = tables.suffix(suffix);
+            ty = match suffix.kind {
+                SuffixKind::Array => array(tables, suffix, ty, at)?,
+                SuffixKind::Function => function(tables, &suffix, ty, at)?,
+            };
+        }
+    }
+    let declared = tables.ty(ty);
+    match role {
+        Role::Object { external: false, initialized } if declared.kind != TypeKind::Function => {
+            // A definition needs a complete type: an array of unknown bound only an
+            // initializer may complete.
+            if declared.kind == TypeKind::Array && declared.count == INCOMPLETE {
+                if !initialized {
+                    return Err(Fault { kind: BindErrorKind::MissingArrayBound, at });
+                }
+            } else if !declared.is_complete() {
+                return Err(Fault { kind: BindErrorKind::IncompleteObject, at });
+            }
+        }
+        Role::TypeName if declared.kind == TypeKind::Array && declared.count == INCOMPLETE => {
+            return Err(Fault { kind: BindErrorKind::MissingArrayBound, at });
+        }
+        _ => {}
+    }
+    Ok(ty)
+}
+
+/// An array of the suffix's bound over the `element` type; a bound of zero is the GNU
+/// extension's empty array, no bound an array of unknown size.
+fn array<T: Tables>(tables: &mut T, suffix: Suffix, element: TypeId, at: u32) -> Resolved<TypeId> {
+    let under = tables.ty(element);
+    // An array's element type is complete: not `void`, not a function, not an array of
+    // unknown size.
+    if !under.is_complete() {
+        return Err(Fault { kind: BindErrorKind::InvalidArrayElement, at });
+    }
+    let count = if suffix.expr.is_empty() {
+        INCOMPLETE
+    } else {
+        let bound = constant(tables, suffix.expr)?.as_i128();
+        if !(0..=u32::MAX as i128).contains(&bound) {
+            return Err(Fault { kind: BindErrorKind::InvalidArrayBound, at: suffix.expr.start });
+        }
+        bound as u32
+    };
+    add(tables, Type::array(element, count, under.size, under.align), at)
+}
+
+/// A function returning the `returns` type with the suffix's parameters. `(void)` names
+/// none; a list of identifiers is no prototype; a parameter of array or function type
+/// has the pointer type the adjustment gives it.
+fn function<T: Tables>(tables: &mut T, suffix: &Suffix, returns: TypeId, at: u32) -> Resolved<TypeId> {
+    let params = suffix.params;
+    let only_void = if params.len() == 1 {
+        let param = tables.param_decl(params.start);
+        if param.declarator != NO_NODE || param.name != NO_NAME {
+            false
+        } else {
+            let named = resolve_specifiers(tables, param.specs)?;
+            unqualified(tables, named) == TypeKind::Void as TypeId
+        }
+    } else {
+        false
+    };
+    // The parameters' range is reserved before any resolves, as a parameter's type
+    // may hold a function whose parameters would else stand among them. A name of the
+    // old style's list has no type here, as the declarations between the declarator
+    // and the body would give it: such a list is no prototype.
+    let typed = if only_void {
+        0
+    } else {
+        (params.start..params.end).filter(|&at_param| tables.param_decl(at_param).specs != NO_NODE).count() as u32
+    };
+    let start = tables.reserve_params(typed).ok_or(Fault { kind: BindErrorKind::OutOfStorage, at })?;
+    let mut next = start;
+    if !only_void {
+        for at_param in params.start..params.end {
+            let param = tables.param_decl(at_param);
+            if param.specs == NO_NODE {
+                continue;
+            }
+            let base = resolve_specifiers(tables, param.specs)?;
+            let ty = resolve_declarator(tables, param.declarator, base, Role::Parameter)?;
+            let adjusted = adjusted(tables, ty, at)?;
+            tables.set_param(next, Param { ty: adjusted, name: param.name });
+            next += 1;
+        }
+    }
+    let flags = if only_void || typed != 0 { PROTOTYPED } else { 0 } | if suffix.variadic { VARIADIC } else { 0 };
+    add(
+        tables,
+        Type {
+            kind: TypeKind::Function,
+            qualifiers: 0,
+            target: returns,
+            count: flags,
+            record: start,
+            record_len: typed,
+            size: 0,
+            align: 0,
+        },
+        at,
+    )
+}
+
+/// A parameter's type as the function's type records it: an array or a function
+/// becomes a pointer, as a parameter's does.
+fn adjusted<T: Tables>(tables: &mut T, ty: TypeId, at: u32) -> Resolved<TypeId> {
+    let declared = tables.ty(ty);
+    match declared.kind {
+        TypeKind::Array => add(tables, Type::pointer(declared.target), at),
+        TypeKind::Function => add(tables, Type::pointer(ty), at),
+        _ => Ok(ty),
+    }
+}
+
+/// Reads the tokens of `span` as an expression and evaluates it as an integer constant.
+fn constant<T: Tables>(tables: &mut T, span: declare::Span) -> Resolved<Value> {
+    let root = {
+        let mut parser = ExprParser::new(tables, span);
+        parser.expression().map_err(|found| Fault { kind: BindErrorKind::Expression(found.kind), at: found.at })?
+    };
+    expr::evaluate(tables, root).map_err(|eval| Fault { kind: BindErrorKind::NotConstant(eval), at: span.start })
+}
+
+/// Reads the tokens of `span` up to a comma as an expression and evaluates it as an
+/// integer constant: a static assertion's condition.
+fn condition_value<T: Tables>(tables: &mut T, span: declare::Span) -> Resolved<Value> {
+    let root = {
+        let mut parser = ExprParser::new(tables, span);
+        parser
+            .assignment_expression(&[TokenKind::Comma])
+            .map_err(|found| Fault { kind: BindErrorKind::Expression(found.kind), at: found.at })?
+    };
+    expr::evaluate(tables, root).map_err(|eval| Fault { kind: BindErrorKind::NotConstant(eval), at: span.start })
+}

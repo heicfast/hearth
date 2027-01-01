@@ -418,6 +418,17 @@ impl<'c, C: Context> ExprParser<'c, C> {
         Ok(root)
     }
 
+    /// Reads one expression without the comma operator, as a static assertion's
+    /// condition, an initializer's or a case label's, up to one of `stop`, which it does
+    /// not take; a token that continues no operator before one is an error.
+    pub fn assignment_expression(&mut self, stop: &[TokenKind]) -> Parsed<u32> {
+        let root = self.assignment()?;
+        if self.at < self.end && !stop.contains(&self.here()) {
+            return Err(self.error(ExprErrorKind::UnexpectedToken));
+        }
+        Ok(root)
+    }
+
     /// Reads an expression up to one of `stop`, which it does not take; a token that
     /// continues no operator before one is an error.
     pub fn expression_until(&mut self, stop: &[TokenKind]) -> Parsed<u32> {
@@ -757,11 +768,24 @@ impl<'c, C: Context> ExprParser<'c, C> {
 }
 
 /// The value of an integer constant expression: its bits and the `TypeKind` of its
-/// type.
+/// type. The bits are the value's representation in the type: two's complement for a
+/// signed type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Value {
     pub bits: u64,
     pub kind: u8,
+}
+
+impl Value {
+    /// The value as a signed number of its type: negative when the type is signed and
+    /// its top bit is set.
+    pub fn as_i128(self) -> i128 {
+        if is_signed(self.kind) && self.bits > (1u64 << (width(self.kind) - 1)) - 1 {
+            i128::from(self.bits) - (1i128 << width(self.kind))
+        } else {
+            i128::from(self.bits)
+        }
+    }
 }
 
 /// What went wrong evaluating an integer constant expression.
@@ -787,21 +811,22 @@ pub enum EvalError {
 
 type Evaluated<T> = Result<T, EvalError>;
 
-/// What the evaluator needs of the declaration pass: the constants identifiers name,
-/// the types casts and `sizeof`s name, and the spellings of constants.
+/// What the evaluator needs of the declaration pass: the constants identifiers name
+/// and the types casts and `sizeof`s name, which resolving may add to the type table,
+/// so the methods take the tables mutably.
 pub trait Resolver {
     /// The value of an identifier that is an enumerator or another integer constant.
-    fn constant(&self, name: u64) -> Option<Value>;
+    fn constant(&mut self, name: u64) -> Option<Value>;
     /// The integer type a cast names, as the `TypeKind` of its unqualified type when
     /// it is an integer one; the type is unknown when the result is [`None`].
-    fn integer_type(&self, specs: u32, declarator: u32) -> Option<Option<u8>>;
+    fn integer_type(&mut self, specs: u32, declarator: u32) -> Option<Option<u8>>;
     /// The size in bytes of the type a `sizeof` names, and its alignment for an
     /// `_Alignof`.
-    fn type_layout(&self, specs: u32, declarator: u32) -> Option<(u64, u32)>;
+    fn type_layout(&mut self, specs: u32, declarator: u32) -> Option<(u64, u32)>;
 }
 
 /// Evaluates the expression rooted at `root` as an integer constant expression.
-pub fn evaluate<C: Context>(context: &C, root: u32, resolver: &dyn Resolver) -> Evaluated<Value> {
+pub fn evaluate<T: Context + Resolver>(context: &mut T, root: u32) -> Evaluated<Value> {
     match context.expr(root) {
         Expr::Int(span) => integer(context.spelling(span.start))
             .map(|found| Value { bits: found.value, kind: found.kind })
@@ -809,9 +834,9 @@ pub fn evaluate<C: Context>(context: &C, root: u32, resolver: &dyn Resolver) -> 
         Expr::Char(span) => character(context.spelling(span.start))
             .map(|found| Value { bits: found.value, kind: found.kind })
             .ok_or(EvalError::MalformedConstant),
-        Expr::Ident(name) => resolver.constant(name).ok_or(EvalError::UnknownName(name)),
+        Expr::Ident(name) => context.constant(name).ok_or(EvalError::UnknownName(name)),
         Expr::Unary(op, operand) => {
-            let value = evaluate(context, operand, resolver)?;
+            let value = evaluate(context, operand)?;
             match op {
                 Unary::Plus => Ok(value),
                 Unary::Minus => negate(value),
@@ -824,32 +849,32 @@ pub fn evaluate<C: Context>(context: &C, root: u32, resolver: &dyn Resolver) -> 
             }
         }
         Expr::Binary(op, left, right) => {
-            let left = evaluate(context, left, resolver)?;
-            let right = evaluate(context, right, resolver)?;
+            let left = evaluate(context, left)?;
+            let right = evaluate(context, right)?;
             binary(op, left, right)
         }
         Expr::Cond(condition, then, otherwise) => {
-            let condition = evaluate(context, condition, resolver)?;
+            let condition = evaluate(context, condition)?;
             if condition.bits & mask(condition.kind) == 0 {
-                evaluate(context, otherwise, resolver)
+                evaluate(context, otherwise)
             } else {
-                evaluate(context, then, resolver)
+                evaluate(context, then)
             }
         }
         Expr::Cast(specs, declarator, operand) => {
-            let value = evaluate(context, operand, resolver)?;
-            match resolver.integer_type(specs, declarator) {
+            let value = evaluate(context, operand)?;
+            match context.integer_type(specs, declarator) {
                 Some(Some(kind)) if is_integer(kind) => Ok(convert(value, kind)),
                 Some(Some(_)) => Err(EvalError::NotConstant),
                 Some(None) => Ok(value),
                 None => Err(EvalError::UnknownType),
             }
         }
-        Expr::SizeofType(specs, declarator) => resolver
+        Expr::SizeofType(specs, declarator) => context
             .type_layout(specs, declarator)
             .map(|(size, _)| Value { bits: size, kind: ULONG })
             .ok_or(EvalError::UnknownType),
-        Expr::AlignofType(specs, declarator) => resolver
+        Expr::AlignofType(specs, declarator) => context
             .type_layout(specs, declarator)
             .map(|(_, align)| Value { bits: u64::from(align), kind: ULONG })
             .ok_or(EvalError::UnknownType),
@@ -917,27 +942,17 @@ fn convert(value: Value, kind: u8) -> Value {
     Value { bits: value.bits & mask(kind), kind }
 }
 
-/// The value as a signed number of its type: negative when the type is signed and
-/// the value's top bit is set.
-fn signed(value: Value) -> i128 {
-    if is_signed(value.kind) && value.bits > (1u64 << (width(value.kind) - 1)) - 1 {
-        i128::from(value.bits) - (1i128 << width(value.kind))
-    } else {
-        i128::from(value.bits)
-    }
-}
-
 fn negate(value: Value) -> Evaluated<Value> {
     let promoted = promote(value);
-    if is_signed(promoted.kind) && signed(promoted) == -(1i128 << (width(promoted.kind) - 1)) {
+    if is_signed(promoted.kind) && promoted.as_i128() == -(1i128 << (width(promoted.kind) - 1)) {
         return Err(EvalError::Overflow);
     }
-    Ok(Value { bits: (-signed(promoted) as u128 & u128::from(mask(promoted.kind))) as u64, kind: promoted.kind })
+    Ok(Value { bits: (-promoted.as_i128() as u128 & u128::from(mask(promoted.kind))) as u64, kind: promoted.kind })
 }
 
 fn binary(op: Binary, left: Value, right: Value) -> Evaluated<Value> {
     let (left, right, kind) = usual(left, right);
-    let (a, b) = (signed(Value { kind, ..left }), signed(Value { kind, ..right }));
+    let (a, b) = (Value { kind, ..left }.as_i128(), Value { kind, ..right }.as_i128());
     let overflow = |result: i128| -> Evaluated<Value> {
         let limit = 1i128 << (width(kind) - 1);
         if is_signed(kind) && (result < -limit || result >= limit) {
@@ -996,6 +1011,7 @@ mod tests {
         nodes: Vec<Expr>,
         args: Vec<u32>,
         text: std::string::String,
+        constants: Vec<(u64, Value)>,
     }
 
     fn kind_of(word: &str) -> TokenKind {
@@ -1054,7 +1070,7 @@ mod tests {
                 text.push_str(word);
                 text.push(' ');
             }
-            Self { tokens, typedefs: Vec::new(), nodes: Vec::new(), args: Vec::new(), text }
+            Self { tokens, typedefs: Vec::new(), nodes: Vec::new(), args: Vec::new(), text, constants: Vec::new() }
         }
 
         fn parse(source: &str) -> (Self, u32) {
@@ -1088,8 +1104,36 @@ mod tests {
             0
         }
 
-        fn last_suffix_kind(&self) -> crate::declare::SuffixKind {
-            crate::declare::SuffixKind::Array
+        fn set_suffix(
+            &mut self,
+            _index: u32,
+            _record: crate::declare::Suffix,
+        ) -> Result<(), crate::declare::DeclareError> {
+            Ok(())
+        }
+
+        fn set_layer(
+            &mut self,
+            _index: u32,
+            _record: crate::declare::Layer,
+        ) -> Result<(), crate::declare::DeclareError> {
+            Ok(())
+        }
+
+        fn set_member_decl(
+            &mut self,
+            _index: u32,
+            _record: crate::declare::MemberDecl,
+        ) -> Result<(), crate::declare::DeclareError> {
+            Ok(())
+        }
+
+        fn set_param_decl(
+            &mut self,
+            _index: u32,
+            _record: crate::declare::ParamDecl,
+        ) -> Result<(), crate::declare::DeclareError> {
+            Ok(())
         }
 
         push! {
@@ -1097,7 +1141,7 @@ mod tests {
             push_pointer, u32; push_suffix, crate::declare::Suffix; push_declarator, crate::declare::Declarator;
             push_member, crate::declare::MemberDecl; push_enumerator, crate::declare::EnumeratorDecl;
             push_param, crate::declare::ParamDecl; push_initializer, crate::declare::Initializer;
-            push_init_declarator, crate::declare::InitDeclarator; push_attribute, Span;
+            push_init_declarator, crate::declare::InitDeclarator; push_attribute, crate::declare::Attribute;
         }
     }
 
@@ -1129,28 +1173,22 @@ mod tests {
         }
     }
 
-    /// A resolver that knows the enumerators it is given and sizes every type as four
-    /// bytes aligned four.
-    struct Known {
-        constants: Vec<(u64, Value)>,
-    }
-
-    impl Resolver for Known {
-        fn constant(&self, name: u64) -> Option<Value> {
+    impl Resolver for Host {
+        fn constant(&mut self, name: u64) -> Option<Value> {
             self.constants.iter().find(|(known, _)| *known == name).map(|(_, value)| *value)
         }
 
-        fn integer_type(&self, _specs: u32, _declarator: u32) -> Option<Option<u8>> {
+        fn integer_type(&mut self, _specs: u32, _declarator: u32) -> Option<Option<u8>> {
             Some(Some(INT))
         }
 
-        fn type_layout(&self, _specs: u32, _declarator: u32) -> Option<(u64, u32)> {
+        fn type_layout(&mut self, _specs: u32, _declarator: u32) -> Option<(u64, u32)> {
             Some((4, 4))
         }
     }
 
-    fn evaluate_in(host: &Host, root: u32) -> Evaluated<Value> {
-        evaluate(host, root, &Known { constants: Vec::new() })
+    fn evaluate_in(host: &mut Host, root: u32) -> Evaluated<Value> {
+        evaluate(host, root)
     }
 
     #[test]
@@ -1226,32 +1264,32 @@ mod tests {
 
     #[test]
     fn integer_constant_expressions_evaluate() {
-        let (host, root) = Host::parse("( 1 + 2 ) * 3 - 4 / 2 % 3");
-        assert_eq!(evaluate_in(&host, root), Ok(Value { bits: 7, kind: INT }));
-        let (host, root) = Host::parse("~ 0");
-        assert_eq!(evaluate_in(&host, root), Ok(Value { bits: u64::from(u32::MAX), kind: INT }));
-        let (host, root) = Host::parse("1 ? 2 : 10 / 0");
-        assert_eq!(evaluate_in(&host, root), Ok(Value { bits: 2, kind: INT }));
-        let (host, root) = Host::parse("10 / 0");
-        assert_eq!(evaluate_in(&host, root), Err(EvalError::DivisionByZero));
-        let (host, root) = Host::parse("1 << 32");
-        assert_eq!(evaluate_in(&host, root), Err(EvalError::BadShift));
-        let (host, root) = Host::parse("2147483647 + 1");
-        assert_eq!(evaluate_in(&host, root), Err(EvalError::Overflow));
-        let (host, root) = Host::parse("( unsigned ) - 1");
-        assert_eq!(evaluate_in(&host, root), Ok(Value { bits: u64::from(u32::MAX), kind: INT }));
-        let (host, root) = Host::parse("x");
-        assert_eq!(evaluate_in(&host, root), Err(EvalError::UnknownName(name_hash(b"x"))));
-        let (host, root) = Host::parse("x + 1");
-        let known = Known { constants: vec![(name_hash(b"x"), Value { bits: 41, kind: INT })] };
-        assert_eq!(evaluate(&host, root, &known), Ok(Value { bits: 42, kind: INT }));
-        let (host, root) = Host::parse("sizeof ( int )");
-        assert_eq!(evaluate_in(&host, root), Ok(Value { bits: 4, kind: ULONG }));
-        let (host, root) = Host::parse("f ( 1 )");
-        assert_eq!(evaluate_in(&host, root), Err(EvalError::NotConstant));
+        let (mut host, root) = Host::parse("( 1 + 2 ) * 3 - 4 / 2 % 3");
+        assert_eq!(evaluate_in(&mut host, root), Ok(Value { bits: 7, kind: INT }));
+        let (mut host, root) = Host::parse("~ 0");
+        assert_eq!(evaluate_in(&mut host, root), Ok(Value { bits: u64::from(u32::MAX), kind: INT }));
+        let (mut host, root) = Host::parse("1 ? 2 : 10 / 0");
+        assert_eq!(evaluate_in(&mut host, root), Ok(Value { bits: 2, kind: INT }));
+        let (mut host, root) = Host::parse("10 / 0");
+        assert_eq!(evaluate_in(&mut host, root), Err(EvalError::DivisionByZero));
+        let (mut host, root) = Host::parse("1 << 32");
+        assert_eq!(evaluate_in(&mut host, root), Err(EvalError::BadShift));
+        let (mut host, root) = Host::parse("2147483647 + 1");
+        assert_eq!(evaluate_in(&mut host, root), Err(EvalError::Overflow));
+        let (mut host, root) = Host::parse("( unsigned ) - 1");
+        assert_eq!(evaluate_in(&mut host, root), Ok(Value { bits: u64::from(u32::MAX), kind: INT }));
+        let (mut host, root) = Host::parse("x");
+        assert_eq!(evaluate_in(&mut host, root), Err(EvalError::UnknownName(name_hash(b"x"))));
+        let (mut host, root) = Host::parse("x + 1");
+        host.constants = vec![(name_hash(b"x"), Value { bits: 41, kind: INT })];
+        assert_eq!(evaluate_in(&mut host, root), Ok(Value { bits: 42, kind: INT }));
+        let (mut host, root) = Host::parse("sizeof ( int )");
+        assert_eq!(evaluate_in(&mut host, root), Ok(Value { bits: 4, kind: ULONG }));
+        let (mut host, root) = Host::parse("f ( 1 )");
+        assert_eq!(evaluate_in(&mut host, root), Err(EvalError::NotConstant));
         // `-2147483648` is the negation of a `long` constant, which a 64-bit long holds.
-        let (host, root) = Host::parse("- 2147483648");
-        assert_eq!(evaluate_in(&host, root), Ok(Value { bits: (-2_147_483_648i64) as u64, kind: LONG }));
+        let (mut host, root) = Host::parse("- 2147483648");
+        assert_eq!(evaluate_in(&mut host, root), Ok(Value { bits: (-2_147_483_648i64) as u64, kind: LONG }));
     }
 
     #[test]

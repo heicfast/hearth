@@ -22,10 +22,10 @@
 //! binding pass reads those first.
 //!
 //! A declarator's type is built from its layers from the outside in: in each layer
-//! the pointers, right to left, then the suffixes, right to left, wrap the type the
+//! the pointers, left to right, then the suffixes, right to left, wrap the type the
 //! layers around it built; the name at the core has the result. So `int (*x)[3]` makes
-//! `x` a pointer to an array of three `int`, and `int *(x[3])` an array of three
-//! pointers to `int`.
+//! `x` a pointer to an array of three `int`, `int *(x[3])` an array of three pointers
+//! to `int`, and `char *const *p` a pointer to a const pointer to `char`.
 
 use crate::TokenKind;
 use crate::pp::expand::name_hash;
@@ -115,8 +115,10 @@ pub enum SpecKind {
     /// the context knows it to be at this declaration.
     TypedefName,
     /// `typeof(...)`, whose operand is a type name or an expression the binding
-    /// pass reads; `_Atomic(type)` is recorded here too.
+    /// pass reads.
     Typeof,
+    /// `_Atomic(type-name)`: the type named, qualified atomic.
+    Atomic,
     /// `__auto_type`.
     Auto,
 }
@@ -167,8 +169,10 @@ pub struct Specifiers {
     pub alignas: Span,
     /// The tokens of `typeof(...)` or `_Atomic(type)`, else [`Span::NONE`].
     pub operand: Span,
-    /// The attributes given in the list, in the attribute table.
-    pub attributes: Span,
+    /// The attributes given in the list, with those of the structure, union or
+    /// enumeration it defines: the head of their chain in the attribute table, or
+    /// [`NO_NODE`].
+    pub attributes: u32,
     /// The list's tokens.
     pub span: Span,
 }
@@ -191,13 +195,19 @@ impl Specifiers {
         unsigned: false,
         alignas: Span::NONE,
         operand: Span::NONE,
-        attributes: Span::NONE,
+        attributes: NO_NODE,
         span: Span::NONE,
     };
 
-    /// Whether a type specifier was given.
+    /// Whether a type specifier was given: `long` and `unsigned` name a type as
+    /// `int` does, so a typedef's name after them begins a declarator.
     pub fn names_a_type(&self) -> bool {
-        self.kind != SpecKind::Default || self.base != 0
+        self.kind != SpecKind::Default
+            || self.base != 0
+            || self.short
+            || self.longs != 0
+            || self.signed
+            || self.unsigned
     }
 }
 
@@ -230,7 +240,8 @@ pub struct Suffix {
 
 /// One layer of a declarator: the pointers written before the layer's parenthesized
 /// declarator or name, and what follows that declarator. A declarator's layers are
-/// in order from its core outward.
+/// in order from its core outward. A layer's suffixes are its own: a parameter list's
+/// declarators push suffixes of their own, after the list's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
 pub struct Layer {
@@ -254,15 +265,32 @@ pub struct Declarator {
     pub span: Span,
     /// The identifier at its core, else [`NO_NAME`].
     pub name: u64,
-    /// The attributes and the assembler name written after it, in the attribute table.
-    pub attributes: Span,
+    /// The attributes and the assembler name written after it, in the attribute table:
+    /// the head of their chain, or [`NO_NODE`].
+    pub attributes: u32,
     /// Whether the outermost layer ends with a function's parameter list: the
     /// declarator names a function.
     pub function: bool,
 }
 
+/// An attribute of a declaration, a specifier list or a declarator: `__attribute__((...))`,
+/// `[[...]]` or an assembler name, as the tokens it takes. The attributes of one owner
+/// form a chain through [`Attribute::next`], from the last written to the first, so that
+/// the declarators a parameter list holds, whose records follow the lists' own in every
+/// table, keep their attributes to themselves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(C)]
+pub struct Attribute {
+    pub tokens: Span,
+    /// The attribute written before this one for the same owner, or [`NO_NODE`].
+    pub next: u32,
+}
+
 /// A member of a structure or a union: a specifier list with one declarator, or a
-/// bit-field without one, or an anonymous structure or union.
+/// bit-field without one, or an anonymous structure or union. The members a list
+/// holds stand together in the member table: the list reserves their range before
+/// they are read, as a member's specifier list may define a structure whose members
+/// would else stand among them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
 pub struct MemberDecl {
@@ -276,6 +304,12 @@ pub struct MemberDecl {
     pub span: Span,
 }
 
+impl MemberDecl {
+    /// A reserved member's record, before its declaration is read.
+    pub const EMPTY: MemberDecl =
+        MemberDecl { specs: NO_NODE, declarator: NO_NODE, bits: Span::NONE, span: Span::NONE };
+}
+
 /// An enumerator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
@@ -285,7 +319,10 @@ pub struct EnumeratorDecl {
     pub value: Span,
 }
 
-/// A parameter of a function declarator.
+/// A parameter of a function declarator. The parameters a list holds stand together in
+/// the parameter table: the list reserves their range before they are read, as a
+/// parameter's declarator may hold a function whose parameters would else stand among
+/// them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
 pub struct ParamDecl {
@@ -296,6 +333,11 @@ pub struct ParamDecl {
     pub declarator: u32,
     /// The parameter's name, else [`NO_NAME`].
     pub name: u64,
+}
+
+impl ParamDecl {
+    /// A reserved parameter's record, before its declaration is read.
+    pub const EMPTY: ParamDecl = ParamDecl { specs: NO_NODE, declarator: NO_NODE, name: NO_NAME };
 }
 
 /// An initializer: an expression, or a brace-enclosed list.
@@ -346,9 +388,9 @@ pub struct Declaration {
     pub body: u32,
     /// The tokens of a static assertion, parentheses included.
     pub assertion: Span,
-    /// The attributes written before the declaration's specifiers, in the attribute
-    /// table.
-    pub attributes: Span,
+    /// The attributes written before the declaration's specifiers: the head of their
+    /// chain in the attribute table, or [`NO_NODE`].
+    pub attributes: u32,
 }
 
 /// What went wrong reading a declaration.
@@ -397,18 +439,28 @@ pub trait Context {
     /// The entries a table holds.
     fn len(&self, table: Table) -> u32;
     fn push_specifiers(&mut self, record: Specifiers) -> Result<(), DeclareError>;
-    fn push_layer(&mut self, record: Layer) -> Result<(), DeclareError>;
     fn push_pointer(&mut self, qualifiers: u32) -> Result<(), DeclareError>;
     fn push_suffix(&mut self, record: Suffix) -> Result<(), DeclareError>;
-    /// The kind of the suffix pushed last.
-    fn last_suffix_kind(&self) -> SuffixKind;
+    /// Rewrites a suffix: a parameter list is recorded before its parameters are read,
+    /// and completed after.
+    fn set_suffix(&mut self, index: u32, record: Suffix) -> Result<(), DeclareError>;
+    fn push_layer(&mut self, record: Layer) -> Result<(), DeclareError>;
+    /// Rewrites a layer: a declarator's layers are recorded before its suffixes are
+    /// read, and completed as each is.
+    fn set_layer(&mut self, index: u32, record: Layer) -> Result<(), DeclareError>;
     fn push_declarator(&mut self, record: Declarator) -> Result<(), DeclareError>;
     fn push_member(&mut self, record: MemberDecl) -> Result<(), DeclareError>;
+    /// Rewrites a member a list reserved ([`MemberDecl::EMPTY`]) once its declaration
+    /// is read.
+    fn set_member_decl(&mut self, index: u32, record: MemberDecl) -> Result<(), DeclareError>;
     fn push_enumerator(&mut self, record: EnumeratorDecl) -> Result<(), DeclareError>;
     fn push_param(&mut self, record: ParamDecl) -> Result<(), DeclareError>;
+    /// Rewrites a parameter a list reserved ([`ParamDecl::EMPTY`]) once its declaration
+    /// is read.
+    fn set_param_decl(&mut self, index: u32, record: ParamDecl) -> Result<(), DeclareError>;
     fn push_initializer(&mut self, record: Initializer) -> Result<(), DeclareError>;
     fn push_init_declarator(&mut self, record: InitDeclarator) -> Result<(), DeclareError>;
-    fn push_attribute(&mut self, span: Span) -> Result<(), DeclareError>;
+    fn push_attribute(&mut self, record: Attribute) -> Result<(), DeclareError>;
 }
 
 macro_rules! keywords {
@@ -520,6 +572,61 @@ impl<C: Context> Parser<'_, C> {
         Span { start, end: self.context.len(table) }
     }
 
+    /// The member records the member list holds: one per declarator, so as many as
+    /// the list's own semicolons and commas, the ones inside a nested structure's
+    /// braces, a parenthesis or brackets apart. The parser stands just inside the `{`
+    /// and does not move.
+    fn count_members(&mut self) -> Result<u32, DeclareError> {
+        self.count_inside(TokenKind::LBrace, &[TokenKind::Semicolon, TokenKind::Comma], false)
+    }
+
+    /// The parameter records the list holds: one per parameter, so one more than the
+    /// list's own commas, none for an empty list and none for a trailing `...`. The
+    /// parser stands just inside the `(` and does not move.
+    fn count_params(&mut self) -> Result<u32, DeclareError> {
+        self.count_inside(TokenKind::LParen, &[TokenKind::Comma], true)
+    }
+
+    /// The records a bracketed list holds: as many as the tokens that end one record
+    /// at the list's own depth; a parameter list's first record needs no separator, and
+    /// its `...` is none.
+    fn count_inside(
+        &mut self,
+        open: TokenKind,
+        separators: &[TokenKind],
+        parameters: bool,
+    ) -> Result<u32, DeclareError> {
+        // The parser stands just inside the opening bracket.
+        let saved = self.at;
+        let mut depth = 1u32;
+        let mut count = 0u32;
+        let mut last = open;
+        while depth != 0 {
+            if self.at >= self.end {
+                return Err(self.error(DeclareErrorKind::OpenList));
+            }
+            let here = self.here();
+            match here {
+                TokenKind::LBrace | TokenKind::LParen | TokenKind::LBracket => depth += 1,
+                TokenKind::RBrace | TokenKind::RParen | TokenKind::RBracket => depth -= 1,
+                _ if depth == 1 && separators.contains(&here) => count += 1,
+                _ => {}
+            }
+            if depth != 0 {
+                last = here;
+            }
+            self.at += 1;
+        }
+        self.at = saved;
+        if !parameters {
+            return Ok(count);
+        }
+        // A parameter list's first parameter needs no comma before it; an empty list
+        // has none, and `...` is no parameter record.
+        let empty = self.kind(saved) == TokenKind::RParen;
+        Ok(count + u32::from(!empty) - u32::from(!empty && last == TokenKind::Ellipsis))
+    }
+
     /// Moves past the balanced group at the parser's `open` and returns its tokens,
     /// the brackets included.
     fn group(&mut self, open: TokenKind, close: TokenKind) -> Result<Span, DeclareError> {
@@ -544,9 +651,19 @@ impl<C: Context> Parser<'_, C> {
         Err(self.error(DeclareErrorKind::CutShort))
     }
 
-    /// Moves past the attribute at the parser's position and records it: an
-    /// `__attribute__((...))` or a `[[...]]`. Returns whether one was there.
-    fn attribute(&mut self) -> Result<bool, DeclareError> {
+    /// Records the tokens of an attribute for the owner whose chain's head is
+    /// `head`: the attribute becomes the head.
+    fn record_attribute(&mut self, head: &mut u32, tokens: Span) -> Result<(), DeclareError> {
+        let index = self.context.len(Table::Attributes);
+        self.context.push_attribute(Attribute { tokens, next: *head })?;
+        *head = index;
+        Ok(())
+    }
+
+    /// Moves past the attribute at the parser's position and records it for the owner
+    /// whose chain's head is `head`: an `__attribute__((...))` or a `[[...]]`. Returns
+    /// whether one was there.
+    fn attribute(&mut self, head: &mut u32) -> Result<bool, DeclareError> {
         let start = self.at;
         if self.is(self.at, ATTRIBUTE) && self.kind(self.at + 1) == TokenKind::LParen {
             self.at += 1;
@@ -557,33 +674,33 @@ impl<C: Context> Parser<'_, C> {
         } else {
             return Ok(false);
         }
-        self.context.push_attribute(Span { start, end: self.at })?;
+        self.record_attribute(head, Span { start, end: self.at })?;
         Ok(true)
     }
 
-    /// Moves past every attribute at the parser's position and returns their range in
-    /// the attribute table.
-    fn attributes(&mut self) -> Result<Span, DeclareError> {
-        let start = self.context.len(Table::Attributes);
-        while self.attribute()? {}
-        Ok(self.gained(Table::Attributes, start))
+    /// Moves past every attribute at the parser's position, recording each for the
+    /// owner whose chain's head is `head`.
+    fn attributes(&mut self, head: &mut u32) -> Result<(), DeclareError> {
+        while self.attribute(head)? {}
+        Ok(())
     }
 
     /// Moves past an assembler name, `asm("...")` or `__asm__("...")`, recording it as
-    /// an attribute.
-    fn asm_name(&mut self) -> Result<(), DeclareError> {
+    /// an attribute of the owner whose chain's head is `head`.
+    fn asm_name(&mut self, head: &mut u32) -> Result<(), DeclareError> {
         if self.one_of(self.at, &[ASM, ASM_GNU]) && self.kind(self.at + 1) == TokenKind::LParen {
             let start = self.at;
             self.at += 1;
             let group = self.group(TokenKind::LParen, TokenKind::RParen)?;
-            self.context.push_attribute(Span { start, end: group.end })?;
+            self.record_attribute(head, Span { start, end: group.end })?;
         }
         Ok(())
     }
 
     /// Whether the token `at` begins a type: a type keyword, a typedef's name, or a
-    /// specifier lead. The specifiers of a parameter list begin with one.
-    fn begins_type(&mut self, at: u32) -> bool {
+    /// specifier lead. The specifiers of a parameter list begin with one, and the
+    /// operand of a `typeof` is a type name when it begins with one.
+    pub fn begins_type(&mut self, at: u32) -> bool {
         match self.kind(at) {
             TokenKind::Void
             | TokenKind::Char
@@ -673,7 +790,7 @@ impl<C: Context> Parser<'_, C> {
     /// identifier, which the declarator begins with.
     fn specifiers(&mut self) -> Result<u32, DeclareError> {
         let start = self.at;
-        let attributes = self.context.len(Table::Attributes);
+        let mut attributes = NO_NODE;
         let mut specs = Specifiers::EMPTY;
         while self.at < self.end {
             let here = self.here();
@@ -700,12 +817,12 @@ impl<C: Context> Parser<'_, C> {
                 TokenKind::Unsigned => specs.unsigned = true,
                 TokenKind::Struct | TokenKind::Union => {
                     let union = here == TokenKind::Union;
-                    (specs.name, specs.record) = self.struct_or_union(union)?;
+                    (specs.name, specs.record) = self.struct_or_union(union, &mut attributes)?;
                     specs.kind = if union { SpecKind::Union } else { SpecKind::Struct };
                     continue;
                 }
                 TokenKind::Enum => {
-                    (specs.name, specs.record) = self.enum_specifier()?;
+                    (specs.name, specs.record) = self.enum_specifier(&mut attributes)?;
                     specs.kind = SpecKind::Enum;
                     continue;
                 }
@@ -728,7 +845,7 @@ impl<C: Context> Parser<'_, C> {
                     } else if name == AUTO_TYPE {
                         specs.kind = SpecKind::Auto;
                     } else if name == ATTRIBUTE {
-                        self.attribute()?;
+                        self.attribute(&mut attributes)?;
                         continue;
                     } else if (name == ALIGNAS
                         || name == ATOMIC
@@ -742,7 +859,7 @@ impl<C: Context> Parser<'_, C> {
                             specs.alignas = operand;
                         } else {
                             specs.operand = operand;
-                            specs.kind = SpecKind::Typeof;
+                            specs.kind = if name == ATOMIC { SpecKind::Atomic } else { SpecKind::Typeof };
                         }
                         continue;
                     } else if name == ATOMIC {
@@ -761,7 +878,7 @@ impl<C: Context> Parser<'_, C> {
         if specs.base != 0 || specs.short || specs.longs != 0 || specs.signed || specs.unsigned {
             specs.kind = SpecKind::Basic;
         }
-        specs.attributes = self.gained(Table::Attributes, attributes);
+        specs.attributes = attributes;
         specs.span = Span { start, end: self.at };
         let index = self.context.len(Table::Specifiers);
         self.context.push_specifiers(specs)?;
@@ -771,9 +888,9 @@ impl<C: Context> Parser<'_, C> {
     /// Reads a `struct` or `union` specifier at the parser's keyword: the keyword, a
     /// tag, attributes, and the member list when it is defined here. Returns the tag
     /// and the members' range in the member table.
-    fn struct_or_union(&mut self, _union: bool) -> Result<(u64, Span), DeclareError> {
+    fn struct_or_union(&mut self, _union: bool, attributes: &mut u32) -> Result<(u64, Span), DeclareError> {
         self.at += 1;
-        self.attributes()?;
+        self.attributes(attributes)?;
         let tag = if self.here() == TokenKind::Identifier {
             let tag = self.name(self.at);
             self.at += 1;
@@ -781,41 +898,48 @@ impl<C: Context> Parser<'_, C> {
         } else {
             NO_NAME
         };
-        self.attributes()?;
+        self.attributes(attributes)?;
         let mut record = Span::NONE;
         if self.here() == TokenKind::LBrace {
-            let start = self.context.len(Table::Members);
+            // The members' range is reserved before the declarations are read, as a
+            // member's specifier list may define a structure of its own.
             self.at += 1;
-            self.attributes()?;
+            let count = self.count_members()?;
+            let start = self.context.len(Table::Members);
+            for _ in 0..count {
+                self.context.push_member(MemberDecl::EMPTY)?;
+            }
+            let mut next = start;
+            self.attributes(attributes)?;
             while self.at < self.end && self.here() != TokenKind::RBrace {
-                self.member()?;
-                self.attributes()?;
+                self.member(&mut next)?;
+                self.attributes(attributes)?;
             }
             if !self.take(TokenKind::RBrace) {
                 return Err(self.error(DeclareErrorKind::OpenList));
             }
-            self.attributes()?;
-            record = self.gained(Table::Members, start);
+            self.attributes(attributes)?;
+            record = Span::of(start, next - start);
         }
         Ok((tag, record))
     }
 
     /// Reads one member declaration up to and including its `;`: a specifier list and
-    /// its declarators, each perhaps a bit-field.
-    fn member(&mut self) -> Result<(), DeclareError> {
+    /// its declarators, each perhaps a bit-field, into the records from `next`, which
+    /// moves past them.
+    fn member(&mut self, next: &mut u32) -> Result<(), DeclareError> {
         let start = self.at;
         let specs = self.specifiers()?;
         loop {
-            self.attributes()?;
             let declarator = if self.here() == TokenKind::Colon { NO_NODE } else { self.declarator(true)?.index };
-            self.asm_name()?;
             let bits = if self.take(TokenKind::Colon) {
                 self.expression(&[TokenKind::Semicolon, TokenKind::Comma])?
             } else {
                 Span::NONE
             };
             let span = Span { start, end: self.at };
-            self.context.push_member(MemberDecl { specs, declarator, bits, span })?;
+            self.context.set_member_decl(*next, MemberDecl { specs, declarator, bits, span })?;
+            *next += 1;
             if !self.take(TokenKind::Comma) {
                 break;
             }
@@ -829,9 +953,9 @@ impl<C: Context> Parser<'_, C> {
     /// Reads an `enum` specifier at the parser's keyword: the keyword, a tag, and the
     /// enumerators when they are defined here. Returns the tag and the enumerators'
     /// range in the enumerator table.
-    fn enum_specifier(&mut self) -> Result<(u64, Span), DeclareError> {
+    fn enum_specifier(&mut self, attributes: &mut u32) -> Result<(u64, Span), DeclareError> {
         self.at += 1;
-        self.attributes()?;
+        self.attributes(attributes)?;
         let tag = if self.here() == TokenKind::Identifier {
             let tag = self.name(self.at);
             self.at += 1;
@@ -839,26 +963,26 @@ impl<C: Context> Parser<'_, C> {
         } else {
             NO_NAME
         };
-        self.attributes()?;
+        self.attributes(attributes)?;
         let mut record = Span::NONE;
         if self.here() == TokenKind::LBrace {
             let start = self.context.len(Table::Enumerators);
             self.at += 1;
-            self.attributes()?;
+            self.attributes(attributes)?;
             while self.at < self.end && self.here() != TokenKind::RBrace {
                 if self.here() != TokenKind::Identifier {
                     return Err(self.error(DeclareErrorKind::UnexpectedToken));
                 }
                 let name = self.name(self.at);
                 self.at += 1;
-                self.attributes()?;
+                self.attributes(attributes)?;
                 let value = if self.take(TokenKind::Assign) {
                     self.expression(&[TokenKind::Comma, TokenKind::RBrace])?
                 } else {
                     Span::NONE
                 };
                 self.context.push_enumerator(EnumeratorDecl { name, value })?;
-                self.attributes()?;
+                self.attributes(attributes)?;
                 if !self.take(TokenKind::Comma) {
                     break;
                 }
@@ -866,7 +990,7 @@ impl<C: Context> Parser<'_, C> {
             if !self.take(TokenKind::RBrace) {
                 return Err(self.error(DeclareErrorKind::OpenList));
             }
-            self.attributes()?;
+            self.attributes(attributes)?;
             record = self.gained(Table::Enumerators, start);
         }
         Ok((tag, record))
@@ -898,16 +1022,21 @@ impl<C: Context> Parser<'_, C> {
     }
 
     /// Reads the array and function suffixes at the parser's position into the suffix
-    /// table; the parser stands at the first token that is not one. Returns the kind
-    /// of the last one read, which a declarator's function-ness follows.
-    fn suffixes(&mut self) -> Result<Option<SuffixKind>, DeclareError> {
+    /// table; the parser stands at the first token that is not one. Returns their range
+    /// in the table, which the declarator's layer keeps, and the kind of the last one
+    /// read, which a declarator's function-ness follows. A parameter list's own
+    /// declarators push suffixes of their own, after the list's: the range ends at the
+    /// last one this call reads.
+    fn suffixes(&mut self, attributes: &mut u32) -> Result<(Span, Option<SuffixKind>), DeclareError> {
+        let start = self.context.len(Table::Suffixes);
+        let mut end = start;
         let mut last = None;
         loop {
-            self.attributes()?;
+            self.attributes(attributes)?;
             match self.here() {
                 TokenKind::LBracket => {
                     self.at += 1;
-                    self.attributes()?;
+                    self.attributes(attributes)?;
                     let mut qualifiers = 0u8;
                     loop {
                         match self.here() {
@@ -929,6 +1058,7 @@ impl<C: Context> Parser<'_, C> {
                     if !self.take(TokenKind::RBracket) {
                         return Err(self.error(DeclareErrorKind::CutShort));
                     }
+                    let index = self.context.len(Table::Suffixes);
                     self.context.push_suffix(Suffix {
                         kind: SuffixKind::Array,
                         expr,
@@ -936,27 +1066,50 @@ impl<C: Context> Parser<'_, C> {
                         qualifiers,
                         variadic: false,
                     })?;
+                    end = index + 1;
+                    last = Some(SuffixKind::Array);
                 }
                 TokenKind::LParen if self.is_parameter_list() => {
                     self.at += 1;
-                    self.attributes()?;
+                    self.attributes(attributes)?;
+                    // The list is recorded before its parameters are read, as their
+                    // declarators push suffixes of their own; it is completed after.
+                    let index = self.context.len(Table::Suffixes);
+                    self.context.push_suffix(Suffix {
+                        kind: SuffixKind::Function,
+                        expr: Span::NONE,
+                        params: Span::NONE,
+                        qualifiers: 0,
+                        variadic: false,
+                    })?;
+                    end = index + 1;
+                    last = Some(SuffixKind::Function);
+                    // The parameters' range is reserved before they are read, as a
+                    // parameter's declarator may hold a function of its own.
+                    let count = self.count_params()?;
                     let params = self.context.len(Table::Params);
+                    for _ in 0..count {
+                        self.context.push_param(ParamDecl::EMPTY)?;
+                    }
+                    let mut next = params;
                     let mut variadic = false;
                     while self.at < self.end && self.here() != TokenKind::RParen {
-                        self.attributes()?;
+                        self.attributes(attributes)?;
                         if self.take(TokenKind::Ellipsis) {
                             variadic = true;
                             break;
                         }
-                        if self.identifier_list(self.at) {
+                        let record = if self.identifier_list(self.at) {
                             let name = self.name(self.at);
                             self.at += 1;
-                            self.context.push_param(ParamDecl { specs: NO_NODE, declarator: NO_NODE, name })?;
+                            ParamDecl { specs: NO_NODE, declarator: NO_NODE, name }
                         } else {
                             let (specs, declarator, name) = self.parameter()?;
-                            self.context.push_param(ParamDecl { specs, declarator, name })?;
-                        }
-                        self.attributes()?;
+                            ParamDecl { specs, declarator, name }
+                        };
+                        self.context.set_param_decl(next, record)?;
+                        next += 1;
+                        self.attributes(attributes)?;
                         if !self.take(TokenKind::Comma) {
                             break;
                         }
@@ -964,17 +1117,19 @@ impl<C: Context> Parser<'_, C> {
                     if !self.take(TokenKind::RParen) {
                         return Err(self.error(DeclareErrorKind::CutShort));
                     }
-                    self.context.push_suffix(Suffix {
-                        kind: SuffixKind::Function,
-                        expr: Span::NONE,
-                        params: self.gained(Table::Params, params),
-                        qualifiers: 0,
-                        variadic,
-                    })?;
+                    self.context.set_suffix(
+                        index,
+                        Suffix {
+                            kind: SuffixKind::Function,
+                            expr: Span::NONE,
+                            params: Span::of(params, next - params),
+                            qualifiers: 0,
+                            variadic,
+                        },
+                    )?;
                 }
-                _ => return Ok(last),
+                _ => return Ok((Span { start, end }, last)),
             }
-            last = Some(self.context.last_suffix_kind());
         }
     }
 
@@ -986,7 +1141,6 @@ impl<C: Context> Parser<'_, C> {
             return Ok((specs, NO_NODE, NO_NAME));
         }
         let read = self.declarator(true)?;
-        self.asm_name()?;
         Ok((specs, read.index, read.name))
     }
 
@@ -994,75 +1148,78 @@ impl<C: Context> Parser<'_, C> {
     /// layer around it. `abstract_` allows a declarator without a name.
     fn declarator(&mut self, abstract_: bool) -> Result<Read, DeclareError> {
         let start = self.at;
+        let mut attributes = NO_NODE;
         // The layers open around the core, outermost first: where each layer's
-        // pointers and its suffixes begin in their tables. The suffixes of a layer
-        // are read once the layer inside it is closed.
-        let mut open = [(0u32, 0u32, 0u32); MAX_LAYERS];
+        // pointers begin in their table.
+        let mut open = [(0u32, 0u32); MAX_LAYERS];
         let mut depth = 0usize;
         let mut name = NO_NAME;
         loop {
             let pointers = self.context.len(Table::Pointers);
             self.pointers()?;
             let pointer_end = self.context.len(Table::Pointers);
-            let suffixes = self.context.len(Table::Suffixes);
             if self.here() == TokenKind::Identifier {
                 name = self.name(self.at);
                 self.at += 1;
-                open[depth] = (pointers, pointer_end, suffixes);
+                open[depth] = (pointers, pointer_end);
                 break;
             }
             if self.here() == TokenKind::LParen && !self.is_type_parameter_list() {
                 if depth == MAX_LAYERS {
                     return Err(self.error(DeclareErrorKind::TooDeep));
                 }
-                open[depth] = (pointers, pointer_end, suffixes);
+                open[depth] = (pointers, pointer_end);
                 depth += 1;
                 self.at += 1;
-                self.attributes()?;
+                self.attributes(&mut attributes)?;
                 continue;
             }
             if abstract_ {
-                open[depth] = (pointers, pointer_end, suffixes);
+                open[depth] = (pointers, pointer_end);
                 break;
             }
             return Err(self.error(DeclareErrorKind::NoName));
         }
         // The core: its suffixes, then each layer around it from its `)` to its own.
-        // The layers are written from the core outward, as the record keeps them.
+        // The layers are recorded before any suffix is read, as a parameter list reads
+        // declarators of its own whose layers would else stand among these; each is
+        // completed once its suffixes are. They are written from the core outward, as
+        // the record keeps them.
         let layers = self.context.len(Table::Layers);
-        let mut last = self.suffixes()?;
-        let outer = self.context.len(Table::Attributes);
-        self.context.push_layer(Layer {
-            name,
-            pointers: Span { start: open[depth].0, end: open[depth].1 },
-            suffixes: self.gained(Table::Suffixes, open[depth].2),
-        })?;
+        let empty = Layer { name: NO_NAME, pointers: Span::NONE, suffixes: Span::NONE };
+        for _ in 0..=depth {
+            self.context.push_layer(empty)?;
+        }
+        let (suffixes, mut last) = self.suffixes(&mut attributes)?;
+        self.context
+            .set_layer(layers, Layer { name, pointers: Span { start: open[depth].0, end: open[depth].1 }, suffixes })?;
+        self.asm_name(&mut attributes)?;
+        self.attributes(&mut attributes)?;
+        let closed = depth;
         while depth > 0 {
             depth -= 1;
             if !self.take(TokenKind::RParen) {
                 return Err(self.error(DeclareErrorKind::CutShort));
             }
-            self.asm_name()?;
-            self.attributes()?;
-            let suffixes = self.context.len(Table::Suffixes);
-            last = self.suffixes()?;
-            self.context.push_layer(Layer {
-                name: NO_NAME,
-                pointers: Span { start: open[depth].0, end: open[depth].1 },
-                suffixes: self.gained(Table::Suffixes, suffixes),
-            })?;
+            let layer = layers + 1 + (closed - depth - 1) as u32;
+            self.asm_name(&mut attributes)?;
+            self.attributes(&mut attributes)?;
+            let (suffixes, inner) = self.suffixes(&mut attributes)?;
+            last = inner;
+            self.context.set_layer(
+                layer,
+                Layer { name: NO_NAME, pointers: Span { start: open[depth].0, end: open[depth].1 }, suffixes },
+            )?;
         }
-        self.asm_name()?;
-        self.attributes()?;
+        self.asm_name(&mut attributes)?;
+        self.attributes(&mut attributes)?;
         // The declarator names a function when the layer around every other ends in
         // a parameter list.
         let function = last == Some(SuffixKind::Function);
-        let attributes = self.gained(Table::Attributes, outer);
         let span = Span { start, end: self.at };
         let index = self.context.len(Table::Declarators);
-        let count = self.context.len(Table::Layers) - layers;
         self.context.push_declarator(Declarator {
-            layers: Span::of(layers, count),
+            layers: Span::of(layers, closed as u32 + 1),
             span,
             name,
             attributes,
@@ -1075,8 +1232,9 @@ impl<C: Context> Parser<'_, C> {
     /// definition. The parser stands at the declaration's end.
     pub fn declaration(&mut self) -> Result<Declaration, DeclareError> {
         let start = self.at;
-        let attributes = self.attributes()?;
-        let empty = |kind: &mut Self, assertion: Span| Declaration {
+        let mut attributes = NO_NODE;
+        self.attributes(&mut attributes)?;
+        let empty = |kind: &mut Self, assertion: Span, attributes: u32| Declaration {
             kind: DeclarationKind::Empty,
             span: Span { start, end: kind.at },
             specs: NO_NODE,
@@ -1086,16 +1244,16 @@ impl<C: Context> Parser<'_, C> {
             attributes,
         };
         if self.take(TokenKind::Semicolon) {
-            return Ok(empty(self, Span::NONE));
+            return Ok(empty(self, Span::NONE, attributes));
         }
         if self.is(self.at, STATIC_ASSERT) && self.kind(self.at + 1) == TokenKind::LParen {
             self.at += 1;
             let assertion = self.group(TokenKind::LParen, TokenKind::RParen)?;
-            self.attributes()?;
+            self.attributes(&mut attributes)?;
             if !self.take(TokenKind::Semicolon) {
                 return Err(self.error(DeclareErrorKind::NoTerminator));
             }
-            let mut found = empty(self, assertion);
+            let mut found = empty(self, assertion, attributes);
             found.kind = DeclarationKind::Assertion;
             return Ok(found);
         }
@@ -1224,7 +1382,7 @@ mod tests {
         params: Vec<ParamDecl>,
         initializers: Vec<Initializer>,
         init_declarators: Vec<InitDeclarator>,
-        attributes: Vec<Span>,
+        attributes: Vec<Attribute>,
         /// The entries a table may hold, when a limit is under test.
         room: Option<usize>,
     }
@@ -1332,8 +1490,24 @@ mod tests {
             }
         }
 
-        fn last_suffix_kind(&self) -> SuffixKind {
-            self.suffixes.last().map_or(SuffixKind::Array, |suffix| suffix.kind)
+        fn set_suffix(&mut self, index: u32, record: Suffix) -> Result<(), DeclareError> {
+            self.suffixes[index as usize] = record;
+            Ok(())
+        }
+
+        fn set_layer(&mut self, index: u32, record: Layer) -> Result<(), DeclareError> {
+            self.layers[index as usize] = record;
+            Ok(())
+        }
+
+        fn set_member_decl(&mut self, index: u32, record: MemberDecl) -> Result<(), DeclareError> {
+            self.members[index as usize] = record;
+            Ok(())
+        }
+
+        fn set_param_decl(&mut self, index: u32, record: ParamDecl) -> Result<(), DeclareError> {
+            self.params[index as usize] = record;
+            Ok(())
         }
 
         impl_push! {
@@ -1347,8 +1521,21 @@ mod tests {
             push_param, Table::Params, params, ParamDecl;
             push_initializer, Table::Initializers, initializers, Initializer;
             push_init_declarator, Table::InitDeclarators, init_declarators, InitDeclarator;
-            push_attribute, Table::Attributes, attributes, Span;
+            push_attribute, Table::Attributes, attributes, Attribute;
         }
+    }
+
+    /// The tokens of the attributes in the chain from `head`, first written first.
+    fn chain(host: &Host, head: u32) -> Vec<Span> {
+        let mut found = Vec::new();
+        let mut next = head;
+        while next != NO_NODE {
+            let attribute = host.attributes[next as usize];
+            found.push(attribute.tokens);
+            next = attribute.next;
+        }
+        found.reverse();
+        found
     }
 
     fn parse(host: &mut Host) -> Declaration {
@@ -1445,10 +1632,18 @@ mod tests {
     fn the_keywords_spelled_as_identifiers() {
         let mut host = Host::new("int __attribute__ ( ( packed ) ) x ;");
         let found = parse(&mut host);
-        assert_eq!(host.attributes[host.specifiers[found.specs as usize].attributes.start as usize].len(), 6);
+        assert_eq!(chain(&host, host.specifiers[found.specs as usize].attributes)[0].len(), 6);
         let mut host = Host::new("int f ( void ) __asm__ ( \"f\" ) ;");
         parse(&mut host);
-        assert_eq!(host.declarator(0).attributes.len(), 1);
+        assert_eq!(chain(&host, host.declarator(0).attributes).len(), 1);
+        // A parameter's declarator keeps its attributes, a suffix and its layers to
+        // itself: the declarator around it has the one layer and the one suffix.
+        let mut host = Host::new("int f ( int a [ 2 ] ) ;");
+        parse(&mut host);
+        let (f, a) = (host.declarator(1), host.declarator(0));
+        assert_eq!((f.layers.len(), host.layers[f.layers.start as usize].suffixes.len()), (1, 1));
+        assert_eq!((a.layers.len(), host.layers[a.layers.start as usize].suffixes.len()), (1, 1));
+        assert_eq!(host.suffixes[host.layers[a.layers.start as usize].suffixes.start as usize].kind, SuffixKind::Array);
     }
 
     #[test]

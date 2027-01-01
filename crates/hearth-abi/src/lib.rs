@@ -5,6 +5,7 @@
 
 #![no_std]
 
+pub mod bind;
 pub mod declare;
 pub mod expr;
 pub mod index;

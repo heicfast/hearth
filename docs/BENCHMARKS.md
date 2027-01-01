@@ -336,3 +336,21 @@ T4 at 585 MHz, `tests/data/realistic.c`, 16,516 tokens in 65 blocks): the device
 equals the model's, 252 declarations, in 0.47 ms, of which the eleven kernels take
 0.18 ms together; the model's on the host takes 0.18 ms. The amalgamation's timing with
 these kernels awaits a run that fetches it.
+
+## The declaration pass on the host (2027-01-02)
+
+The SQLite amalgamation preprocessed as gcc's headers leave it (688,156 tokens), read
+and bound by the host in a release build of this sandbox; the GCC oracle generated from
+the bound tables and compiled with `gcc -std=gnu99 -fsyntax-only`.
+
+| Measure | Value |
+|---|---|
+| Declarations read (`hearth_frontend::declare`) | 7,115 in 30.3 ms, 0 errors |
+| Declarations bound (`hearth_frontend::bind`) | 7,115 in 4.4 ms, 0 errors |
+| Symbols / types / members / parameters / enumerators | 5,873 / 8,652 / 2,708 / 14,748 / 377 |
+| Static assertions generated and accepted by GCC | 5,825, 0 rejected |
+
+The assertions cover the `sizeof` of every complete structure, union and enumeration by
+tag and by typedef, the `offsetof` of every named member that is not a bit-field, the
+`sizeof` of every typedef and object of known size, and the value of every enumerator.
+

@@ -110,9 +110,19 @@ walk is the reference for the GPU passes.
       before each declaration known to it. The host reads the amalgamation's 7,115
       declarations without an error in 14 ms (`tests/declare.rs`); the device reads
       them in parallel next, each declaration asking the typedef table.
-- [ ] The binding pass: the type table, struct layouts with bit-fields, enumerator and
-      array-bound values, initializers, weak and alias bindings, checked against GCC's
-      `sizeof` and `offsetof`.
+- [x] The binding pass (`hearth_abi::bind`, `hearth_frontend::bind`): every declaration
+      resolves in order of position into the unit's type table, member layouts with
+      bit-fields by the x86-64 System V rules, enumerator values, array bounds, function
+      prototypes and symbols; static assertions evaluate; declarations that disagree are
+      reported. The GCC oracle: the host test generates a static assertion for every
+      size, member offset and enumerator value bound — 5,825 on the amalgamation — and
+      GCC accepts all (`tests/bind.rs`, release build: 7,115 declarations read in 30 ms
+      and bound in 4.4 ms). The record model the pass needed is in ADR 0006.
+- [ ] Open in the binding pass: initializers that complete an array's type
+      (`int a[] = {1, 2}` keeps an unknown bound, and a `sizeof` of it is an error until
+      they are read); the `weak`, `alias` and `section` bindings of symbols; the device
+      kernel that reads the declarations in parallel with the typedef table, compared
+      with the host on a T4.
 
 ## M4 — Parser to IR
 

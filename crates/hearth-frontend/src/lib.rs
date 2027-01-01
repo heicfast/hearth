@@ -1,6 +1,7 @@
 //! Front-end stages of Hearth and the reference implementations they are verified
 //! against. Only the lexer stage exists at this point.
 
+pub mod bind;
 pub mod declare;
 pub mod index;
 pub mod lex;

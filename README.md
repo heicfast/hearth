@@ -17,7 +17,8 @@ the CUDA driver at run time. The design and its constraints are recorded in
 | Preprocessor, directive decoding on the GPU | implemented; equal to the host's decoding on every corpus input on a T4 |
 | Preprocessor, macro expansion on the GPU | implemented over a host walk; the SQLite amalgamation (688,156 output tokens) expands identically to the host walk on a T4, 0 differences in every run since `20270101T084710Z`. Against the reference compiler in one session on a T4 (`results/20270101T115239Z-a2-bench`): 82.5 ms against 152 ms started on an idle GPU, and 50.5 ms against 55.6 ms at a sustained clock, each including its transfers; the reference's preprocessing kernel alone takes 49.3 ms there. The host walk that prepares the expansion is not yet on the GPU |
 | Structural index on the GPU | implemented: the nesting of every token, the partner of every brace and the external declarations with their function bodies, by eight kernels; the host's model of it is tested and indexes the SQLite amalgamation into 7,116 declarations, and the notebook compares the device's index with the model on a T4 (first run pending) |
-| Declaration pass, parsing, semantic analysis, code generation, ELF emission | not started; see `docs/ROADMAP.md` |
+| Declaration pass | declarations read on the host by the grammar of `hearth_abi::declare` and bound by `hearth_abi::bind` into types, layouts and symbols; on the SQLite amalgamation with glibc's headers GCC accepts the 5,825 generated static assertions of every size, member offset and enumerator value bound. Not yet on the GPU |
+| Parsing of function bodies, code generation, ELF emission | not started; see `docs/ROADMAP.md` |
 
 ## Requirements
 

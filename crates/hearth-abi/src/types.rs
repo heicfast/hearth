@@ -15,10 +15,11 @@ pub type TypeId = u32;
 /// No type, as an absent target or a type not resolved yet.
 pub const NO_TYPE: TypeId = u32::MAX;
 
-/// The kinds of types; the first [`TypeKind::BASICS`] of them in the order of
-/// [`Type::BASICS`].
+/// The kinds of types; the first [`BASIC_TYPES`] of them are the basic types, in the
+/// order of [`Type::BASICS`], so that a basic type's kind is its index in every type
+/// table.
 #[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TypeKind {
     Void = 0,
     Bool,
@@ -36,13 +37,23 @@ pub enum TypeKind {
     Float,
     Double,
     LongDouble,
+    /// `__int128`, which GCC's ABI gives sixteen bytes aligned sixteen.
+    Int128,
+    UInt128,
+    /// `__float128` and `_Float128`: sixteen bytes aligned sixteen.
+    Float128,
+    /// `_Float32x`, a pair of `float`: eight bytes aligned eight.
+    Float32x,
+    /// `_Float64x`, a pair of `double`: sixteen bytes aligned sixteen.
+    Float64x,
     /// `target` is the type pointed to, as declared: qualified when the pointee is.
     Pointer,
     /// `target` is the element type and `count` the number of elements, or
     /// [`INCOMPLETE`] for an array of unknown size.
     Array,
     /// `target` is the type returned and `record` the range of [`Param`] in the
-    /// parameter table; `count` says whether the list ends with `...`.
+    /// parameter table; `count` has bit 0 set when the list ends with `...` and bit 1
+    /// set when it is a prototype: an empty list `()` and a list of names are not.
     Function,
     /// `record` is the range of [`Member`] in the member table; the type is complete
     /// once [`layout`] has set its size and alignment.
@@ -55,13 +66,10 @@ pub enum TypeKind {
     /// `target` is the type qualified and `qualifiers` the qualifiers; a qualified
     /// type has its type's size, alignment and record.
     Qualified,
-    /// A type still being resolved: a structure's own tag inside its member list.
-    /// `target` names the structure once the declaration is complete.
-    Incomplete,
 }
 
 /// The number of basic types at the start of every type table.
-pub const BASIC_TYPES: usize = TypeKind::Pointer as usize;
+pub const BASIC_TYPES: usize = 21;
 
 /// An array of unknown size.
 pub const INCOMPLETE: u32 = u32::MAX;
@@ -72,6 +80,8 @@ pub const QUAL_CONST: u8 = 1;
 pub const QUAL_VOLATILE: u8 = 2;
 /// `restrict`, on a pointer type.
 pub const QUAL_RESTRICT: u8 = 4;
+/// `_Atomic` as a type qualifier, written `_Atomic(type-name)`.
+pub const QUAL_ATOMIC: u8 = 8;
 
 /// A member of a structure or a union.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,10 +96,27 @@ pub struct Member {
     /// in bits; zero for a member that is not one.
     pub bit_offset: u8,
     pub bit_width: u8,
+    /// The least alignment the member's `_Alignas` or `aligned` attribute gives it, in
+    /// bytes; zero for none.
+    pub align: u32,
+    /// Whether a `packed` attribute on the member places it at the next free bit.
+    pub packed: bool,
+}
+
+impl Member {
+    /// A member with no attribute of its own.
+    pub const fn new(name: u64, ty: TypeId) -> Member {
+        Member { name, ty, offset: 0, bit_offset: 0, bit_width: 0, align: 0, packed: false }
+    }
 }
 
 /// The name of no member: an unnamed bit-field.
 pub const NO_NAME: u64 = u64::MAX;
+
+/// Set in a function type's `count` when its parameter list ends with `...`.
+pub const VARIADIC: u32 = 1;
+/// Set in a function type's `count` when its parameter list is a prototype.
+pub const PROTOTYPED: u32 = 2;
 
 /// An enumerator of an enumeration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,6 +124,9 @@ pub const NO_NAME: u64 = u64::MAX;
 pub struct Enumerator {
     pub name: u64,
     pub value: i64,
+    /// The type of the value, as GCC gives an enumerator: `int` when it holds the
+    /// value, else the first of `unsigned int`, `long` and `unsigned long` that does.
+    pub ty: TypeId,
 }
 
 /// A parameter of a function type.
@@ -110,7 +140,7 @@ pub struct Param {
 }
 
 /// A record of the type table.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(C)]
 pub struct Type {
     pub kind: TypeKind,
@@ -151,6 +181,11 @@ impl Type {
         Type::basic(TypeKind::Float, 4, 4),
         Type::basic(TypeKind::Double, 8, 8),
         Type::basic(TypeKind::LongDouble, 16, 16),
+        Type::basic(TypeKind::Int128, 16, 16),
+        Type::basic(TypeKind::UInt128, 16, 16),
+        Type::basic(TypeKind::Float128, 16, 16),
+        Type::basic(TypeKind::Float32x, 8, 8),
+        Type::basic(TypeKind::Float64x, 16, 16),
     ];
 
     const fn basic(kind: TypeKind, size: u64, align: u32) -> Type {
@@ -177,23 +212,16 @@ impl Type {
         }
     }
 
-    /// The type `qualifiers` qualifies; `target` itself when there are none.
-    pub fn qualified(target: TypeId, qualifiers: u8, types: &[Type]) -> TypeId {
-        if qualifiers == 0 || target == NO_TYPE || target as usize >= types.len() {
-            return target;
-        }
-        let under = &types[target as usize];
-        let whole = (qualifiers | under.qualifiers) & !QUAL_RESTRICT | (qualifiers & QUAL_RESTRICT);
-        if whole == under.qualifiers {
-            return target;
-        }
-        let found =
-            types.iter().position(|ty| ty.kind == TypeKind::Qualified && ty.target == target && ty.qualifiers == whole);
-        found.map_or(NO_TYPE, |at| at as TypeId)
+    /// Whether an object of the type can exist: not `void` or a function, and of a
+    /// known size. An array of unknown size is incomplete; one of no elements, the GNU
+    /// extension's, is complete. `void` has a size for `sizeof` alone.
+    pub fn is_complete(&self) -> bool {
+        !matches!(self.kind, TypeKind::Void | TypeKind::Function)
+            && (self.size != 0 || self.kind == TypeKind::Array && self.count != INCOMPLETE)
     }
 
-    /// Whether the type is an integer type: a standard integer type, a `Bool` or an
-    /// enumeration.
+    /// Whether the type is an integer type: a standard integer type, a `Bool`, an
+    /// enumeration or a 128-bit integer.
     pub fn is_integer(&self) -> bool {
         matches!(
             self.kind,
@@ -210,12 +238,22 @@ impl Type {
                 | TypeKind::LongLong
                 | TypeKind::ULongLong
                 | TypeKind::Enum
+                | TypeKind::Int128
+                | TypeKind::UInt128
         )
     }
 
     /// Whether the type is a floating-point type.
     pub fn is_floating(&self) -> bool {
-        matches!(self.kind, TypeKind::Float | TypeKind::Double | TypeKind::LongDouble)
+        matches!(
+            self.kind,
+            TypeKind::Float
+                | TypeKind::Double
+                | TypeKind::LongDouble
+                | TypeKind::Float128
+                | TypeKind::Float32x
+                | TypeKind::Float64x
+        )
     }
 
     /// Whether the type is arithmetic: an integer or a floating-point type.
@@ -234,6 +272,7 @@ impl Type {
                 | TypeKind::Long
                 | TypeKind::LongLong
                 | TypeKind::Enum
+                | TypeKind::Int128
         )
     }
 }
@@ -254,13 +293,19 @@ impl Type {
 /// bit-field of width zero still ends its storage unit.
 #[must_use]
 pub fn layout(members: &mut [Member], types: &[Type], union: bool, packed: bool) -> (u64, u32) {
-    let of = |ty: TypeId| types.get(ty as usize).copied().unwrap_or(Type::BASICS[TypeKind::Int as usize]);
+    // Every member's type is in the table: the binding pass resolved it before it
+    // laid the member out.
+    let of = |ty: TypeId| types[ty as usize];
     let round_up = |value: u64, to: u64| value.div_ceil(to) * to;
     let (mut bit, mut align) = (0u64, 8u64);
     let mut size = 0u64;
     for member in members.iter_mut() {
         let ty = of(member.ty);
-        let (bytes, alignment) = (ty.size.max(1) * 8, (ty.align.max(1) as u64) * 8);
+        // A member of no size, a flexible array member, adds none to the structure's
+        // but its alignment. The member's own attributes pack it or raise its
+        // alignment above its type's.
+        let packed = packed || member.packed;
+        let (bytes, alignment) = (ty.size * 8, (ty.align.max(member.align).max(1) as u64) * 8);
         if member.bit_width != 0 || member.bit_offset == BIT_FIELD {
             // A bit-field: declared with a width, or with the width zero.
             let named = member.name != NO_NAME;
@@ -307,8 +352,8 @@ pub fn layout(members: &mut [Member], types: &[Type], union: bool, packed: bool)
     if union {
         for member in members.iter_mut() {
             let ty = of(member.ty);
-            if member.bit_width != 0 && member.name != NO_NAME && !packed {
-                align = align.max(u64::from(ty.align.max(1)) * 8);
+            if member.bit_width != 0 && member.name != NO_NAME && !packed && !member.packed {
+                align = align.max((ty.align.max(member.align).max(1) as u64) * 8);
             }
         }
     }
@@ -332,6 +377,11 @@ mod tests {
         kind as TypeId
     }
 
+    /// A bit-field member of the basic types, before layout.
+    fn field(name: u64, ty: TypeId, width: u8) -> Member {
+        Member { bit_width: width, ..Member::new(name, ty) }
+    }
+
     /// Lays out `members` over the basic types and returns the offsets, the size and
     /// the alignment.
     fn offsets(members: &mut [Member], union: bool) -> (Vec<u32>, u64, u32) {
@@ -342,77 +392,49 @@ mod tests {
     #[test]
     fn bit_fields_follow_gcc() {
         // struct A { char a; int b:3; }: 4 bytes, aligned 4, b at bit 8.
-        let mut a = [
-            Member { name: 1, ty: basic(TypeKind::Char), offset: 0, bit_offset: 0, bit_width: 0 },
-            Member { name: 2, ty: basic(TypeKind::Int), offset: 0, bit_offset: 0, bit_width: 3 },
-        ];
+        let mut a = [Member::new(1, basic(TypeKind::Char)), field(2, basic(TypeKind::Int), 3)];
         assert_eq!(offsets(&mut a, false), (vec![0, 1], 4, 4));
         assert_eq!((a[1].bit_offset, a[1].bit_width), (0, 3));
         // struct B { int a:30; int b:3; }: b crosses a boundary, so it stands at bit 32.
-        let mut b = [
-            Member { name: 1, ty: basic(TypeKind::Int), offset: 0, bit_offset: 0, bit_width: 30 },
-            Member { name: 2, ty: basic(TypeKind::Int), offset: 0, bit_offset: 0, bit_width: 3 },
-        ];
+        let mut b = [field(1, basic(TypeKind::Int), 30), field(2, basic(TypeKind::Int), 3)];
         assert_eq!(offsets(&mut b, false), (vec![0, 4], 8, 4));
         // struct C { char a:6; char b:6; }
-        let mut c = [
-            Member { name: 1, ty: basic(TypeKind::Char), offset: 0, bit_offset: 0, bit_width: 6 },
-            Member { name: 2, ty: basic(TypeKind::Char), offset: 0, bit_offset: 0, bit_width: 6 },
-        ];
+        let mut c = [field(1, basic(TypeKind::Char), 6), field(2, basic(TypeKind::Char), 6)];
         assert_eq!(offsets(&mut c, false), (vec![0, 1], 2, 1));
         assert_eq!(c[1].bit_offset, 0);
         // struct D { int a:5; int :0; int b:5; }
         let mut d = [
-            Member { name: 1, ty: basic(TypeKind::Int), offset: 0, bit_offset: 0, bit_width: 5 },
-            Member { name: NO_NAME, ty: basic(TypeKind::Int), offset: 0, bit_offset: BIT_FIELD, bit_width: 0 },
-            Member { name: 2, ty: basic(TypeKind::Int), offset: 0, bit_offset: 0, bit_width: 5 },
+            field(1, basic(TypeKind::Int), 5),
+            Member { bit_offset: BIT_FIELD, ..field(NO_NAME, basic(TypeKind::Int), 0) },
+            field(2, basic(TypeKind::Int), 5),
         ];
         assert_eq!(layout(&mut d, &Type::BASICS, false, false), (8, 4));
         assert_eq!((d[0].offset, d[2].offset, d[2].bit_offset), (0, 4, 0));
         // struct E { char a; int :3; }: an unnamed bit-field raises no alignment.
-        let mut e = [
-            Member { name: 1, ty: basic(TypeKind::Char), offset: 0, bit_offset: 0, bit_width: 0 },
-            Member { name: NO_NAME, ty: basic(TypeKind::Int), offset: 0, bit_offset: 0, bit_width: 3 },
-        ];
+        let mut e = [Member::new(1, basic(TypeKind::Char)), field(NO_NAME, basic(TypeKind::Int), 3)];
         assert_eq!(offsets(&mut e, false), (vec![0, 1], 2, 1));
         // struct F { char a; int :3; int b; }
-        let mut f = [e[0], e[1], Member { name: 2, ty: basic(TypeKind::Int), offset: 0, bit_offset: 0, bit_width: 0 }];
+        let mut f = [e[0], e[1], Member::new(2, basic(TypeKind::Int))];
         assert_eq!(offsets(&mut f, false), (vec![0, 1, 4], 8, 4));
         // struct G { long long a:33; int b; }
-        let mut g = [
-            Member { name: 1, ty: basic(TypeKind::LongLong), offset: 0, bit_offset: 0, bit_width: 33 },
-            Member { name: 2, ty: basic(TypeKind::Int), offset: 0, bit_offset: 0, bit_width: 0 },
-        ];
+        let mut g = [field(1, basic(TypeKind::LongLong), 33), Member::new(2, basic(TypeKind::Int))];
         assert_eq!(offsets(&mut g, false), (vec![0, 8], 16, 8));
         // struct J { short a:9; short b:9; }
-        let mut j = [
-            Member { name: 1, ty: basic(TypeKind::Short), offset: 0, bit_offset: 0, bit_width: 9 },
-            Member { name: 2, ty: basic(TypeKind::Short), offset: 0, bit_offset: 0, bit_width: 9 },
-        ];
+        let mut j = [field(1, basic(TypeKind::Short), 9), field(2, basic(TypeKind::Short), 9)];
         assert_eq!(offsets(&mut j, false), (vec![0, 2], 4, 2));
         // struct P { char a:7; char b:7; char c:7; }
-        let mut p =
-            [1, 2, 3].map(|name| Member { name, ty: basic(TypeKind::Char), offset: 0, bit_offset: 0, bit_width: 7 });
+        let mut p = [1, 2, 3].map(|name| field(name, basic(TypeKind::Char), 7));
         assert_eq!(offsets(&mut p, false), (vec![0, 1, 2], 3, 1));
         // struct I { char a; long long :3; }
-        let mut i = [
-            Member { name: 1, ty: basic(TypeKind::Char), offset: 0, bit_offset: 0, bit_width: 0 },
-            Member { name: NO_NAME, ty: basic(TypeKind::LongLong), offset: 0, bit_offset: 0, bit_width: 3 },
-        ];
+        let mut i = [Member::new(1, basic(TypeKind::Char)), field(NO_NAME, basic(TypeKind::LongLong), 3)];
         assert_eq!(offsets(&mut i, false), (vec![0, 1], 2, 1));
         // struct H { unsigned a:31; unsigned b:2; }
-        let mut h = [
-            Member { name: 1, ty: basic(TypeKind::UInt), offset: 0, bit_offset: 0, bit_width: 31 },
-            Member { name: 2, ty: basic(TypeKind::UInt), offset: 0, bit_offset: 0, bit_width: 2 },
-        ];
+        let mut h = [field(1, basic(TypeKind::UInt), 31), field(2, basic(TypeKind::UInt), 2)];
         assert_eq!(offsets(&mut h, false), (vec![0, 4], 8, 4));
         // struct N { enum E { ... } a:3; char b; }: an enumeration's bit-field is an int's.
         let mut types = Type::BASICS.to_vec();
         types.push(Type::basic(TypeKind::Enum, 4, 4));
-        let mut n = [
-            Member { name: 1, ty: types.len() as TypeId - 1, offset: 0, bit_offset: 0, bit_width: 3 },
-            Member { name: 2, ty: basic(TypeKind::Char), offset: 0, bit_offset: 0, bit_width: 0 },
-        ];
+        let mut n = [field(1, types.len() as TypeId - 1, 3), Member::new(2, basic(TypeKind::Char))];
         let (size, align) = layout(&mut n, &types, false, false);
         assert_eq!((n[1].offset, size, align), (1, 4, 4));
     }
@@ -421,20 +443,20 @@ mod tests {
     fn members_and_unions_follow_the_abi() {
         // struct K { int a; char b; short c; char d; long e; }: 24 bytes, aligned 8.
         let mut k = [
-            Member { name: 1, ty: basic(TypeKind::Int), offset: 0, bit_offset: 0, bit_width: 0 },
-            Member { name: 2, ty: basic(TypeKind::Char), offset: 0, bit_offset: 0, bit_width: 0 },
-            Member { name: 3, ty: basic(TypeKind::Short), offset: 0, bit_offset: 0, bit_width: 0 },
-            Member { name: 4, ty: basic(TypeKind::Char), offset: 0, bit_offset: 0, bit_width: 0 },
-            Member { name: 5, ty: basic(TypeKind::Long), offset: 0, bit_offset: 0, bit_width: 0 },
+            Member::new(1, basic(TypeKind::Int)),
+            Member::new(2, basic(TypeKind::Char)),
+            Member::new(3, basic(TypeKind::Short)),
+            Member::new(4, basic(TypeKind::Char)),
+            Member::new(5, basic(TypeKind::Long)),
         ];
         assert_eq!(offsets(&mut k, false), (vec![0, 4, 6, 8, 16], 24, 8));
         // union UM { char a[5]; int b; double c; }: 8 bytes, aligned 8.
         let mut types = Type::BASICS.to_vec();
         types.push(Type::array(basic(TypeKind::Char), 5, 1, 1));
         let mut um = [
-            Member { name: 1, ty: types.len() as TypeId - 1, offset: 0, bit_offset: 0, bit_width: 0 },
-            Member { name: 2, ty: basic(TypeKind::Int), offset: 0, bit_offset: 0, bit_width: 0 },
-            Member { name: 3, ty: basic(TypeKind::Double), offset: 0, bit_offset: 0, bit_width: 0 },
+            Member::new(1, types.len() as TypeId - 1),
+            Member::new(2, basic(TypeKind::Int)),
+            Member::new(3, basic(TypeKind::Double)),
         ];
         assert_eq!(layout(&mut um, &types, true, false), (8, 8));
         // struct Q { int a; struct K k; char b; }: 40 bytes, k at 8, b at 32.
@@ -449,17 +471,17 @@ mod tests {
             align: 8,
         });
         let mut q = [
-            Member { name: 1, ty: basic(TypeKind::Int), offset: 0, bit_offset: 0, bit_width: 0 },
-            Member { name: 2, ty: types.len() as TypeId - 1, offset: 0, bit_offset: 0, bit_width: 0 },
-            Member { name: 3, ty: basic(TypeKind::Char), offset: 0, bit_offset: 0, bit_width: 0 },
+            Member::new(1, basic(TypeKind::Int)),
+            Member::new(2, types.len() as TypeId - 1),
+            Member::new(3, basic(TypeKind::Char)),
         ];
         assert_eq!(layout(&mut q, &types, false, false), (40, 8));
         assert_eq!(q.iter().map(|member| member.offset).collect::<Vec<_>>(), [0, 8, 32]);
         // struct O { _Bool a:1; _Bool b:1; char c; }: 2 bytes.
         let mut o = [
-            Member { name: 1, ty: basic(TypeKind::Bool), offset: 0, bit_offset: 0, bit_width: 1 },
-            Member { name: 2, ty: basic(TypeKind::Bool), offset: 0, bit_offset: 0, bit_width: 1 },
-            Member { name: 3, ty: basic(TypeKind::Char), offset: 0, bit_offset: 0, bit_width: 0 },
+            field(1, basic(TypeKind::Bool), 1),
+            field(2, basic(TypeKind::Bool), 1),
+            Member::new(3, basic(TypeKind::Char)),
         ];
         assert_eq!(offsets(&mut o, false), (vec![0, 0, 1], 2, 1));
         // struct L { char a[3]; int b; short c[2]; }: 12 bytes, b at 4, c at 8.
@@ -467,9 +489,9 @@ mod tests {
         types.push(Type::array(basic(TypeKind::Char), 3, 1, 1));
         types.push(Type::array(basic(TypeKind::Short), 2, 2, 2));
         let mut l = [
-            Member { name: 1, ty: types.len() as TypeId - 2, offset: 0, bit_offset: 0, bit_width: 0 },
-            Member { name: 2, ty: basic(TypeKind::Int), offset: 0, bit_offset: 0, bit_width: 0 },
-            Member { name: 3, ty: types.len() as TypeId - 1, offset: 0, bit_offset: 0, bit_width: 0 },
+            Member::new(1, types.len() as TypeId - 2),
+            Member::new(2, basic(TypeKind::Int)),
+            Member::new(3, types.len() as TypeId - 1),
         ];
         assert_eq!(layout(&mut l, &types, false, false), (12, 4));
         assert_eq!(l.iter().map(|member| member.offset).collect::<Vec<_>>(), [0, 4, 8]);
@@ -479,9 +501,9 @@ mod tests {
     fn packed_leaves_no_padding() {
         // struct __attribute__((packed)) { char a; int b; short c; }: 7 bytes.
         let mut packed = [
-            Member { name: 1, ty: basic(TypeKind::Char), offset: 0, bit_offset: 0, bit_width: 0 },
-            Member { name: 2, ty: basic(TypeKind::Int), offset: 0, bit_offset: 0, bit_width: 0 },
-            Member { name: 3, ty: basic(TypeKind::Short), offset: 0, bit_offset: 0, bit_width: 0 },
+            Member::new(1, basic(TypeKind::Char)),
+            Member::new(2, basic(TypeKind::Int)),
+            Member::new(3, basic(TypeKind::Short)),
         ];
         assert_eq!(layout(&mut packed, &Type::BASICS, false, true), (7, 1));
         assert_eq!(packed.iter().map(|member| member.offset).collect::<Vec<_>>(), [0, 1, 5]);

@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted on 2027-01-01. Stage 4 and stage 5 are built as described here.
+Accepted on 2027-01-01. The declaration pass (stage 4) is built as described here,
+with the record model the binding pass needed recorded below; stage 5 is next.
 
 ## Context
 
@@ -34,9 +35,10 @@ storage and launches.
 
 ### One grammar, two contexts
 
-The grammar of declarations, statements and expressions lives in `hearth_abi::parse`,
-`#![no_std]` and allocation-free, as a recursive-descent parser generic over a
-`Context` trait. The context provides the tokens (the unit's tokens and the index), the
+The grammar of declarations and expressions lives in `hearth_abi::declare` and
+`hearth_abi::expr`, the binding rules in `hearth_abi::bind`, all `#![no_std]` and
+allocation-free, as recursive-descent parsers and a fold generic over a `Context` or
+`Tables` trait. The context provides the tokens (the unit's tokens and the index), the
 names bound so far, the arenas the parser writes nodes to, and the error sink. The host
 context is a `Vec`-backed arena; the device context is a region of global memory with a
 capacity, per thread or per warp. The parser writes nodes as indices into the arenas,
@@ -99,6 +101,38 @@ against GCC, the reference compiler the project measures itself by:
 
 A difference is a defect in Hearth unless GCC's behaviour is an extension Hearth does
 not claim; the record of each comparison names the units it ran on.
+
+### The record model, as the binding pass required it
+
+The binding pass exposed what a declaration's records must guarantee, since the
+declarators nested in a parameter list, and the structures defined inline in a member
+list, push records of their own while the declaration around them is still being read:
+
+- **A list reserves its range before it is read.** A member list's and a parameter
+  list's records stand together: the parser counts the list's separators at the list's
+  own depth, reserves as many empty records, and fills them as it reads. The binding
+  pass reserves the ranges of its own tables the same way, as a parameter's type may
+  hold a function whose parameters would else stand among the outer function's.
+- **A declarator's layers are reserved before its suffixes are read**, and a parameter
+  list is recorded before its parameters, each completed once read; a layer's suffix
+  range counts the suffixes it reads alone.
+- **Attributes are a chain per owner.** An attribute record holds its tokens and the
+  attribute written before it for the same declaration, specifier list or declarator:
+  a table range could not tell a parameter's attributes from its function's.
+- **A declarator's pointers apply from the left**, the leftmost being the innermost
+  level of indirection, and its suffixes from the right; the qualifiers after a `*`
+  qualify the pointer type, not its target.
+
+### What the pass checks against GCC
+
+The host test generates a static assertion for every size, member offset and enumerator
+value the pass binds — on the SQLite amalgamation with glibc's headers, 5,825 of them
+for 7,115 declarations — and compiles them with GCC. Every disagreement found this way
+was a defect: parameter-list records attributed to the function around them, member
+ranges counting a nested structure's members twice, `__int128`'s kind indexing past the
+basic types, a qualifier after a `*` applied to the pointee, `typedef unsigned long X`
+read as a declaration without a declarator, and glibc's `register_t`, whose
+`__attribute__((mode(__word__)))` the pass now honours.
 
 ## Consequences
 
