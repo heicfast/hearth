@@ -16,8 +16,9 @@ pub struct PpParams {
     /// The unit's tokens, `token_count` of them.
     pub tokens: *const Token,
     pub token_count: u32,
-    /// Scratch, one entry per token: per block of 256 tokens, the token indices of
-    /// its directives in source order, packed at the block's first slot.
+    /// Scratch, one entry per thread of every block of 256 tokens: per block, the
+    /// token indices of its directives in source order, packed at the block's first
+    /// slot.
     pub block_dir_tokens: *mut u32,
     /// Scratch, one entry per block of tokens: how many directives the block holds.
     pub block_dirs: *mut u32,

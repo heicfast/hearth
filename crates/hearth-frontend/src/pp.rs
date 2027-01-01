@@ -310,6 +310,35 @@ struct Group {
     line: u32,
 }
 
+/// A segment of ordinary tokens the walk found active, with the state the expansion
+/// needs: the file it lies in (for `__FILE__`) and the line mapping in force.
+#[derive(Debug, Clone)]
+pub struct SegmentRecord {
+    /// The tokens, by index into the unit's token stream.
+    pub tokens: TokenList,
+    pub file: usize,
+    pub line_map: Option<LineMap>,
+}
+
+/// A change to the macro table, at a position of the preprocessing order: the number
+/// of segments emitted before it. The definition in force at a position is the one
+/// of the latest event for the name at or before it.
+#[derive(Debug, Clone, Copy)]
+pub struct Event {
+    pub name: u64,
+    pub position: u32,
+    pub kind: EventKind,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum EventKind {
+    Undef,
+    /// The macro; a builtin's macro carries its name and, for one that takes an
+    /// operand, the function-like form.
+    Define(Macro),
+    Builtin(Macro),
+}
+
 /// A file of the unit as the context holds it.
 struct File {
     name: String,
@@ -328,11 +357,13 @@ struct File {
 
 /// The line numbering a `#line` directive sets: from physical line `from` on, lines
 /// count from `to`, and the file is called `name` when that is set.
+/// A `#line` mapping in force: lines `from` and up in the file are reported as
+/// `to` and up, in the file `name` when it is given.
 #[derive(Debug, Clone)]
-struct LineMap {
-    from: u32,
-    to: u32,
-    name: Option<String>,
+pub struct LineMap {
+    pub from: u32,
+    pub to: u32,
+    pub name: Option<String>,
 }
 
 /// The context of the host preprocessor: the unit's files, the macro table and the
@@ -354,7 +385,14 @@ pub struct HostContext {
     arena: Vec<u8>,
     /// Hide-set nodes: the node before each one and the name it adds.
     hides: Vec<(u32, u64)>,
-    macros: HashMap<u64, Macro>,
+    /// The macro table: every change in preprocessing order, and per name the
+    /// indices of its changes.
+    events: Vec<Event>,
+    by_name: HashMap<u64, Vec<u32>>,
+    /// The position being expanded: the number of segments emitted so far.
+    position: u32,
+    /// The active segments in preprocessing order.
+    segments: Vec<SegmentRecord>,
     /// The attributes, builtins and features the compiler answers `__has_*` with.
     supported: Vec<u64>,
     /// The result of the expansion.
@@ -381,7 +419,10 @@ impl HostContext {
             generated: Vec::new(),
             arena: Vec::new(),
             hides: Vec::new(),
-            macros: HashMap::new(),
+            events: Vec::new(),
+            by_name: HashMap::new(),
+            position: 0,
+            segments: Vec::new(),
             supported: Vec::new(),
             output: Vec::new(),
             arguments: Vec::new(),
@@ -471,6 +512,17 @@ impl HostContext {
         &self.warnings
     }
 
+    /// The active segments in preprocessing order. Segment `i` is expanded with every
+    /// macro table event of position `i` or less in force.
+    pub fn segments(&self) -> &[SegmentRecord] {
+        &self.segments
+    }
+
+    /// The changes to the macro table in preprocessing order.
+    pub fn events(&self) -> &[Event] {
+        &self.events
+    }
+
     pub fn file_count(&self) -> usize {
         self.files.len()
     }
@@ -488,7 +540,7 @@ impl HostContext {
             builtin: None,
         };
         let hash = self.name_of(name);
-        self.macros.insert(hash, macro_);
+        self.record(hash, EventKind::Define(macro_));
         Ok(())
     }
 
@@ -505,24 +557,32 @@ impl HostContext {
             hide: NO_HIDE,
             space: false,
         };
-        self.macros.insert(
+        let takes_operand = builtin.takes_operand();
+        self.record(
             hash,
-            Macro {
+            EventKind::Builtin(Macro {
                 name,
                 invoked_at: 0,
-                function_like: false,
+                function_like: takes_operand,
                 parameters: TokenList::EMPTY,
                 variadic: None,
                 body: TokenList::EMPTY,
                 builtin: Some(builtin),
-            },
+            }),
         );
         Ok(())
     }
 
     fn undefine(&mut self, name: PpToken) {
         let hash = self.name_of(name);
-        self.macros.remove(&hash);
+        self.record(hash, EventKind::Undef);
+    }
+
+    /// Appends a change to the macro table at the current position.
+    fn record(&mut self, name: u64, kind: EventKind) {
+        let index = self.events.len() as u32;
+        self.events.push(Event { name, position: self.position, kind });
+        self.by_name.entry(name).or_default().push(index);
     }
 
     fn literal(&mut self, bytes: &[u8], kind: TokenKind, at: PpToken) -> Result<PpToken, PpError> {
@@ -640,7 +700,11 @@ impl HostContext {
         let mut groups: Vec<Group> = Vec::new();
         for (index, segment) in segments.iter().enumerate() {
             let around = groups.last().is_none_or(|group| group.active);
-            if around {
+            if around && !segment.is_empty() {
+                self.segments.push(SegmentRecord { tokens: *segment, file, line_map: self.line_map.clone() });
+                // The segment is the position being expanded: the macro table as it
+                // stands after every change before the segment applies to it.
+                self.position = self.segments.len() as u32 - 1;
                 Expander::new(&mut *self).expand(*segment)?;
             }
             let Some(directive) = directives.get(index) else { continue };
@@ -985,7 +1049,19 @@ impl Context for HostContext {
     }
 
     fn lookup(&mut self, name: u64) -> Option<Macro> {
-        self.macros.get(&name).copied()
+        let changes = self.by_name.get(&name)?;
+        let index = changes.partition_point(|&index| self.events[index as usize].position <= self.position);
+        match self.events[changes[index.checked_sub(1)?] as usize].kind {
+            EventKind::Define(mut macro_) => {
+                macro_.invoked_at = 0;
+                Some(macro_)
+            }
+            EventKind::Builtin(mut macro_) => {
+                macro_.invoked_at = 0;
+                Some(macro_)
+            }
+            EventKind::Undef => None,
+        }
     }
 
     fn hide_add(&mut self, parent: u32, name: u64) -> Result<u32, PpError> {

@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "files": [
+    {
+      "path": "tests/data/boundary.c",
+      "bytes": 4065,
+      "directives": 35
+    },
+    {
+      "path": "tests/data/boundary_offsets.c",
+      "bytes": 67752,
+      "directives": 32
+    },
+    {
+      "path": "tests/data/comments_literals.c",
+      "bytes": 4880,
+      "directives": 0
+    },
+    {
+      "path": "tests/data/whitespace_runs.c",
+      "bytes": 11303,
+      "directives": 0
+    }
+  ],
+  "directives": 35,
+  "differences": [
+    "file 0, directive 0: hash expected 0, got 307",
+    "file 0, directive 0: error expected none, got 0",
+    "file 0, directive 0: function_like expected true, got 1",
+    "file 0, directive 1: error expected none, got 0",
+    "file 0, directive 1: function_like expected true, got 1",
+    "file 0, directive 2: end expected 397, got 351",
+    "file 0, directive 2: error expected none, got 0",
+    "file 0, directive 2: function_like expected true, got 1",
+    "file 0, directive 3: count expected 3, got 35",
+    "file 1, directive 0: directive expected present, got missing",
+    "file 1, directive 32: count expected 32, got 0"
+  ],
+  "difference_count": 11,
+  "lex_ns": {
+    "upload_ns": 918251,
+    "kernels_ns": 41659,
+    "download_ns": 27104,
+    "total_ns": 1019106
+  },
+  "decode_ns": {
+    "upload_ns": 0,
+    "kernels_ns": 41659,
+    "download_ns": 27104,
+    "total_ns": 1019628
+  },
+  "ok": false
+}

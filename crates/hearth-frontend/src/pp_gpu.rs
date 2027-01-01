@@ -65,7 +65,8 @@ impl Scratch {
         if tokens as usize > self.tokens {
             let (t, b) = (tokens as usize, tokens.div_ceil(BLOCK).max(1) as usize);
             self.tokens = t;
-            self.block_dir_tokens = context.alloc::<u32>(t)?;
+            // Addressed by block and slot: one entry per thread of every block.
+            self.block_dir_tokens = context.alloc::<u32>(b * BLOCK as usize)?;
             self.block_dirs = context.alloc::<u32>(b)?;
             self.block_dir_prefix = context.alloc::<u32>(b)?;
             self.dir_hash = context.alloc::<u32>(hearth_abi::pp::PpParams::max_directives(tokens) as usize)?;

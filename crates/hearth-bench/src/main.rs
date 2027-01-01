@@ -702,7 +702,13 @@ fn pp_decode(cli: &Cli) -> Result<DecodeReport, Box<dyn std::error::Error>> {
     let mut files = Vec::new();
     for (f, path) in inputs.iter().enumerate() {
         let first = decoded.tokens.partition_point(|token| token.off < decoded.slab.starts[f]);
-        let directives = decoded.directives.iter().filter(|record| record.hash as usize >= first).count();
+        let next = decoded
+            .slab
+            .starts
+            .get(f + 1)
+            .map_or(decoded.tokens.len(), |&start| decoded.tokens.partition_point(|token| token.off < start));
+        let directives =
+            decoded.directives.iter().filter(|record| (first..next).contains(&(record.hash as usize))).count();
         files.push(DecodeFile { path: path.display().to_string(), bytes: borrowed[f].len(), directives });
     }
     Ok(DecodeReport {
