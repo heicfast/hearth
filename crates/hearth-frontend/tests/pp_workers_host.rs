@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use hearth_abi::Token;
 use hearth_abi::pp::expand::PpToken;
-use hearth_abi::pp::worker::{GatherParams, Task, WorkerParams, WorkerResult, WorkerStatus};
+use hearth_abi::pp::worker::{GatherParams, OP_KINDS, Task, WorkerParams, WorkerResult, WorkerStatus};
 use hearth_frontend::pp::{self, MemoryHeaders};
 use hearth_frontend::{
     DeviceExpansion, MAX_ROUNDS, NO_TOKEN, Run, Shape, Slab, Timing, WorkerCapacity, WorkerData, accepted,
@@ -167,7 +167,13 @@ fn expand(unit: &Unit, range: u32) -> DeviceExpansion {
     DeviceExpansion {
         init_ticks: 0,
         expand_ticks: 0,
+        op_ticks: [0; OP_KINDS],
+        ops: [0; OP_KINDS],
         retries: 0,
+        // The host build has no kernel to ask.
+        kernel: hearth_gpu::Resources { registers: 0, local_bytes: 0, shared_bytes: 0, max_threads_per_block: 0 },
+        kernel_blocks_per_multiprocessor: 0,
+        waves: Vec::new(),
         segments: accepted(&data, &runs),
         shared: data.shared,
         rounds,

@@ -22,6 +22,8 @@ pub enum Error {
     SizeOverflow { requested: u128 },
     #[error("expected {expected} elements, received {actual}")]
     SizeMismatch { expected: usize, actual: usize },
+    #[error("{call} returned a negative {what}: {value}")]
+    NegativeAttribute { call: &'static str, what: &'static str, value: i32 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

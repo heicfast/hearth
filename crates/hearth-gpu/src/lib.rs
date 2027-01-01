@@ -15,7 +15,7 @@
 mod api;
 mod error;
 
-use std::ffi::CStr;
+use std::ffi::{CStr, c_int};
 use std::fmt;
 use std::marker::PhantomData;
 use std::path::Path;
@@ -128,17 +128,17 @@ impl Device {
 
     pub fn compute_capability(&self) -> Result<(u32, u32)> {
         Ok((
-            self.attribute(api::ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR)?,
-            self.attribute(api::ATTRIBUTE_COMPUTE_CAPABILITY_MINOR)?,
+            self.attribute(api::DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR)?,
+            self.attribute(api::DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR)?,
         ))
     }
 
     pub fn multiprocessors(&self) -> Result<u32> {
-        self.attribute(api::ATTRIBUTE_MULTIPROCESSOR_COUNT)
+        self.attribute(api::DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT)
     }
 
     pub fn max_threads_per_block(&self) -> Result<u32> {
-        self.attribute(api::ATTRIBUTE_MAX_THREADS_PER_BLOCK)
+        self.attribute(api::DEVICE_ATTRIBUTE_MAX_THREADS_PER_BLOCK)
     }
 
     fn attribute(&self, attribute: i32) -> Result<u32> {
@@ -347,7 +347,62 @@ pub struct Function {
     raw: api::Handle,
 }
 
+/// What a compiled kernel needs of a multiprocessor for one of its threads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Resources {
+    /// Registers per thread.
+    pub registers: u32,
+    /// Local memory per thread: fixed-size arrays that did not fit in registers,
+    /// and the stack of its calls.
+    pub local_bytes: usize,
+    /// Static shared memory per block.
+    pub shared_bytes: usize,
+    /// The largest block the kernel may be launched with.
+    pub max_threads_per_block: u32,
+}
+
 impl Function {
+    /// One integer attribute of the kernel, as the driver reports it.
+    fn attribute(&self, attribute: c_int) -> Result<i32> {
+        self.module.context.enter("cuFuncGetAttribute", |api| {
+            let mut value: c_int = 0;
+            (api.func_get_attribute(&mut value, attribute, self.raw), value)
+        })
+    }
+
+    /// An attribute that counts something: negative values are an error.
+    fn count(&self, attribute: c_int, what: &'static str) -> Result<usize> {
+        let value = self.attribute(attribute)?;
+        if value < 0 {
+            return Err(Error::NegativeAttribute { call: "cuFuncGetAttribute", what, value });
+        }
+        Ok(value as usize)
+    }
+
+    /// The kernel's registers, local memory, shared memory and largest block.
+    pub fn resources(&self) -> Result<Resources> {
+        let registers = self.count(api::FUNC_ATTRIBUTE_NUM_REGS, "register count")? as u32;
+        let local_bytes = self.count(api::FUNC_ATTRIBUTE_LOCAL_SIZE_BYTES, "local memory size")?;
+        let shared_bytes = self.count(api::FUNC_ATTRIBUTE_SHARED_SIZE_BYTES, "shared memory size")?;
+        let max_threads_per_block = self.count(api::FUNC_ATTRIBUTE_MAX_THREADS_PER_BLOCK, "thread count")? as u32;
+        Ok(Resources { registers, local_bytes, shared_bytes, max_threads_per_block })
+    }
+
+    /// How many blocks of `block` threads with `shared_bytes` more of shared memory
+    /// the device can keep resident on one multiprocessor at once.
+    pub fn max_blocks_per_multiprocessor(&self, block: u32, shared_bytes: usize) -> Result<u32> {
+        let block = c_int::try_from(block).map_err(|_| Error::SizeOverflow { requested: u128::from(block) })?;
+        let blocks = self.module.context.enter("cuOccupancyMaxActiveBlocksPerMultiprocessor", |api| {
+            let mut blocks: c_int = 0;
+            (api.occupancy_max_active_blocks_per_multiprocessor(&mut blocks, self.raw, block, shared_bytes), blocks)
+        })?;
+        u32::try_from(blocks).map_err(|_| Error::NegativeAttribute {
+            call: "cuOccupancyMaxActiveBlocksPerMultiprocessor",
+            what: "block count",
+            value: blocks,
+        })
+    }
+
     /// Launches the kernel with a one-dimensional grid and block and one by-value
     /// parameter.
     ///

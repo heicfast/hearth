@@ -6,9 +6,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand};
+use hearth_abi::pp::worker::OP_KINDS;
 use hearth_frontend::BenchRun;
 use hearth_frontend::{
-    GpuLexer, GpuPreprocessor, Slab, compare_decode, compare_stages, device_shapes, first_mismatch, model_slab,
+    GpuLexer, GpuPreprocessor, Slab, Wave, compare_decode, compare_stages, device_shapes, first_mismatch, model_slab,
     model_stages, reference, reference_of_slab, walk_shapes,
 };
 use serde::Serialize;
@@ -132,8 +133,73 @@ struct ExpandReport {
     /// expanding; and the tasks run again over the large storage.
     init_ticks: u128,
     expand_ticks: u128,
+    /// Of those expanding ticks, the ticks spent in each kind of context operation
+    /// and how many of each ran: reading input tokens, hashing names, looking macros
+    /// up, hide sets, and writing tokens. The rest is the engine's own work.
+    op_ticks: [u128; OP_KINDS],
+    ops: [u128; OP_KINDS],
     retries: usize,
+    /// The expanding kernel's needs, and how much of a multiprocessor it fills.
+    kernel: KernelReport,
+    /// Each wave of tasks and what it cost the host.
+    waves: Vec<WaveReport>,
     ok: bool,
+}
+
+/// The expanding kernel's registers, local memory and largest block, and the blocks
+/// of it one multiprocessor keeps resident.
+#[derive(Serialize)]
+struct KernelReport {
+    registers: u32,
+    local_bytes: usize,
+    shared_bytes: usize,
+    max_threads_per_block: u32,
+    blocks_per_multiprocessor: u32,
+}
+
+/// A wave of tasks and what it cost the host, in nanoseconds.
+#[derive(Serialize)]
+struct WaveReport {
+    tasks: usize,
+    /// The tasks whose output the wave kept, and those run again over the large storage.
+    kept: usize,
+    retried: usize,
+    tokens: u32,
+    arena_bytes: u32,
+    kernel_ns: u64,
+    /// Downloading the workers' reports, the tasks run again, the host's decisions,
+    /// the arrays and device buffers for the packed outputs, the packing kernel, and
+    /// downloading those outputs.
+    reports_ns: u64,
+    retries_ns: u64,
+    host_ns: u64,
+    alloc_ns: u64,
+    gather_ns: u64,
+    packed_ns: u64,
+    /// Over the wave's workers, the ticks spent expanding; and the most of one worker.
+    expand_ticks: u128,
+    max_expand_ticks: u64,
+}
+
+impl From<&Wave> for WaveReport {
+    fn from(wave: &Wave) -> Self {
+        Self {
+            tasks: wave.tasks,
+            kept: wave.kept,
+            retried: wave.retried,
+            tokens: wave.tokens,
+            arena_bytes: wave.arena_bytes,
+            kernel_ns: wave.kernel_ns,
+            reports_ns: wave.reports_ns,
+            retries_ns: wave.retries_ns,
+            host_ns: wave.host_ns,
+            alloc_ns: wave.alloc_ns,
+            gather_ns: wave.gather_ns,
+            packed_ns: wave.packed_ns,
+            expand_ticks: wave.expand_ticks,
+            max_expand_ticks: wave.max_expand_ticks,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -789,7 +855,7 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
         Ok(device) => device,
         Err(error) => {
             return Ok(ExpandReport {
-                schema: 1,
+                schema: 2,
                 path: main.display().to_string(),
                 range: *range,
                 segments: walk.segments().len(),
@@ -802,7 +868,17 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
                 walk_ns,
                 init_ticks: 0,
                 expand_ticks: 0,
+                op_ticks: [0; OP_KINDS],
+                ops: [0; OP_KINDS],
                 retries: 0,
+                kernel: KernelReport {
+                    registers: 0,
+                    local_bytes: 0,
+                    shared_bytes: 0,
+                    max_threads_per_block: 0,
+                    blocks_per_multiprocessor: 0,
+                },
+                waves: Vec::new(),
                 ok: false,
             });
         }
@@ -826,7 +902,7 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
     }
     let tasks = device.segments.iter().map(Vec::len).sum();
     Ok(ExpandReport {
-        schema: 1,
+        schema: 2,
         path: main.display().to_string(),
         range: *range,
         segments: device.segments.len(),
@@ -845,7 +921,17 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
         walk_ns,
         init_ticks: device.init_ticks,
         expand_ticks: device.expand_ticks,
+        op_ticks: device.op_ticks,
+        ops: device.ops,
         retries: device.retries,
+        kernel: KernelReport {
+            registers: device.kernel.registers,
+            local_bytes: device.kernel.local_bytes,
+            shared_bytes: device.kernel.shared_bytes,
+            max_threads_per_block: device.kernel.max_threads_per_block,
+            blocks_per_multiprocessor: device.kernel_blocks_per_multiprocessor,
+        },
+        waves: device.waves.iter().map(WaveReport::from).collect(),
         ok: actual == expected,
     })
 }

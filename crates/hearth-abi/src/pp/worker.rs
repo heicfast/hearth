@@ -100,6 +100,18 @@ pub struct Task {
     pub limit: u32,
 }
 
+/// The kinds of context operation a worker times. A worker reads input tokens
+/// ([`OP_INPUT`]), hashes the spelling of a name ([`OP_NAME`]), looks a name up in
+/// the macro table ([`OP_LOOKUP`]), adds to, searches and combines hide sets
+/// ([`OP_HIDE`]) and writes tokens ([`OP_WRITE`]).
+pub const OP_INPUT: usize = 0;
+pub const OP_NAME: usize = 1;
+pub const OP_LOOKUP: usize = 2;
+pub const OP_HIDE: usize = 3;
+pub const OP_WRITE: usize = 4;
+/// How many kinds there are.
+pub const OP_KINDS: usize = 5;
+
 /// What a worker reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
@@ -119,6 +131,11 @@ pub struct WorkerResult {
     /// [`u32::MAX`].
     pub init_ticks: u64,
     pub expand_ticks: u64,
+    /// The expanding ticks spent in each kind of context operation, and how many of
+    /// each kind ran: indexed by [`OP_INPUT`] to [`OP_WRITE`]. What is left of
+    /// `expand_ticks` is the engine's own work.
+    pub op_ticks: [u64; OP_KINDS],
+    pub ops: [u32; OP_KINDS],
     /// The most work-list, argument-result and hide-set entries the worker held at
     /// once, for sizing the storage.
     pub work: u32,
@@ -137,6 +154,8 @@ impl WorkerResult {
         error_line: 0,
         init_ticks: 0,
         expand_ticks: 0,
+        op_ticks: [0; OP_KINDS],
+        ops: [0; OP_KINDS],
         work: 0,
         arguments: 0,
         hides: 0,

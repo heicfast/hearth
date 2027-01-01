@@ -1,0 +1,493 @@
+{
+ "config": {
+  "mode": "bench",
+  "inputs": [
+   "tests/data/boundary.c",
+   "tests/data/boundary_offsets.c",
+   "tests/data/comments_literals.c",
+   "tests/data/whitespace_runs.c",
+   "tests/data/realistic.c:1",
+   "tests/data/realistic.c:4",
+   "tests/data/realistic.c:16",
+   "tests/data/realistic.c:64",
+   "tests/data/realistic.c:256"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "stage2-ticks",
+  "commit": "9de3471"
+ },
+ "steps": {
+  "host-tests": 34.5,
+  "build": 12.0,
+  "bench": 16.9,
+  "probe": 2.8,
+  "expand-sqlite-256": 19.4,
+  "expand-sqlite-1024": 5.6,
+  "expand-sqlite-64": 8.7
+ },
+ "snapshot": {
+  "run_id": "20270101T050246Z-a2-bench",
+  "commit": "9de3471",
+  "sha256": "b9f09701417a0361bc8f136708df2f933120e5f25358f243a55980d446050a7d"
+ },
+ "gpus": [
+  "name, memory.total [MiB], compute_cap, driver_version",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04"
+ ],
+ "clocks": {
+  "bench": {
+   "rows": 66,
+   "states": {
+    "1590 MHz, reasons none": 31,
+    "585 MHz, reasons none": 16,
+    "1335 MHz, reasons sw-power-cap": 4,
+    "1380 MHz, reasons sw-power-cap": 3,
+    "720 MHz, reasons none": 2,
+    "1515 MHz, reasons sw-power-cap": 2,
+    "1365 MHz, reasons sw-power-cap": 2,
+    "300 MHz, reasons gpu-idle": 1,
+    "615 MHz, reasons none": 1,
+    "1440 MHz, reasons none": 1,
+    "1500 MHz, reasons sw-power-cap": 1,
+    "1530 MHz, reasons sw-power-cap": 1,
+    "1350 MHz, reasons sw-power-cap": 1
+   },
+   "power_w": [
+    10.63,
+    70.61
+   ],
+   "temperature_c": [
+    40,
+    52
+   ]
+  },
+  "probe": {
+   "rows": 11,
+   "states": {
+    "1590 MHz, reasons none": 6,
+    "1500 MHz, reasons sw-power-cap": 3,
+    "1515 MHz, reasons sw-power-cap": 1,
+    "1350 MHz, reasons sw-power-cap": 1
+   },
+   "power_w": [
+    35.18,
+    71.49
+   ],
+   "temperature_c": [
+    49,
+    53
+   ]
+  },
+  "expand-sqlite-256": {
+   "rows": 73,
+   "states": {
+    "300 MHz, reasons gpu-idle": 51,
+    "1590 MHz, reasons none": 11,
+    "375 MHz, reasons gpu-idle": 4,
+    "1590 MHz, reasons gpu-idle": 3,
+    "660 MHz, reasons gpu-idle": 1,
+    "600 MHz, reasons gpu-idle": 1,
+    "750 MHz, reasons none": 1,
+    "810 MHz, reasons none": 1
+   },
+   "power_w": [
+    10.04,
+    40.08
+   ],
+   "temperature_c": [
+    45,
+    51
+   ]
+  },
+  "expand-sqlite-1024": {
+   "rows": 21,
+   "states": {
+    "1590 MHz, reasons none": 9,
+    "375 MHz, reasons gpu-idle": 4,
+    "810 MHz, reasons none": 1,
+    "750 MHz, reasons none": 1,
+    "720 MHz, reasons gpu-idle": 1,
+    "600 MHz, reasons gpu-idle": 1,
+    "390 MHz, reasons gpu-idle": 1,
+    "585 MHz, reasons none": 1,
+    "870 MHz, reasons none": 1,
+    "1485 MHz, reasons none": 1
+   },
+   "power_w": [
+    10.14,
+    40.86
+   ],
+   "temperature_c": [
+    45,
+    50
+   ]
+  },
+  "expand-sqlite-64": {
+   "rows": 33,
+   "states": {
+    "1590 MHz, reasons none": 12,
+    "375 MHz, reasons gpu-idle": 5,
+    "630 MHz, reasons none": 2,
+    "1590 MHz, reasons gpu-idle": 1,
+    "690 MHz, reasons gpu-idle": 1,
+    "630 MHz, reasons gpu-idle": 1,
+    "600 MHz, reasons gpu-idle": 1,
+    "915 MHz, reasons none": 1,
+    "1365 MHz, reasons none": 1,
+    "1305 MHz, reasons none": 1,
+    "1215 MHz, reasons none": 1,
+    "1125 MHz, reasons none": 1,
+    "960 MHz, reasons none": 1,
+    "870 MHz, reasons none": 1,
+    "795 MHz, reasons none": 1,
+    "675 MHz, reasons none": 1,
+    "840 MHz, reasons none": 1
+   },
+   "power_w": [
+    10.14,
+    41.04
+   ],
+   "temperature_c": [
+    46,
+    50
+   ]
+  }
+ },
+ "stable": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+ "nightly": "rustc 1.103.0-nightly (543beefeb 2026-12-28)",
+ "expand-sqlite-256": {
+  "schema": 1,
+  "path": "/kaggle/working/sqlite-amalgamation-3470200/sqlite3.c",
+  "range": 256,
+  "segments": 4104,
+  "tasks": 6665,
+  "rounds": 7,
+  "tokens": 688156,
+  "differences": [],
+  "difference_count": 0,
+  "device_ns": {
+   "upload_ns": 96999741,
+   "kernels_ns": 968054216,
+   "download_ns": 469778134,
+   "total_ns": 1644573647
+  },
+  "walk_ns": 16778813175,
+  "init_ticks": 10007733612,
+  "expand_ticks": 191938342418,
+  "retries": 3,
+  "ok": true
+ },
+ "expand-sqlite-1024": {
+  "schema": 1,
+  "path": "/kaggle/working/sqlite-amalgamation-3470200/sqlite3.c",
+  "range": 1024,
+  "segments": 4104,
+  "tasks": 4738,
+  "rounds": 4,
+  "tokens": 688156,
+  "differences": [],
+  "difference_count": 0,
+  "device_ns": {
+   "upload_ns": 60593376,
+   "kernels_ns": 918043382,
+   "download_ns": 296961362,
+   "total_ns": 1329866960
+  },
+  "walk_ns": 3091390843,
+  "init_ticks": 6800345316,
+  "expand_ticks": 188763218669,
+  "retries": 2,
+  "ok": true
+ },
+ "expand-sqlite-64": {
+  "schema": 1,
+  "path": "/kaggle/working/sqlite-amalgamation-3470200/sqlite3.c",
+  "range": 64,
+  "segments": 4104,
+  "tasks": 14382,
+  "rounds": 28,
+  "tokens": 688156,
+  "differences": [],
+  "difference_count": 0,
+  "device_ns": {
+   "upload_ns": 64864028,
+   "kernels_ns": 1054895536,
+   "download_ns": 2344631242,
+   "total_ns": 4334433312
+  },
+  "walk_ns": 3068535708,
+  "init_ticks": 22388693542,
+  "expand_ticks": 183138268002,
+  "retries": 0,
+  "ok": true
+ },
+ "comparison": {
+  "available": true,
+  "baseline_sha256": "6ec316e7c55da3cb9b4d445429bfd7235d99e169b840ce3c2b329573aab46a5c",
+  "inputs": [
+   {
+    "path": "/kaggle/working/sqlite-amalgamation-3470200/sqlite3.c",
+    "bytes": 9195458,
+    "sha256": "b947b84b8c45d1513ecf2df8f46bf099d9f6d7a0acac0928061ddbb4ea6fe54b",
+    "gpucc_exit": 1,
+    "gpucc_profile": [
+     "[gpucc profile] Arch=D TUs=1 Waves=1 Funcs=2538 Tokens=645353 PP=2.58MB Code=1849.6KB",
+     "HostVFS+H2D=3.34ms | PP=92.11ms | DFA=0.25ms | Tok=1.53ms | Idx=0.60ms | Decl=40.21ms | Sort=35.66ms | ParseIR=46.48ms | OptRA=5.16ms | Lower=10.39ms | ELF=0.79ms | D2H=2.28ms | Disk=1.10ms"
+    ]
+   },
+   {
+    "path": "/tmp/hearth/tests/data/realistic.c",
+    "bytes": 70952,
+    "sha256": "46760ce12500698ea03df57bc8c70c8b163f31f4a0b07a1d54f84b487fb59427",
+    "gpucc_exit": 1,
+    "gpucc_profile": [
+     "[gpucc profile] Arch=D TUs=1 Waves=1 Funcs=252 Tokens=16517 PP=0.06MB Code=0.0KB",
+     "HostVFS+H2D=0.25ms | PP=5.24ms | DFA=0.04ms | Tok=0.25ms | Idx=0.26ms | Decl=0.94ms | Sort=34.62ms | ParseIR=1.28ms | OptRA=0.01ms | Lower=0.01ms | ELF=0.24ms | D2H=0.02ms | Disk=0.12ms"
+    ]
+   }
+  ]
+ },
+ "overflow_reported": true,
+ "bench_clock_mhz": [
+  {
+   "path": "tests/data/boundary.c:1",
+   "per_sample": [
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590
+   ]
+  },
+  {
+   "path": "tests/data/boundary_offsets.c:1",
+   "per_sample": [
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590
+   ]
+  },
+  {
+   "path": "tests/data/comments_literals.c:1",
+   "per_sample": [
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590
+   ]
+  },
+  {
+   "path": "tests/data/whitespace_runs.c:1",
+   "per_sample": [
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590
+   ]
+  },
+  {
+   "path": "tests/data/realistic.c:1",
+   "per_sample": [
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590
+   ]
+  },
+  {
+   "path": "tests/data/realistic.c:4",
+   "per_sample": [
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590,
+    1590
+   ]
+  },
+  {
+   "path": "tests/data/realistic.c:16",
+   "per_sample": [
+    1515,
+    1515,
+    1515,
+    1515,
+    1515,
+    1515,
+    1515,
+    1515,
+    1515,
+    1515,
+    1515,
+    1515,
+    1515,
+    1515,
+    1515,
+    1515,
+    1515,
+    1515,
+    1515,
+    1515
+   ]
+  },
+  {
+   "path": "tests/data/realistic.c:64",
+   "per_sample": [
+    1380,
+    1380,
+    1380,
+    1380,
+    1380,
+    1380,
+    1380,
+    1380,
+    1380,
+    1380,
+    1380,
+    1380,
+    1380,
+    1380,
+    1380,
+    1380,
+    1380,
+    1380,
+    1380,
+    1380
+   ]
+  },
+  {
+   "path": "tests/data/realistic.c:256",
+   "per_sample": [
+    1350,
+    1350,
+    1350,
+    1350,
+    1350,
+    1350,
+    1350,
+    1350,
+    1350,
+    1350,
+    1350,
+    1350,
+    1350,
+    1350,
+    1350,
+    1350,
+    1350,
+    1350,
+    1350,
+    1350
+   ]
+  }
+ ],
+ "verification_mismatches": [
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0
+ ],
+ "ok": true,
+ "wall_seconds": 265.7
+}

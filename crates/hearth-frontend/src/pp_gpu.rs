@@ -10,7 +10,8 @@ use hearth_abi::pp::MAX_PARAMS;
 use hearth_abi::pp::directive::DirectiveRecord;
 use hearth_abi::pp::expand::{PpToken, SPELLING_ARENA};
 use hearth_abi::pp::worker::{
-    EventRecord, GatherParams, HasIncludeAnswer, NameEntry, SegmentRecord, Span, Task, WorkerResult, WorkerStatus,
+    EventRecord, GatherParams, HasIncludeAnswer, NameEntry, OP_KINDS, SegmentRecord, Span, Task, WorkerResult,
+    WorkerStatus,
 };
 use hearth_gpu::{Context, DeviceBuffer, Function, Module};
 
@@ -622,6 +623,41 @@ impl WorkerScratch {
     }
 }
 
+/// What one wave of tasks cost, in the host's nanoseconds: its kernel, and the parts
+/// of the time from the kernel's end to the wave's outputs being on the host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wave {
+    pub tasks: usize,
+    /// The tasks whose output the wave kept.
+    pub kept: usize,
+    /// The tasks run again alone over the large storage.
+    pub retried: usize,
+    /// Tokens and arena bytes kept and packed.
+    pub tokens: u32,
+    pub arena_bytes: u32,
+    pub kernel_ns: u64,
+    /// Downloading the workers' reports.
+    pub reports_ns: u64,
+    /// Running the tasks that overflowed again, and downloading their outputs.
+    pub retries_ns: u64,
+    /// Deciding which runs stand, and where their outputs go.
+    pub host_ns: u64,
+    /// The host arrays of the packed outputs, and the device's growing to hold them.
+    pub alloc_ns: u64,
+    /// The packing kernel.
+    pub gather_ns: u64,
+    /// Downloading the packed outputs.
+    pub packed_ns: u64,
+    /// Over the wave's workers: the ticks spent expanding, and the most of one worker.
+    pub expand_ticks: u128,
+    pub max_expand_ticks: u64,
+}
+
+/// Nanoseconds of a duration, at most [`u64::MAX`].
+fn nanos(duration: Duration) -> u64 {
+    u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
+}
+
 /// The device workers' expansion of a unit.
 #[derive(Debug)]
 pub struct DeviceExpansion {
@@ -631,7 +667,18 @@ pub struct DeviceExpansion {
     /// and expanding, and the tasks run again over the large storage.
     pub init_ticks: u128,
     pub expand_ticks: u128,
+    /// Over every task run, indexed by operation kind: the ticks the workers spent
+    /// in the context's operations, and how many of each ran.
+    pub op_ticks: [u128; OP_KINDS],
+    pub ops: [u128; OP_KINDS],
     pub retries: usize,
+    /// What the expanding kernel needs of a thread, and how much of a multiprocessor
+    /// it can fill: the limits on how many workers run at once.
+    pub kernel: hearth_gpu::Resources,
+    /// Blocks of [`BLOCK`] expanding threads one multiprocessor keeps resident.
+    pub kernel_blocks_per_multiprocessor: u32,
+    /// Each wave of tasks, in the order they ran.
+    pub waves: Vec<Wave>,
     /// The shared spellings the workers read.
     pub shared: Vec<u8>,
     /// How many waves of tasks ran.
@@ -721,6 +768,8 @@ impl GpuPreprocessor {
         let mut pending: Vec<(usize, Task)> =
             data.tasks.iter().enumerate().map(|(index, &task)| (index, task)).collect();
         let (mut init_ticks, mut expand_ticks, mut retries) = (0u128, 0u128, 0usize);
+        let (mut op_ticks, mut ops) = ([0u128; OP_KINDS], [0u128; OP_KINDS]);
+        let mut waves = Vec::new();
         let mut rounds = 0;
         while !pending.is_empty() {
             rounds += 1;
@@ -732,13 +781,35 @@ impl GpuPreprocessor {
                 scratch.tasks.upload(&context, &tasks)?;
                 let mut params = params;
                 params.task_count = tasks.len() as u32;
+                let mut wave = Wave {
+                    tasks: tasks.len(),
+                    kept: 0,
+                    retried: 0,
+                    tokens: 0,
+                    arena_bytes: 0,
+                    kernel_ns: 0,
+                    reports_ns: 0,
+                    retries_ns: 0,
+                    host_ns: 0,
+                    alloc_ns: 0,
+                    gather_ns: 0,
+                    packed_ns: 0,
+                    expand_ticks: 0,
+                    max_expand_ticks: 0,
+                };
+                let part = Instant::now();
                 let launched = Instant::now();
                 unsafe { kernel.launch(tasks.len().div_ceil(BLOCK as usize).max(1) as u32, BLOCK, 0, &params)? };
                 self.context.synchronize()?;
                 kernels += launched.elapsed();
+                wave.kernel_ns = nanos(part.elapsed());
+                let wave_retries_before = retries;
                 let downloading = Instant::now();
+                let part = Instant::now();
                 let mut results = vec![WorkerResult::PENDING; tasks.len()];
                 scratch.results.buffer.download_prefix(&mut results)?;
+                wave.reports_ns = nanos(part.elapsed());
+                let part = Instant::now();
                 // A task whose storage ran short runs again alone, with a worker's
                 // worth of much larger storage; its output then comes from there.
                 let mut retried: Vec<Option<(Vec<PpToken>, Vec<u8>)>> = vec![None; tasks.len()];
@@ -781,9 +852,18 @@ impl GpuPreprocessor {
                         });
                     }
                 }
+                wave.retries_ns = nanos(part.elapsed());
+                wave.retried = retries - wave_retries_before;
+                let part = Instant::now();
                 for result in &results {
                     init_ticks += u128::from(result.init_ticks);
                     expand_ticks += u128::from(result.expand_ticks);
+                    wave.expand_ticks += u128::from(result.expand_ticks);
+                    wave.max_expand_ticks = wave.max_expand_ticks.max(result.expand_ticks);
+                    for kind in 0..OP_KINDS {
+                        op_ticks[kind] += u128::from(result.op_ticks[kind]);
+                        ops[kind] += u128::from(result.ops[kind]);
+                    }
                 }
                 for (slot, (_, task)) in chunk.iter().enumerate() {
                     runs[chunk[slot].0] = Some(Run::new(task.start, results[slot].consumed, Vec::new(), Vec::new()));
@@ -797,6 +877,11 @@ impl GpuPreprocessor {
                     .map(|(slot, (index, _))| runs[*index].is_some() && retried[slot].is_none())
                     .collect();
                 let (token_offsets, arena_offsets, token_total, arena_total) = pack_offsets(&results, &kept);
+                wave.kept = kept.iter().filter(|kept| **kept).count();
+                wave.tokens = token_total;
+                wave.arena_bytes = arena_total;
+                wave.host_ns = nanos(part.elapsed());
+                let part = Instant::now();
                 let mut packed_tokens = vec![NO_TOKEN; token_total as usize];
                 let mut packed_arena = vec![0u8; arena_total as usize];
                 if token_total + arena_total > 0 {
@@ -804,6 +889,10 @@ impl GpuPreprocessor {
                     scratch.arena_offsets.upload(&context, &arena_offsets)?;
                     scratch.packed_tokens.ensure(&context, packed_tokens.len())?;
                     scratch.packed_arena.ensure(&context, packed_arena.len())?;
+                }
+                wave.alloc_ns = nanos(part.elapsed());
+                let part = Instant::now();
+                if token_total + arena_total > 0 {
                     let gather = GatherParams {
                         outputs: scratch.output.as_ptr(),
                         arenas: scratch.arena.as_ptr() as *const u8,
@@ -821,9 +910,15 @@ impl GpuPreprocessor {
                     let threads = token_total + arena_total;
                     unsafe { self.kernels.gather.launch(threads.div_ceil(BLOCK).max(1), BLOCK, 0, &gather)? };
                     self.context.synchronize()?;
+                }
+                wave.gather_ns = nanos(part.elapsed());
+                let part = Instant::now();
+                if token_total + arena_total > 0 {
                     scratch.packed_tokens.buffer.download_prefix(&mut packed_tokens)?;
                     scratch.packed_arena.buffer.download_prefix(&mut packed_arena)?;
                 }
+                wave.packed_ns = nanos(part.elapsed());
+                let part = Instant::now();
                 for (slot, (index, _)) in chunk.iter().enumerate() {
                     let Some(run) = &mut runs[*index] else { continue };
                     let result = results[slot];
@@ -837,16 +932,25 @@ impl GpuPreprocessor {
                     };
                     run.set_output(tokens, arena);
                 }
+                wave.host_ns += nanos(part.elapsed());
+                waves.push(wave);
                 downloads += downloading.elapsed();
             }
             pending = unsettled(&data, &mut runs);
         }
         let segments = accepted(&data, &runs);
+        let kernel = self.kernels.expand.resources()?;
+        let kernel_blocks_per_multiprocessor = self.kernels.expand.max_blocks_per_multiprocessor(BLOCK, 0)?;
         Ok(DeviceExpansion {
             segments,
             init_ticks,
             expand_ticks,
+            op_ticks,
+            ops,
             retries,
+            kernel,
+            kernel_blocks_per_multiprocessor,
+            waves,
             shared: data.shared,
             rounds,
             timing: Timing { upload: uploaded, kernels, download: downloads, total: started.elapsed() },

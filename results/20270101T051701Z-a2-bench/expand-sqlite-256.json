@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "path": "/kaggle/working/sqlite-amalgamation-3470200/sqlite3.c",
+  "range": 256,
+  "segments": 4104,
+  "tasks": 6665,
+  "rounds": 7,
+  "tokens": 688156,
+  "differences": [],
+  "difference_count": 0,
+  "device_ns": {
+    "upload_ns": 63615510,
+    "kernels_ns": 202036287,
+    "download_ns": 682320277,
+    "total_ns": 1081128472
+  },
+  "walk_ns": 33153704929,
+  "init_ticks": 4740186913,
+  "expand_ticks": 108822351636,
+  "retries": 53,
+  "ok": true
+}

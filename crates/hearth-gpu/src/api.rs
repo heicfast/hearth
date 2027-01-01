@@ -35,6 +35,9 @@ pub struct Api {
     module_load_data: unsafe extern "C" fn(*mut Handle, *const c_void, c_uint, *mut c_uint, *mut Handle) -> ResultCode,
     module_unload: unsafe extern "C" fn(Handle) -> ResultCode,
     module_get_function: unsafe extern "C" fn(*mut Handle, Handle, *const c_char) -> ResultCode,
+    func_get_attribute: unsafe extern "C" fn(*mut c_int, c_int, Handle) -> ResultCode,
+    occupancy_max_active_blocks_per_multiprocessor:
+        unsafe extern "C" fn(*mut c_int, Handle, c_int, usize) -> ResultCode,
     mem_alloc: unsafe extern "C" fn(*mut DevicePtr, usize) -> ResultCode,
     mem_free: unsafe extern "C" fn(DevicePtr) -> ResultCode,
     memcpy_htod: unsafe extern "C" fn(DevicePtr, *const c_void, usize) -> ResultCode,
@@ -88,10 +91,17 @@ macro_rules! wrap {
     };
 }
 
-pub const ATTRIBUTE_MAX_THREADS_PER_BLOCK: c_int = 1;
-pub const ATTRIBUTE_MULTIPROCESSOR_COUNT: c_int = 16;
-pub const ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR: c_int = 75;
-pub const ATTRIBUTE_COMPUTE_CAPABILITY_MINOR: c_int = 76;
+/// `CUdevice_attribute` values.
+pub const DEVICE_ATTRIBUTE_MAX_THREADS_PER_BLOCK: c_int = 1;
+pub const DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT: c_int = 16;
+pub const DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR: c_int = 75;
+pub const DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR: c_int = 76;
+
+/// `CUfunction_attribute` values.
+pub const FUNC_ATTRIBUTE_MAX_THREADS_PER_BLOCK: c_int = 0;
+pub const FUNC_ATTRIBUTE_SHARED_SIZE_BYTES: c_int = 1;
+pub const FUNC_ATTRIBUTE_LOCAL_SIZE_BYTES: c_int = 3;
+pub const FUNC_ATTRIBUTE_NUM_REGS: c_int = 4;
 
 wrap! {
     driver_get_version(version: *mut c_int) -> ResultCode = driver_get_version;
@@ -107,6 +117,8 @@ wrap! {
     ctx_get_limit(bytes: *mut usize, limit: c_uint) -> ResultCode = ctx_get_limit;
     module_unload(module: Handle) -> ResultCode = module_unload;
     module_get_function(function: *mut Handle, module: Handle, name: *const c_char) -> ResultCode = module_get_function;
+    func_get_attribute(value: *mut c_int, attribute: c_int, function: Handle) -> ResultCode = func_get_attribute;
+    occupancy_max_active_blocks_per_multiprocessor(blocks: *mut c_int, function: Handle, block: c_int, shared_bytes: usize) -> ResultCode = occupancy_max_active_blocks_per_multiprocessor;
     mem_alloc(address: *mut DevicePtr, bytes: usize) -> ResultCode = mem_alloc;
     mem_free(address: DevicePtr) -> ResultCode = mem_free;
     memcpy_htod(dst: DevicePtr, src: *const c_void, bytes: usize) -> ResultCode = memcpy_htod;
@@ -151,6 +163,8 @@ impl Api {
             module_load_data = b"cuModuleLoadDataEx\0",
             module_unload = b"cuModuleUnload\0",
             module_get_function = b"cuModuleGetFunction\0",
+            func_get_attribute = b"cuFuncGetAttribute\0",
+            occupancy_max_active_blocks_per_multiprocessor = b"cuOccupancyMaxActiveBlocksPerMultiprocessor\0",
             mem_alloc = b"cuMemAlloc_v2\0",
             mem_free = b"cuMemFree_v2\0",
             memcpy_htod = b"cuMemcpyHtoD_v2\0",
