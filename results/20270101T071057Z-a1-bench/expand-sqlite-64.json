@@ -1,0 +1,81 @@
+{
+  "schema": 3,
+  "path": "/tmp/hearth/tests/data/realistic.c",
+  "range": 64,
+  "segments": 1,
+  "tokens": 16516,
+  "walk_ns": 2585820736,
+  "variants": [
+    {
+      "max_registers": 0,
+      "workers": 10240,
+      "tasks": 259,
+      "rounds": 1,
+      "differences": [],
+      "difference_count": 0,
+      "device_ns": {
+        "upload_ns": 2396513,
+        "kernels_ns": 3214602,
+        "download_ns": 381874,
+        "total_ns": 6067023
+      },
+      "steady_ns": {
+        "upload_ns": 1784799,
+        "kernels_ns": 1619277,
+        "download_ns": 290427,
+        "total_ns": 3748348
+      },
+      "init_ticks": 157500141,
+      "expand_ticks": 218097120,
+      "op_ticks": [
+        43331395,
+        20955033,
+        17092365,
+        1585233,
+        34934829
+      ],
+      "ops": [
+        16516,
+        6165,
+        6165,
+        6165,
+        16516
+      ],
+      "retries": 0,
+      "kernel": {
+        "registers": 255,
+        "local_bytes": 22864,
+        "shared_bytes": 0,
+        "max_threads_per_block": 256,
+        "blocks_per_multiprocessor": 1
+      },
+      "overflows": {},
+      "heaviest_retried": null,
+      "waves": [
+        {
+          "tasks": 259,
+          "kept": 259,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 16516,
+          "arena_bytes": 0,
+          "kernel_ns": 3214815,
+          "reports_ns": 27708,
+          "retries_ns": 4147,
+          "host_ns": 142780,
+          "alloc_ns": 62028,
+          "gather_ns": 34428,
+          "packed_ns": 110006,
+          "expand_ticks": 218097120,
+          "max_expand_ticks": 879315
+        }
+      ],
+      "ok": true
+    }
+  ],
+  "differences": [],
+  "difference_count": 0,
+  "ok": true
+}

@@ -21,8 +21,8 @@ use hearth_abi::pp::expand::{Builtin, Context, Expander, Macro, NO_HIDE, PpError
 #[cfg(feature = "host")]
 use hearth_abi::pp::worker::Task;
 use hearth_abi::pp::worker::{
-    EventKind, GatherParams, HasIncludeAnswer, OP_HIDE, OP_INPUT, OP_KINDS, OP_LOOKUP, OP_NAME, OP_WRITE,
-    SegmentRecord, Span, WorkerParams, WorkerResult, WorkerStatus, name_slot,
+    EventKind, GatherParams, HasIncludeAnswer, OP_ARGUMENT, OP_GENERATED, OP_HIDE, OP_INPUT, OP_KINDS, OP_LOOKUP,
+    OP_NAME, OP_SMALL, OP_WRITE, SegmentRecord, Span, WorkerParams, WorkerResult, WorkerStatus, name_slot,
 };
 use hearth_abi::pp::{PpParams, expr};
 use hearth_abi::tokenizer;
@@ -612,6 +612,23 @@ impl<'a> WorkerContext<'a> {
         }
         Ok(result)
     }
+    fn generated_untimed(&self, index: u32) -> PpToken {
+        unsafe { *self.at(self.p.work, index as usize) }
+    }
+
+    fn argument_untimed(&self, index: u32) -> PpToken {
+        unsafe { *self.at(self.p.arguments, index as usize) }
+    }
+
+    fn bound_untimed(&self, start: u32, index: u32) -> u32 {
+        unsafe { *self.at(self.p.bounds, (start + index) as usize) }
+    }
+
+    fn parameter_hash_untimed(&mut self, parameters: TokenList, index: u32) -> u64 {
+        // A parameter list lies after the unit's tokens; the hashes lie in step.
+        let at = (parameters.start() + index - self.p.token_count) as usize;
+        unsafe { *self.p.param_hashes.add(at) }
+    }
 }
 
 /// The bytes of one token's spelling without spliced line endings.
@@ -685,7 +702,7 @@ impl Context for WorkerContext<'_> {
     }
 
     fn generated(&self, index: u32) -> PpToken {
-        unsafe { *self.at(self.p.work, index as usize) }
+        counted!(self, OP_GENERATED, self.generated_untimed(index))
     }
 
     fn replace(&mut self, index: u32, token: PpToken) {
@@ -705,7 +722,7 @@ impl Context for WorkerContext<'_> {
     }
 
     fn argument(&self, index: u32) -> PpToken {
-        unsafe { *self.at(self.p.arguments, index as usize) }
+        counted!(self, OP_ARGUMENT, self.argument_untimed(index))
     }
 
     fn store_bounds(&mut self, bounds: &[u32]) -> Result<u32, PpError> {
@@ -723,7 +740,7 @@ impl Context for WorkerContext<'_> {
     }
 
     fn bound(&self, start: u32, index: u32) -> u32 {
-        unsafe { *self.at(self.p.bounds, (start + index) as usize) }
+        counted!(self, OP_SMALL, self.bound_untimed(start, index))
     }
 
     fn drop_bounds(&mut self, start: u32) {
@@ -743,9 +760,7 @@ impl Context for WorkerContext<'_> {
     }
 
     fn parameter_hash(&mut self, parameters: TokenList, index: u32) -> u64 {
-        // A parameter list lies after the unit's tokens; the hashes lie in step.
-        let at = (parameters.start() + index - self.p.token_count) as usize;
-        unsafe { *self.p.param_hashes.add(at) }
+        counted!(self, OP_SMALL, self.parameter_hash_untimed(parameters, index))
     }
 
     fn same_spelling(&mut self, a: PpToken, b: PpToken) -> bool {

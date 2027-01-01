@@ -1,0 +1,28 @@
+{
+ "run_id": "20270101T071057Z-a1-bench",
+ "account": 1,
+ "username": "umar0x",
+ "commit": "114c500",
+ "snapshot_match": true,
+ "config": {
+  "mode": "bench",
+  "inputs": [
+   "tests/data/boundary.c",
+   "tests/data/boundary_offsets.c",
+   "tests/data/comments_literals.c",
+   "tests/data/whitespace_runs.c",
+   "tests/data/realistic.c:1",
+   "tests/data/realistic.c:4",
+   "tests/data/realistic.c:16",
+   "tests/data/realistic.c:64",
+   "tests/data/realistic.c:256"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "stage2-settle-fold",
+  "commit": "114c500"
+ },
+ "status": "COMPLETE",
+ "wall_seconds": 262.3,
+ "runner_seconds": 380.0
+}

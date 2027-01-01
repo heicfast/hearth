@@ -1,0 +1,10 @@
+/kaggle/working/sqlite-amalgamation-3470200/sqlite3.c:1: 9195458 bytes
+  hearth_probe_bounds          median     20.5 us  min     20.2 us
+  hearth_probe_walk_count      median   1730.0 us  min   1716.4 us
+  hearth_probe_walk_emit       median   2217.4 us  min   2208.0 us
+  hearth_probe_store           median    387.4 us  min    383.8 us
+tests/data/realistic.c:128: 9081856 bytes
+  hearth_probe_bounds          median     23.1 us  min     22.3 us
+  hearth_probe_walk_count      median    625.0 us  min    624.2 us
+  hearth_probe_walk_emit       median   1024.0 us  min   1007.7 us
+  hearth_probe_store           median    680.5 us  min    677.5 us
