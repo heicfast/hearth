@@ -356,8 +356,14 @@ pub fn macro_at(events: &[EventRecord], names: &[NameEntry], name: u64, position
         slot = (slot + 1) & (slots as usize - 1);
     };
     let events = events.get(entry.first as usize..(entry.first + entry.count) as usize)?;
-    let index = events.partition_point(|event| event.position <= position);
-    let event = events.get(index.checked_sub(1)?)?;
+    // Most names have one event: no search then, which on the device is a chain of
+    // a read a step.
+    let event = if events.len() == 1 && events[0].position <= position {
+        events[0]
+    } else {
+        let index = events.partition_point(|event| event.position <= position);
+        *events.get(index.checked_sub(1)?)?
+    };
     match EventKind::from_code(event.kind)? {
         EventKind::Undef => None,
         _ => Some(event.function_like != 0),

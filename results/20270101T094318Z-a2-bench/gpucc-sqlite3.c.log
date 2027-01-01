@@ -1,0 +1,105 @@
+[gpucc profile] Arch=D TUs=1 Waves=1 Funcs=2538 Tokens=645353 PP=2.58MB Code=1849.6KB
+  HostVFS+H2D=2.89ms | PP=49.55ms | DFA=0.13ms | Tok=1.17ms | Idx=0.52ms | Decl=23.12ms | Sort=35.74ms | ParseIR=27.13ms | OptRA=3.09ms | Lower=6.02ms | ELF=0.66ms | D2H=2.57ms | Disk=1.39ms
+  GPU_Total=147.13ms | Wall_Total=241.10ms
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: warning: the use of `tempnam' is dangerous, better use `mkstemp'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: warning: the use of `tmpnam' is dangerous, better use `mkstemp'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: warning: the `gets' function is dangerous and should not be used.
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: warning: the use of `pthread_attr_getstackaddr' is deprecated, use `pthread_attr_getstack'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: warning: the use of `pthread_attr_setstackaddr' is deprecated, use `pthread_attr_setstack'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: warning: the `getwd' function is dangerous and should not be used.
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: warning: the use of `mktemp' is dangerous, better use `mkstemp' or `mkdtemp'
+/usr/bin/ld: /usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/Scrt1.o: in function `_start':
+(.text+0x1b): undefined reference to `main'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: in function `getDigits':
+(.text+0x1242): undefined reference to `va_start'
+/usr/bin/ld: (.text+0x141d): undefined reference to `va_arg'
+/usr/bin/ld: (.text+0x1488): undefined reference to `va_end'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: in function `sqlite3_str_vappendf':
+(.text+0xede8): undefined reference to `va_arg'
+/usr/bin/ld: (.text+0xf1d7): undefined reference to `va_arg'
+/usr/bin/ld: (.text+0xf30c): undefined reference to `va_arg'
+/usr/bin/ld: (.text+0xf6fb): undefined reference to `va_arg'
+/usr/bin/ld: (.text+0xf742): undefined reference to `va_arg'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o:(.text+0xf789): more undefined references to `va_arg' follow
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: in function `sqlite3MPrintf':
+(.text+0x13911): undefined reference to `va_start'
+/usr/bin/ld: (.text+0x1396f): undefined reference to `va_end'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: in function `sqlite3_mprintf':
+(.text+0x13bc0): undefined reference to `va_start'
+/usr/bin/ld: (.text+0x13c11): undefined reference to `va_end'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: in function `sqlite3_snprintf':
+(.text+0x13e76): undefined reference to `va_start'
+/usr/bin/ld: (.text+0x13ed1): undefined reference to `va_end'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: in function `sqlite3_log':
+(.text+0x14157): undefined reference to `va_start'
+/usr/bin/ld: (.text+0x141ae): undefined reference to `va_end'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: in function `sqlite3_str_appendf':
+(.text+0x1428d): undefined reference to `va_start'
+/usr/bin/ld: (.text+0x142e4): undefined reference to `va_end'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: in function `sqlite3ErrorWithMsg':
+(.text+0x17856): undefined reference to `va_start'
+/usr/bin/ld: (.text+0x178b4): undefined reference to `va_end'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: in function `sqlite3ErrorMsg':
+(.text+0x17b8d): undefined reference to `va_start'
+/usr/bin/ld: (.text+0x17bf3): undefined reference to `va_end'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: in function `checkAppendMsg':
+(.text+0x6ce83): undefined reference to `va_start'
+/usr/bin/ld: (.text+0x6cfde): undefined reference to `va_end'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: in function `sqlite3VdbeError':
+(.text+0x780f4): undefined reference to `va_start'
+/usr/bin/ld: (.text+0x7815d): undefined reference to `va_end'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: in function `sqlite3VdbeMultiLoad':
+(.text+0x78f7f): undefined reference to `va_start'
+/usr/bin/ld: (.text+0x78fe0): undefined reference to `va_arg'
+/usr/bin/ld: (.text+0x790e2): undefined reference to `va_arg'
+/usr/bin/ld: (.text+0x791ab): undefined reference to `va_end'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: in function `sqlite3VdbeExplain':
+(.text+0x7988a): undefined reference to `va_start'
+/usr/bin/ld: (.text+0x798ef): undefined reference to `va_end'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: in function `sqlite3NestedParse':
+(.text+0xe1bff): undefined reference to `va_start'
+/usr/bin/ld: (.text+0xe1c61): undefined reference to `va_end'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: in function `kahanBabuskaNeumaierStep':
+(.text+0x103573): undefined reference to `fabs'
+/usr/bin/ld: (.text+0x1035a3): undefined reference to `fabs'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: in function `execSqlF':
+(.text+0x15c87c): undefined reference to `va_start'
+/usr/bin/ld: (.text+0x15c8da): undefined reference to `va_end'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: in function `sqlite3_vtab_config':
+(.text+0x162a8a): undefined reference to `va_start'
+/usr/bin/ld: (.text+0x162ad7): undefined reference to `va_arg'
+/usr/bin/ld: (.text+0x162bb8): undefined reference to `va_end'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: in function `sqlite3_config':
+(.text+0x1ac20d): undefined reference to `va_start'
+/usr/bin/ld: (.text+0x1ac2f6): undefined reference to `va_arg'
+/usr/bin/ld: (.text+0x1ac358): undefined reference to `va_arg'
+/usr/bin/ld: (.text+0x1ac3be): undefined reference to `va_arg'
+/usr/bin/ld: (.text+0x1ac452): undefined reference to `va_arg'
+/usr/bin/ld: (.text+0x1ac4a7): undefined reference to `va_arg'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o:(.text+0x1ac4ee): more undefined references to `va_arg' follow
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: in function `sqlite3_config':
+(.text+0x1acccb): undefined reference to `va_end'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: in function `sqlite3_db_config':
+(.text+0x1ad814): undefined reference to `va_start'
+/usr/bin/ld: (.text+0x1ad874): undefined reference to `va_arg'
+/usr/bin/ld: (.text+0x1ad8bd): undefined reference to `va_arg'
+/usr/bin/ld: (.text+0x1ad8f7): undefined reference to `va_arg'
+/usr/bin/ld: (.text+0x1ad928): undefined reference to `va_arg'
+/usr/bin/ld: (.text+0x1ada2c): undefined reference to `va_arg'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o:(.text+0x1ada5d): more undefined references to `va_arg' follow
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: in function `sqlite3_db_config':
+(.text+0x1adc1a): undefined reference to `va_end'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: in function `sqlite3_test_control':
+(.text+0x1b6cae): undefined reference to `va_start'
+/usr/bin/ld: (.text+0x1b6d36): undefined reference to `va_arg'
+/usr/bin/ld: (.text+0x1b6d76): undefined reference to `va_arg'
+/usr/bin/ld: (.text+0x1b6e75): undefined reference to `va_arg'
+/usr/bin/ld: (.text+0x1b6eaf): undefined reference to `va_arg'
+/usr/bin/ld: (.text+0x1b6f57): undefined reference to `va_arg'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o:(.text+0x1b6f90): more undefined references to `va_arg' follow
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: in function `sqlite3_test_control':
+(.text+0x1b7e94): undefined reference to `va_end'
+/usr/bin/ld: /tmp/gpucc_link_3736_0/sqlite3.o: in function `jsonPrintf':
+(.text+0x1b9f2d): undefined reference to `va_start'
+/usr/bin/ld: (.text+0x1b9fb3): undefined reference to `va_end'
+collect2: error: ld returned 1 exit status

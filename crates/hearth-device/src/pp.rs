@@ -554,19 +554,23 @@ impl<'a> WorkerContext<'a> {
                 }
                 slot = (slot + 1) & (slots - 1);
             };
-            // The latest of the name's events at or before the position.
+            // The latest of the name's events at or before the position; most names
+            // have one, and no search then, which is a chain of a read a step.
             let events = self.p.events.add(entry.first as usize);
+            if (*events).position > self.position {
+                return None;
+            }
             let mut low = 0u32;
             let mut high = entry.count;
-            while low < high {
+            while high - low > 1 {
                 let middle = (low + high) / 2;
                 if (*events.add(middle as usize)).position <= self.position {
-                    low = middle + 1;
+                    low = middle;
                 } else {
                     high = middle;
                 }
             }
-            let event = *events.add(low.checked_sub(1)? as usize);
+            let event = *events.add(low as usize);
             match EventKind::from_code(event.kind)? {
                 EventKind::Undef => None,
                 EventKind::Define => Some(Macro {

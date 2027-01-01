@@ -1,0 +1,2193 @@
+{
+  "schema": 4,
+  "path": "/kaggle/working/sqlite-amalgamation-3470200/sqlite3.c",
+  "range": 256,
+  "segments": 4104,
+  "tokens": 688156,
+  "walk_ns": 34241831870,
+  "variants": [
+    {
+      "max_registers": 0,
+      "workers": 4096,
+      "block": 256,
+      "packed": false,
+      "tasks": 35659,
+      "rounds": 7,
+      "differences": [],
+      "difference_count": 0,
+      "device_ns": {
+        "upload_ns": 135819834,
+        "lex_ns": 33943528,
+        "decode_ns": 18869179,
+        "marks_ns": 1511029,
+        "kernels_ns": 82494745,
+        "download_ns": 41107951,
+        "total_ns": 286276554
+      },
+      "steady_ns": {
+        "upload_ns": 65691852,
+        "lex_ns": 28923344,
+        "decode_ns": 18972561,
+        "marks_ns": 954081,
+        "kernels_ns": 75045636,
+        "download_ns": 28698345,
+        "total_ns": 188285967
+      },
+      "init_ticks": 306064073,
+      "expand_ticks": 76986493053,
+      "op_ticks": [
+        1899772660,
+        1309103817,
+        10285237175,
+        482087813,
+        1296206241,
+        396299032,
+        40574703,
+        76266419,
+        91060829,
+        45417987,
+        2636451,
+        97612326
+      ],
+      "ops": [
+        1239443,
+        511891,
+        412376,
+        548936,
+        1350577,
+        371194,
+        65929,
+        273804,
+        36914,
+        2798,
+        468,
+        127118
+      ],
+      "retries": 0,
+      "kernel": {
+        "registers": 255,
+        "local_bytes": 12464,
+        "shared_bytes": 0,
+        "max_threads_per_block": 256,
+        "blocks_per_multiprocessor": 1
+      },
+      "overflows": {},
+      "heaviest_retried": null,
+      "waves": [
+        {
+          "tasks": 4096,
+          "kept": 3949,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 62487,
+          "arena_bytes": 887,
+          "kernel_ns": 5276176,
+          "reports_ns": 860640,
+          "retries_ns": 221676,
+          "host_ns": 1775742,
+          "alloc_ns": 1321682,
+          "gather_ns": 66032,
+          "packed_ns": 413688,
+          "expand_ticks": 3740188000,
+          "max_expand_ticks": 3108887,
+          "heaviest": {
+            "segment": 712,
+            "start": 59790,
+            "limit": 59851,
+            "expand_ticks": 3108887,
+            "tokens": 63,
+            "ops": [
+              73,
+              24,
+              22,
+              25,
+              75,
+              9,
+              0,
+              1,
+              0,
+              0,
+              0,
+              4
+            ],
+            "op_ticks": [
+              62322,
+              38754,
+              11511,
+              7449,
+              34672,
+              7546,
+              0,
+              238,
+              0,
+              0,
+              0,
+              2486
+            ]
+          },
+          "unsettled": null
+        },
+        {
+          "tasks": 4096,
+          "kept": 4096,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 68234,
+          "arena_bytes": 27312,
+          "kernel_ns": 23540487,
+          "reports_ns": 360067,
+          "retries_ns": 87177,
+          "host_ns": 1438570,
+          "alloc_ns": 1437665,
+          "gather_ns": 76694,
+          "packed_ns": 427091,
+          "expand_ticks": 22390531360,
+          "max_expand_ticks": 14350816,
+          "heaviest": {
+            "segment": 963,
+            "start": 1175743,
+            "limit": 1175749,
+            "expand_ticks": 14350816,
+            "tokens": 31,
+            "ops": [
+              209,
+              127,
+              63,
+              136,
+              244,
+              187,
+              43,
+              259,
+              37,
+              1,
+              0,
+              36
+            ],
+            "op_ticks": [
+              320605,
+              331666,
+              2147780,
+              295897,
+              253072,
+              181970,
+              26519,
+              65835,
+              90011,
+              16152,
+              0,
+              29073
+            ]
+          },
+          "unsettled": null
+        },
+        {
+          "tasks": 4096,
+          "kept": 4096,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 73338,
+          "arena_bytes": 458,
+          "kernel_ns": 4760878,
+          "reports_ns": 350902,
+          "retries_ns": 89744,
+          "host_ns": 1342163,
+          "alloc_ns": 332753,
+          "gather_ns": 70074,
+          "packed_ns": 454632,
+          "expand_ticks": 6133560096,
+          "max_expand_ticks": 2800508,
+          "heaviest": {
+            "segment": 2189,
+            "start": 240356,
+            "limit": 240368,
+            "expand_ticks": 2800508,
+            "tokens": 12,
+            "ops": [
+              14,
+              9,
+              8,
+              9,
+              13,
+              1,
+              0,
+              0,
+              0,
+              0,
+              0,
+              2
+            ],
+            "op_ticks": [
+              24299,
+              27713,
+              355014,
+              2739,
+              12254,
+              1691,
+              0,
+              0,
+              0,
+              0,
+              0,
+              1298
+            ]
+          },
+          "unsettled": null
+        },
+        {
+          "tasks": 4096,
+          "kept": 4096,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 76866,
+          "arena_bytes": 530,
+          "kernel_ns": 5542335,
+          "reports_ns": 390026,
+          "retries_ns": 86707,
+          "host_ns": 1120336,
+          "alloc_ns": 1263718,
+          "gather_ns": 69540,
+          "packed_ns": 520656,
+          "expand_ticks": 6448337152,
+          "max_expand_ticks": 3284175,
+          "heaviest": {
+            "segment": 2288,
+            "start": 273165,
+            "limit": 273173,
+            "expand_ticks": 3284175,
+            "tokens": 8,
+            "ops": [
+              10,
+              3,
+              3,
+              4,
+              9,
+              1,
+              0,
+              0,
+              0,
+              0,
+              0,
+              2
+            ],
+            "op_ticks": [
+              22117,
+              11068,
+              6032,
+              1778,
+              13440,
+              1543,
+              0,
+              0,
+              0,
+              0,
+              0,
+              1131
+            ]
+          },
+          "unsettled": null
+        },
+        {
+          "tasks": 4096,
+          "kept": 4096,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 68650,
+          "arena_bytes": 70,
+          "kernel_ns": 4513661,
+          "reports_ns": 340698,
+          "retries_ns": 85083,
+          "host_ns": 1800169,
+          "alloc_ns": 201269,
+          "gather_ns": 66488,
+          "packed_ns": 415344,
+          "expand_ticks": 5542752896,
+          "max_expand_ticks": 2653239,
+          "heaviest": {
+            "segment": 2778,
+            "start": 402473,
+            "limit": 402481,
+            "expand_ticks": 2653239,
+            "tokens": 40,
+            "ops": [
+              104,
+              37,
+              19,
+              32,
+              148,
+              81,
+              12,
+              108,
+              8,
+              0,
+              0,
+              14
+            ],
+            "op_ticks": [
+              87961,
+              53555,
+              20212,
+              30682,
+              70002,
+              48201,
+              3682,
+              17047,
+              7712,
+              0,
+              0,
+              8389
+            ]
+          },
+          "unsettled": null
+        },
+        {
+          "tasks": 4096,
+          "kept": 4096,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 78212,
+          "arena_bytes": 131,
+          "kernel_ns": 4970950,
+          "reports_ns": 341103,
+          "retries_ns": 102056,
+          "host_ns": 1291707,
+          "alloc_ns": 1314510,
+          "gather_ns": 75258,
+          "packed_ns": 511864,
+          "expand_ticks": 6092361376,
+          "max_expand_ticks": 2932256,
+          "heaviest": {
+            "segment": 2924,
+            "start": 448072,
+            "limit": 448256,
+            "expand_ticks": 2932256,
+            "tokens": 184,
+            "ops": [
+              186,
+              82,
+              82,
+              83,
+              185,
+              1,
+              0,
+              0,
+              0,
+              0,
+              0,
+              2
+            ],
+            "op_ticks": [
+              165575,
+              126092,
+              1128692,
+              9463,
+              106686,
+              1470,
+              0,
+              0,
+              0,
+              0,
+              0,
+              1330
+            ]
+          },
+          "unsettled": null
+        },
+        {
+          "tasks": 4096,
+          "kept": 4096,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 88982,
+          "arena_bytes": 776,
+          "kernel_ns": 5778321,
+          "reports_ns": 355236,
+          "retries_ns": 96252,
+          "host_ns": 1368404,
+          "alloc_ns": 1554239,
+          "gather_ns": 80584,
+          "packed_ns": 571602,
+          "expand_ticks": 6090767808,
+          "max_expand_ticks": 3427402,
+          "heaviest": {
+            "segment": 3176,
+            "start": 509892,
+            "limit": 509952,
+            "expand_ticks": 3427402,
+            "tokens": 62,
+            "ops": [
+              72,
+              31,
+              29,
+              32,
+              74,
+              9,
+              0,
+              1,
+              0,
+              0,
+              0,
+              4
+            ],
+            "op_ticks": [
+              69199,
+              60783,
+              179099,
+              9248,
+              41828,
+              13000,
+              0,
+              367,
+              0,
+              0,
+              0,
+              3235
+            ]
+          },
+          "unsettled": null
+        },
+        {
+          "tasks": 4096,
+          "kept": 4096,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 84020,
+          "arena_bytes": 24,
+          "kernel_ns": 4499315,
+          "reports_ns": 356471,
+          "retries_ns": 92968,
+          "host_ns": 2184141,
+          "alloc_ns": 255978,
+          "gather_ns": 77717,
+          "packed_ns": 542500,
+          "expand_ticks": 6432931936,
+          "max_expand_ticks": 2640914,
+          "heaviest": {
+            "segment": 3594,
+            "start": 608158,
+            "limit": 608167,
+            "expand_ticks": 2640914,
+            "tokens": 9,
+            "ops": [
+              21,
+              5,
+              3,
+              6,
+              23,
+              9,
+              0,
+              1,
+              0,
+              0,
+              0,
+              4
+            ],
+            "op_ticks": [
+              39328,
+              18658,
+              14505,
+              9267,
+              27011,
+              9298,
+              0,
+              385,
+              0,
+              0,
+              0,
+              3869
+            ]
+          },
+          "unsettled": null
+        },
+        {
+          "tasks": 4096,
+          "kept": 4096,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 106805,
+          "arena_bytes": 811,
+          "kernel_ns": 4533536,
+          "reports_ns": 361907,
+          "retries_ns": 111915,
+          "host_ns": 1559482,
+          "alloc_ns": 1711534,
+          "gather_ns": 97157,
+          "packed_ns": 701250,
+          "expand_ticks": 5356744704,
+          "max_expand_ticks": 2663224,
+          "heaviest": {
+            "segment": 3860,
+            "start": 735500,
+            "limit": 735663,
+            "expand_ticks": 2663224,
+            "tokens": 163,
+            "ops": [
+              165,
+              50,
+              50,
+              51,
+              164,
+              1,
+              0,
+              0,
+              0,
+              0,
+              0,
+              2
+            ],
+            "op_ticks": [
+              163115,
+              75958,
+              1294315,
+              5260,
+              98538,
+              1251,
+              0,
+              0,
+              0,
+              0,
+              0,
+              1025
+            ]
+          },
+          "unsettled": null
+        },
+        {
+          "tasks": 270,
+          "kept": 270,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 9862,
+          "arena_bytes": 451,
+          "kernel_ns": 4962856,
+          "reports_ns": 41145,
+          "retries_ns": 7797,
+          "host_ns": 106693,
+          "alloc_ns": 38475,
+          "gather_ns": 24643,
+          "packed_ns": 92933,
+          "expand_ticks": 520639594,
+          "max_expand_ticks": 2927428,
+          "heaviest": {
+            "segment": 4099,
+            "start": 895485,
+            "limit": 895488,
+            "expand_ticks": 2927428,
+            "tokens": 73,
+            "ops": [
+              134,
+              38,
+              16,
+              38,
+              200,
+              112,
+              16,
+              145,
+              9,
+              0,
+              1,
+              22
+            ],
+            "op_ticks": [
+              152468,
+              92508,
+              392953,
+              47861,
+              134112,
+              89668,
+              8748,
+              24814,
+              21458,
+              0,
+              6851,
+              12242
+            ]
+          },
+          "unsettled": {
+            "count": 7936,
+            "carried": 3840,
+            "first": [
+              [
+                1129557,
+                1129561,
+                1129557
+              ],
+              [
+                1129791,
+                1129795,
+                1129791
+              ],
+              [
+                2459,
+                2466,
+                2459
+              ],
+              [
+                2466,
+                2468,
+                2466
+              ],
+              [
+                2468,
+                2477,
+                2468
+              ],
+              [
+                2477,
+                2486,
+                2477
+              ],
+              [
+                2486,
+                2493,
+                2486
+              ],
+              [
+                2496,
+                2506,
+                2496
+              ]
+            ]
+          }
+        },
+        {
+          "tasks": 4096,
+          "kept": 3949,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 62487,
+          "arena_bytes": 887,
+          "kernel_ns": 5198744,
+          "reports_ns": 355595,
+          "retries_ns": 108415,
+          "host_ns": 1400658,
+          "alloc_ns": 215741,
+          "gather_ns": 63635,
+          "packed_ns": 429245,
+          "expand_ticks": 3741439456,
+          "max_expand_ticks": 3071138,
+          "heaviest": {
+            "segment": 712,
+            "start": 59790,
+            "limit": 59851,
+            "expand_ticks": 3071138,
+            "tokens": 63,
+            "ops": [
+              73,
+              24,
+              22,
+              25,
+              75,
+              9,
+              0,
+              1,
+              0,
+              0,
+              0,
+              4
+            ],
+            "op_ticks": [
+              60983,
+              39704,
+              11403,
+              7313,
+              34106,
+              7553,
+              0,
+              242,
+              0,
+              0,
+              0,
+              2388
+            ]
+          },
+          "unsettled": null
+        },
+        {
+          "tasks": 3840,
+          "kept": 3840,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 37834,
+          "arena_bytes": 0,
+          "kernel_ns": 1342748,
+          "reports_ns": 302565,
+          "retries_ns": 104448,
+          "host_ns": 1733966,
+          "alloc_ns": 141516,
+          "gather_ns": 46524,
+          "packed_ns": 256696,
+          "expand_ticks": 1038859904,
+          "max_expand_ticks": 695874,
+          "heaviest": {
+            "segment": 2028,
+            "start": 186677,
+            "limit": 186685,
+            "expand_ticks": 695874,
+            "tokens": 8,
+            "ops": [
+              8,
+              3,
+              3,
+              3,
+              8,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "op_ticks": [
+              17720,
+              8505,
+              3388,
+              704,
+              13825,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "unsettled": {
+            "count": 3862,
+            "carried": 22,
+            "first": [
+              [
+                1129557,
+                1129561,
+                1129557
+              ],
+              [
+                1129791,
+                1129795,
+                1129791
+              ],
+              [
+                2459,
+                2466,
+                2459
+              ],
+              [
+                2466,
+                2468,
+                2466
+              ],
+              [
+                2468,
+                2477,
+                2468
+              ],
+              [
+                2477,
+                2486,
+                2477
+              ],
+              [
+                2486,
+                2493,
+                2486
+              ],
+              [
+                2496,
+                2506,
+                2496
+              ]
+            ]
+          }
+        },
+        {
+          "tasks": 3862,
+          "kept": 3758,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 58518,
+          "arena_bytes": 887,
+          "kernel_ns": 5185076,
+          "reports_ns": 323972,
+          "retries_ns": 93231,
+          "host_ns": 1037656,
+          "alloc_ns": 193527,
+          "gather_ns": 57038,
+          "packed_ns": 381998,
+          "expand_ticks": 3389398956,
+          "max_expand_ticks": 3064881,
+          "heaviest": {
+            "segment": 712,
+            "start": 59790,
+            "limit": 59851,
+            "expand_ticks": 3064881,
+            "tokens": 63,
+            "ops": [
+              73,
+              24,
+              22,
+              25,
+              75,
+              9,
+              0,
+              1,
+              0,
+              0,
+              0,
+              4
+            ],
+            "op_ticks": [
+              62397,
+              38071,
+              11809,
+              7565,
+              34955,
+              7613,
+              0,
+              241,
+              0,
+              0,
+              0,
+              2484
+            ]
+          },
+          "unsettled": {
+            "count": 110,
+            "carried": 88,
+            "first": [
+              [
+                1133568,
+                1133572,
+                1133571
+              ],
+              [
+                1145088,
+                1145096,
+                1145095
+              ],
+              [
+                1153280,
+                1153284,
+                1153283
+              ],
+              [
+                1155584,
+                1155588,
+                1155587
+              ],
+              [
+                45235,
+                45238,
+                45237
+              ],
+              [
+                45361,
+                45364,
+                45363
+              ],
+              [
+                45379,
+                45382,
+                45381
+              ],
+              [
+                45408,
+                45411,
+                45410
+              ]
+            ]
+          }
+        },
+        {
+          "tasks": 110,
+          "kept": 110,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 509,
+          "arena_bytes": 0,
+          "kernel_ns": 720674,
+          "reports_ns": 21904,
+          "retries_ns": 4092,
+          "host_ns": 38263,
+          "alloc_ns": 22292,
+          "gather_ns": 16617,
+          "packed_ns": 13941,
+          "expand_ticks": 24277194,
+          "max_expand_ticks": 380891,
+          "heaviest": {
+            "segment": 736,
+            "start": 64818,
+            "limit": 64821,
+            "expand_ticks": 380891,
+            "tokens": 3,
+            "ops": [
+              3,
+              1,
+              1,
+              1,
+              3,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "op_ticks": [
+              6851,
+              4365,
+              1124,
+              59,
+              2996,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "unsettled": {
+            "count": 113,
+            "carried": 3,
+            "first": [
+              [
+                1129557,
+                1129561,
+                1129557
+              ],
+              [
+                1129791,
+                1129795,
+                1129791
+              ],
+              [
+                2459,
+                2466,
+                2459
+              ],
+              [
+                2466,
+                2468,
+                2466
+              ],
+              [
+                2468,
+                2477,
+                2468
+              ],
+              [
+                2477,
+                2486,
+                2477
+              ],
+              [
+                2486,
+                2493,
+                2486
+              ],
+              [
+                2496,
+                2506,
+                2496
+              ]
+            ]
+          }
+        },
+        {
+          "tasks": 113,
+          "kept": 113,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 2031,
+          "arena_bytes": 0,
+          "kernel_ns": 1454326,
+          "reports_ns": 23203,
+          "retries_ns": 3033,
+          "host_ns": 28807,
+          "alloc_ns": 15631,
+          "gather_ns": 17667,
+          "packed_ns": 22988,
+          "expand_ticks": 43384072,
+          "max_expand_ticks": 832410,
+          "heaviest": {
+            "segment": 0,
+            "start": 1129557,
+            "limit": 1129561,
+            "expand_ticks": 832410,
+            "tokens": 4,
+            "ops": [
+              4,
+              3,
+              3,
+              3,
+              4,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "op_ticks": [
+              7061,
+              10897,
+              4006,
+              537,
+              2996,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "unsettled": {
+            "count": 3,
+            "carried": 0,
+            "first": [
+              [
+                6534,
+                6547,
+                6534
+              ],
+              [
+                6547,
+                6559,
+                6547
+              ],
+              [
+                6559,
+                6567,
+                6559
+              ]
+            ]
+          }
+        },
+        {
+          "tasks": 3,
+          "kept": 3,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 30,
+          "arena_bytes": 0,
+          "kernel_ns": 114851,
+          "reports_ns": 11078,
+          "retries_ns": 518,
+          "host_ns": 1979,
+          "alloc_ns": 9386,
+          "gather_ns": 11194,
+          "packed_ns": 9321,
+          "expand_ticks": 171534,
+          "max_expand_ticks": 57178,
+          "heaviest": {
+            "segment": 15,
+            "start": 6534,
+            "limit": 6547,
+            "expand_ticks": 57178,
+            "tokens": 12,
+            "ops": [
+              14,
+              7,
+              7,
+              8,
+              12,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              2
+            ],
+            "op_ticks": [
+              11192,
+              13498,
+              4808,
+              1448,
+              5276,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              750
+            ]
+          },
+          "unsettled": {
+            "count": 3,
+            "carried": 0,
+            "first": [
+              [
+                1129557,
+                1129561,
+                1129557
+              ],
+              [
+                1129791,
+                1129795,
+                1129791
+              ],
+              [
+                2459,
+                2466,
+                2459
+              ]
+            ]
+          }
+        },
+        {
+          "tasks": 3,
+          "kept": 3,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 14,
+          "arena_bytes": 0,
+          "kernel_ns": 102402,
+          "reports_ns": 10704,
+          "retries_ns": 544,
+          "host_ns": 1281,
+          "alloc_ns": 8815,
+          "gather_ns": 10540,
+          "packed_ns": 9436,
+          "expand_ticks": 147015,
+          "max_expand_ticks": 49005,
+          "heaviest": {
+            "segment": 0,
+            "start": 1129557,
+            "limit": 1129561,
+            "expand_ticks": 49005,
+            "tokens": 4,
+            "ops": [
+              4,
+              3,
+              3,
+              3,
+              4,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "op_ticks": [
+              4340,
+              7341,
+              6412,
+              268,
+              1816,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "unsettled": {
+            "count": 0,
+            "carried": 0,
+            "first": []
+          }
+        }
+      ],
+      "ok": true
+    },
+    {
+      "max_registers": 0,
+      "workers": 10240,
+      "block": 256,
+      "packed": false,
+      "tasks": 35659,
+      "rounds": 7,
+      "differences": [],
+      "difference_count": 0,
+      "device_ns": {
+        "upload_ns": 53790925,
+        "lex_ns": 19755096,
+        "decode_ns": 18744950,
+        "marks_ns": 957752,
+        "kernels_ns": 77996009,
+        "download_ns": 33733497,
+        "total_ns": 179203283
+      },
+      "steady_ns": {
+        "upload_ns": 32209614,
+        "lex_ns": 17346248,
+        "decode_ns": 8060737,
+        "marks_ns": 848800,
+        "kernels_ns": 63534938,
+        "download_ns": 31497515,
+        "total_ns": 140947450
+      },
+      "init_ticks": 637089006,
+      "expand_ticks": 125343803598,
+      "op_ticks": [
+        3089416870,
+        1930839821,
+        16158294000,
+        911388358,
+        2021539976,
+        732461362,
+        87394325,
+        158520047,
+        181526685,
+        102071967,
+        3696126,
+        174547590
+      ],
+      "ops": [
+        1526416,
+        670313,
+        512023,
+        722919,
+        1705458,
+        566912,
+        112674,
+        483410,
+        65667,
+        5548,
+        558,
+        168226
+      ],
+      "retries": 0,
+      "kernel": {
+        "registers": 255,
+        "local_bytes": 12464,
+        "shared_bytes": 0,
+        "max_threads_per_block": 256,
+        "blocks_per_multiprocessor": 1
+      },
+      "overflows": {},
+      "heaviest_retried": null,
+      "waves": [
+        {
+          "tasks": 10240,
+          "kept": 8608,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 156891,
+          "arena_bytes": 27299,
+          "kernel_ns": 24223586,
+          "reports_ns": 766318,
+          "retries_ns": 283988,
+          "host_ns": 2600307,
+          "alloc_ns": 1207188,
+          "gather_ns": 118496,
+          "packed_ns": 931810,
+          "expand_ticks": 37032525664,
+          "max_expand_ticks": 16349527,
+          "heaviest": {
+            "segment": 1135,
+            "start": 1175761,
+            "limit": 1175767,
+            "expand_ticks": 16349527,
+            "tokens": 37,
+            "ops": [
+              250,
+              167,
+              90,
+              202,
+              352,
+              270,
+              72,
+              300,
+              43,
+              5,
+              0,
+              44
+            ],
+            "op_ticks": [
+              430341,
+              455116,
+              1532928,
+              418972,
+              369819,
+              254030,
+              50255,
+              87099,
+              119026,
+              79935,
+              0,
+              39522
+            ]
+          },
+          "unsettled": null
+        },
+        {
+          "tasks": 10240,
+          "kept": 10240,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 180044,
+          "arena_bytes": 775,
+          "kernel_ns": 5901428,
+          "reports_ns": 687056,
+          "retries_ns": 270251,
+          "host_ns": 3367131,
+          "alloc_ns": 630192,
+          "gather_ns": 120690,
+          "packed_ns": 972479,
+          "expand_ticks": 19577326944,
+          "max_expand_ticks": 3831101,
+          "heaviest": {
+            "segment": 2288,
+            "start": 273165,
+            "limit": 273173,
+            "expand_ticks": 3831101,
+            "tokens": 8,
+            "ops": [
+              10,
+              3,
+              3,
+              4,
+              9,
+              1,
+              0,
+              0,
+              0,
+              0,
+              0,
+              2
+            ],
+            "op_ticks": [
+              29323,
+              12708,
+              8148,
+              3119,
+              17443,
+              2335,
+              0,
+              0,
+              0,
+              0,
+              0,
+              2496
+            ]
+          },
+          "unsettled": null
+        },
+        {
+          "tasks": 10240,
+          "kept": 10240,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 213771,
+          "arena_bytes": 931,
+          "kernel_ns": 6092085,
+          "reports_ns": 798217,
+          "retries_ns": 278679,
+          "host_ns": 3517159,
+          "alloc_ns": 935876,
+          "gather_ns": 149440,
+          "packed_ns": 1177026,
+          "expand_ticks": 19705613600,
+          "max_expand_ticks": 3959862,
+          "heaviest": {
+            "segment": 3176,
+            "start": 509892,
+            "limit": 509952,
+            "expand_ticks": 3959862,
+            "tokens": 62,
+            "ops": [
+              72,
+              31,
+              29,
+              32,
+              74,
+              9,
+              0,
+              1,
+              0,
+              0,
+              0,
+              4
+            ],
+            "op_ticks": [
+              87281,
+              65461,
+              258427,
+              11075,
+              46506,
+              12002,
+              0,
+              1139,
+              0,
+              0,
+              0,
+              4356
+            ]
+          },
+          "unsettled": null
+        },
+        {
+          "tasks": 6414,
+          "kept": 6414,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 154110,
+          "arena_bytes": 1262,
+          "kernel_ns": 5140977,
+          "reports_ns": 507200,
+          "retries_ns": 189835,
+          "host_ns": 1892286,
+          "alloc_ns": 434904,
+          "gather_ns": 115100,
+          "packed_ns": 868746,
+          "expand_ticks": 9915181364,
+          "max_expand_ticks": 3312169,
+          "heaviest": {
+            "segment": 4099,
+            "start": 895485,
+            "limit": 895488,
+            "expand_ticks": 3312169,
+            "tokens": 73,
+            "ops": [
+              134,
+              38,
+              16,
+              38,
+              200,
+              112,
+              16,
+              145,
+              9,
+              0,
+              1,
+              22
+            ],
+            "op_ticks": [
+              197976,
+              98383,
+              468329,
+              48844,
+              149810,
+              104647,
+              10765,
+              30201,
+              28341,
+              0,
+              10159,
+              13913
+            ]
+          },
+          "unsettled": {
+            "count": 13003,
+            "carried": 2763,
+            "first": [
+              [
+                1129557,
+                1129561,
+                1129557
+              ],
+              [
+                1129791,
+                1129795,
+                1129791
+              ],
+              [
+                2459,
+                2466,
+                2459
+              ],
+              [
+                2466,
+                2468,
+                2466
+              ],
+              [
+                2468,
+                2477,
+                2468
+              ],
+              [
+                2477,
+                2486,
+                2477
+              ],
+              [
+                2486,
+                2493,
+                2486
+              ],
+              [
+                2496,
+                2506,
+                2496
+              ]
+            ]
+          }
+        },
+        {
+          "tasks": 10240,
+          "kept": 8608,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 156891,
+          "arena_bytes": 27299,
+          "kernel_ns": 21580086,
+          "reports_ns": 726648,
+          "retries_ns": 258880,
+          "host_ns": 2794358,
+          "alloc_ns": 515883,
+          "gather_ns": 113130,
+          "packed_ns": 876543,
+          "expand_ticks": 33368193920,
+          "max_expand_ticks": 14647689,
+          "heaviest": {
+            "segment": 1135,
+            "start": 1175761,
+            "limit": 1175767,
+            "expand_ticks": 14647689,
+            "tokens": 37,
+            "ops": [
+              250,
+              167,
+              90,
+              202,
+              352,
+              270,
+              72,
+              300,
+              43,
+              5,
+              0,
+              44
+            ],
+            "op_ticks": [
+              381540,
+              429288,
+              1375593,
+              387294,
+              321618,
+              224315,
+              39990,
+              79306,
+              119142,
+              77449,
+              0,
+              36132
+            ]
+          },
+          "unsettled": null
+        },
+        {
+          "tasks": 2763,
+          "kept": 2763,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 33279,
+          "arena_bytes": 0,
+          "kernel_ns": 1104354,
+          "reports_ns": 237593,
+          "retries_ns": 69763,
+          "host_ns": 1151187,
+          "alloc_ns": 119722,
+          "gather_ns": 39843,
+          "packed_ns": 262953,
+          "expand_ticks": 920356616,
+          "max_expand_ticks": 634195,
+          "heaviest": {
+            "segment": 2901,
+            "start": 443120,
+            "limit": 443136,
+            "expand_ticks": 634195,
+            "tokens": 16,
+            "ops": [
+              16,
+              7,
+              7,
+              7,
+              16,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "op_ticks": [
+              31025,
+              22488,
+              11089,
+              1023,
+              19582,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "unsettled": {
+            "count": 3915,
+            "carried": 1152,
+            "first": [
+              [
+                1129557,
+                1129561,
+                1129557
+              ],
+              [
+                1129791,
+                1129795,
+                1129791
+              ],
+              [
+                2459,
+                2466,
+                2459
+              ],
+              [
+                2466,
+                2468,
+                2466
+              ],
+              [
+                2468,
+                2477,
+                2468
+              ],
+              [
+                2477,
+                2486,
+                2477
+              ],
+              [
+                2486,
+                2493,
+                2486
+              ],
+              [
+                2496,
+                2506,
+                2496
+              ]
+            ]
+          }
+        },
+        {
+          "tasks": 3915,
+          "kept": 3815,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 43195,
+          "arena_bytes": 651,
+          "kernel_ns": 3266222,
+          "reports_ns": 311473,
+          "retries_ns": 95552,
+          "host_ns": 1091893,
+          "alloc_ns": 164099,
+          "gather_ns": 46418,
+          "packed_ns": 293351,
+          "expand_ticks": 2154816251,
+          "max_expand_ticks": 2128031,
+          "heaviest": {
+            "segment": 87,
+            "start": 1131226,
+            "limit": 1131240,
+            "expand_ticks": 2128031,
+            "tokens": 19,
+            "ops": [
+              21,
+              8,
+              6,
+              7,
+              25,
+              6,
+              0,
+              0,
+              0,
+              0,
+              0,
+              2
+            ],
+            "op_ticks": [
+              35268,
+              26781,
+              483624,
+              3519,
+              22644,
+              6798,
+              0,
+              0,
+              0,
+              0,
+              0,
+              1047
+            ]
+          },
+          "unsettled": {
+            "count": 1187,
+            "carried": 35,
+            "first": [
+              [
+                1133568,
+                1133572,
+                1133571
+              ],
+              [
+                1145088,
+                1145096,
+                1145095
+              ],
+              [
+                1153280,
+                1153284,
+                1153283
+              ],
+              [
+                1155584,
+                1155588,
+                1155587
+              ],
+              [
+                45235,
+                45238,
+                45237
+              ],
+              [
+                45361,
+                45364,
+                45363
+              ],
+              [
+                45379,
+                45382,
+                45381
+              ],
+              [
+                45408,
+                45411,
+                45410
+              ]
+            ]
+          }
+        },
+        {
+          "tasks": 1187,
+          "kept": 1185,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 21443,
+          "arena_bytes": 236,
+          "kernel_ns": 4763325,
+          "reports_ns": 130756,
+          "retries_ns": 26601,
+          "host_ns": 473550,
+          "alloc_ns": 83514,
+          "gather_ns": 33618,
+          "packed_ns": 170640,
+          "expand_ticks": 1432804935,
+          "max_expand_ticks": 3160586,
+          "heaviest": {
+            "segment": 712,
+            "start": 57856,
+            "limit": 57892,
+            "expand_ticks": 3160586,
+            "tokens": 36,
+            "ops": [
+              36,
+              15,
+              15,
+              15,
+              36,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "op_ticks": [
+              57935,
+              36795,
+              18014,
+              1863,
+              41466,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "unsettled": {
+            "count": 1250,
+            "carried": 63,
+            "first": [
+              [
+                1129557,
+                1129561,
+                1129557
+              ],
+              [
+                1129791,
+                1129795,
+                1129791
+              ],
+              [
+                2459,
+                2466,
+                2459
+              ],
+              [
+                2466,
+                2468,
+                2466
+              ],
+              [
+                2468,
+                2477,
+                2468
+              ],
+              [
+                2477,
+                2486,
+                2477
+              ],
+              [
+                2486,
+                2493,
+                2486
+              ],
+              [
+                2496,
+                2506,
+                2496
+              ]
+            ]
+          }
+        },
+        {
+          "tasks": 1250,
+          "kept": 1246,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 16591,
+          "arena_bytes": 467,
+          "kernel_ns": 3208328,
+          "reports_ns": 126442,
+          "retries_ns": 26790,
+          "host_ns": 251398,
+          "alloc_ns": 57579,
+          "gather_ns": 30150,
+          "packed_ns": 138118,
+          "expand_ticks": 1152817184,
+          "max_expand_ticks": 2088757,
+          "heaviest": {
+            "segment": 87,
+            "start": 1131226,
+            "limit": 1131240,
+            "expand_ticks": 2088757,
+            "tokens": 19,
+            "ops": [
+              21,
+              8,
+              6,
+              7,
+              25,
+              6,
+              0,
+              0,
+              0,
+              0,
+              0,
+              2
+            ],
+            "op_ticks": [
+              31919,
+              25546,
+              461810,
+              4443,
+              23468,
+              6385,
+              0,
+              0,
+              0,
+              0,
+              0,
+              1068
+            ]
+          },
+          "unsettled": {
+            "count": 65,
+            "carried": 2,
+            "first": [
+              [
+                1133568,
+                1133572,
+                1133571
+              ],
+              [
+                1145088,
+                1145096,
+                1145095
+              ],
+              [
+                1148371,
+                1148391,
+                1148371
+              ],
+              [
+                1148391,
+                1148392,
+                1148391
+              ],
+              [
+                1148392,
+                1148416,
+                1148392
+              ],
+              [
+                1148416,
+                1148419,
+                1148416
+              ],
+              [
+                1148419,
+                1148420,
+                1148419
+              ],
+              [
+                1148420,
+                1148428,
+                1148420
+              ]
+            ]
+          }
+        },
+        {
+          "tasks": 65,
+          "kept": 65,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 677,
+          "arena_bytes": 0,
+          "kernel_ns": 1516217,
+          "reports_ns": 31752,
+          "retries_ns": 1871,
+          "host_ns": 20876,
+          "alloc_ns": 12571,
+          "gather_ns": 15387,
+          "packed_ns": 14492,
+          "expand_ticks": 53161716,
+          "max_expand_ticks": 996702,
+          "heaviest": {
+            "segment": 117,
+            "start": 1133571,
+            "limit": 1133572,
+            "expand_ticks": 996702,
+            "tokens": 1,
+            "ops": [
+              1,
+              0,
+              0,
+              0,
+              1,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "op_ticks": [
+              3799,
+              0,
+              0,
+              0,
+              1983,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "unsettled": {
+            "count": 65,
+            "carried": 0,
+            "first": [
+              [
+                1129557,
+                1129561,
+                1129557
+              ],
+              [
+                1129791,
+                1129795,
+                1129791
+              ],
+              [
+                2459,
+                2466,
+                2459
+              ],
+              [
+                2466,
+                2468,
+                2466
+              ],
+              [
+                2468,
+                2477,
+                2468
+              ],
+              [
+                2477,
+                2486,
+                2477
+              ],
+              [
+                2486,
+                2493,
+                2486
+              ],
+              [
+                2496,
+                2506,
+                2496
+              ]
+            ]
+          }
+        },
+        {
+          "tasks": 65,
+          "kept": 65,
+          "retried": 0,
+          "retried_alone": 0,
+          "retried_tokens": 0,
+          "largest_retried_tokens": 0,
+          "tokens": 1364,
+          "arena_bytes": 0,
+          "kernel_ns": 1201188,
+          "reports_ns": 17353,
+          "retries_ns": 2045,
+          "host_ns": 18222,
+          "alloc_ns": 13395,
+          "gather_ns": 17302,
+          "packed_ns": 18161,
+          "expand_ticks": 31005404,
+          "max_expand_ticks": 785681,
+          "heaviest": {
+            "segment": 0,
+            "start": 1129557,
+            "limit": 1129561,
+            "expand_ticks": 785681,
+            "tokens": 4,
+            "ops": [
+              4,
+              3,
+              3,
+              3,
+              4,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "op_ticks": [
+              5724,
+              10165,
+              3363,
+              181,
+              2240,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "unsettled": {
+            "count": 0,
+            "carried": 0,
+            "first": []
+          }
+        }
+      ],
+      "ok": true
+    }
+  ],
+  "differences": [],
+  "difference_count": 0,
+  "ok": true
+}

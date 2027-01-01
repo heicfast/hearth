@@ -1,0 +1,4 @@
+tests/data/boundary.c: overflow reported as required: 397 tokens, buffer 100
+Tesla T4 (sm_75, 40 SMs), driver 13000, kernels for sm_75
+tests/data/boundary.c:1: 4065 bytes, 397 tokens; median 499 us (0.01 GB/s), best 498 us (0.01 GB/s), single call 740 us
+  kernels (median us): hearth_lex_scan_chunks 12, hearth_lex_scan_blocks 6, hearth_lex_safe_points 13, hearth_lex_safe_blocks 5, hearth_lex_count_tokens 199, hearth_lex_scan_counts 5, hearth_lex_emit_tokens 254

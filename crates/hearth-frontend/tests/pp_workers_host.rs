@@ -426,7 +426,7 @@ fn the_gather_packs_the_kept_outputs_of_a_wave() {
 #[test]
 fn the_kernel_marks_the_starts_the_model_marks() {
     let headers = [("lib.h", "#define USED 1\n#define CALL(x) ((x) + 1)\n#define GONE 2\nint h = USED;\n")];
-    let source = "#include \"lib.h\"\nint a = USED; int b = CALL(USED); int c = CALL; CALL;\n#undef GONE\nint d = GONE;\n#if 0\nint e = USED;\n#endif\nint f = CALL(\n    USED);\n";
+    let source = "#include \"lib.h\"\nint z = LATER;\n#define LATER 3\nint y = LATER;\nint a = USED; int b = CALL(USED); int c = CALL; CALL;\n#undef GONE\nint d = GONE;\n#if 0\nint e = USED;\n#endif\nint f = CALL(\n    USED);\n";
     let unit = unit("main.c", source, &headers);
     let data = worker_data(&unit.walk, unit.tokens.len() as u32, &unit.slab.starts).expect("the workers' data");
     let model = cuts(&unit.tokens, &unit.slab.bytes, &data);
@@ -455,11 +455,11 @@ fn the_kernel_marks_the_starts_the_model_marks() {
         .unwrap_or("?")
     };
     let starts: Vec<&str> = (0..unit.tokens.len()).filter(|&t| model[t] == 1).map(spelled).collect();
-    // `a`'s use; `b`'s call and the use inside its arguments; the call across a line
-    // end and the use inside its arguments; the header's use, last in the slab. A
-    // function-like name without `(` after it, a name past its `#undef` and a name in
-    // a false branch start nothing.
-    assert_eq!(starts, ["USED", "CALL", "USED", "CALL", "USED", "USED"]);
+    // `y`'s use (not `z`'s, before the definition); `a`'s use; `b`'s call and the use
+    // inside its arguments; the call across a line end and the use inside its
+    // arguments; the header's use, last in the slab. A function-like name without `(`
+    // after it, a name past its `#undef` and a name in a false branch start nothing.
+    assert_eq!(starts, ["LATER", "USED", "CALL", "USED", "CALL", "USED", "USED"]);
     let header = data.segments.iter().position(|segment| segment.file == 1).expect("the header's segment");
     assert!(header == 0 && data.segments[1].tokens[0] < data.segments[0].tokens[0], "the header's segment comes first");
 }

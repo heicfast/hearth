@@ -299,6 +299,11 @@ impl Run {
         Self { start, consumed, tokens, arena }
     }
 
+    /// Where the run started and where its reading stopped.
+    pub fn span(&self) -> (u32, u32) {
+        (self.start, self.consumed)
+    }
+
     /// Gives the run its output, fetched after its report.
     pub fn set_output(&mut self, tokens: Vec<PpToken>, arena: Vec<u8>) {
         self.tokens = tokens;

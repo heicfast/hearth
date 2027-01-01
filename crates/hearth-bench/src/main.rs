@@ -244,7 +244,7 @@ impl From<LayoutArg> for hearth_frontend::Layout {
 struct UnsettledReport {
     count: usize,
     carried: usize,
-    first: Vec<[u32; 3]>,
+    first: Vec<[u32; 5]>,
 }
 
 /// One setting of the device's expansion, as the bench varies it.

@@ -802,7 +802,8 @@ pub struct Wave {
     pub heaviest: Option<Heaviest>,
     /// After the round this wave ends: how many tasks run again, how many of them
     /// because the reading was carried past where they were to start, and the first
-    /// few of those, with where they were to start and where they ran to.
+    /// few of those: where each was to start, its limit, where it runs again, and
+    /// where its last run started and stopped reading.
     pub unsettled: Option<Unsettled>,
 }
 
@@ -811,8 +812,9 @@ pub struct Wave {
 pub struct Unsettled {
     pub count: usize,
     pub carried: usize,
-    /// Planned start, limit, and the start of the run again, of up to eight.
-    pub first: [[u32; 3]; 8],
+    /// Planned start, limit, start of the run again, and the last run's start and
+    /// stop, of up to eight.
+    pub first: [[u32; 5]; 8],
 }
 
 /// A wave's slowest worker: its task, and its report.
@@ -1195,13 +1197,17 @@ impl GpuPreprocessor {
                 waves.push(wave);
                 downloads += downloading.elapsed();
             }
+            let spans: Vec<(u32, u32)> = runs.iter().map(|run| run.as_ref().map_or((u32::MAX, 0), Run::span)).collect();
             pending = unsettled(&data, &tasks, &mut runs);
             if let Some(wave) = waves.last_mut() {
                 wave.unsettled = Some(Unsettled {
                     count: pending.len(),
                     carried: pending.iter().filter(|(index, task)| task.start != tasks[*index].start).count(),
                     first: core::array::from_fn(|at| {
-                        pending.get(at).map_or([0; 3], |&(index, task)| [tasks[index].start, task.limit, task.start])
+                        pending.get(at).map_or([0; 5], |&(index, task)| {
+                            let (from, to) = spans[index];
+                            [tasks[index].start, task.limit, task.start, from, to]
+                        })
                     }),
                 });
             }
