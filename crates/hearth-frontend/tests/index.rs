@@ -151,3 +151,97 @@ fn every_brace_has_its_partner() {
     assert_eq!(found.depth[braces[0]], 0);
     assert_eq!(found.depth[braces[1]], 1);
 }
+
+/// The kernels' arithmetic over the tokens in blocks, as `hearth_device::index`
+/// computes it on the device, run on the host with loops: the nesting as a clamped
+/// walk scanned within blocks and over them, and each `}`'s partner found through a
+/// table of the last token of every block at each nesting.
+fn device_arithmetic(tokens: &[PpToken]) -> (Vec<u32>, Vec<u32>) {
+    use hearth_abi::index::{MAX_NESTING, NO_TOKEN, brace_delta};
+    const BLOCK: u32 = 256;
+    let count = tokens.len() as u32;
+    let blocks = count.div_ceil(BLOCK).max(1) as usize;
+    let kind = |at: u32| TokenKind::from_raw(tokens[at as usize].kind).unwrap_or(TokenKind::Identifier);
+    // The transition of a stretch: the plain change and where the walk from zero ends.
+    let combine = |(t1, f1): (i32, i32), (t2, f2): (i32, i32)| (t1 + t2, (f1 + t2).max(f2));
+    let mut transitions = Vec::with_capacity(blocks);
+    let mut depth = vec![0u32; count as usize];
+    let mut floors = vec![0i32; count as usize];
+    for b in 0..blocks {
+        let (first, last) = ((b as u32 * BLOCK) as usize, ((b as u32 + 1) * BLOCK).min(count) as usize);
+        let (mut total, mut floor) = (0i32, 0i32);
+        for at in first..last {
+            let delta = brace_delta(kind(at as u32));
+            depth[at] = total as u32;
+            floors[at] = floor;
+            (total, floor) = combine((total, floor), (delta, delta.max(0)));
+        }
+        transitions.push((total, floor));
+    }
+    let mut before = (0i32, 0i32);
+    for b in 0..blocks {
+        let (first, last) = ((b as u32 * BLOCK) as usize, ((b as u32 + 1) * BLOCK).min(count) as usize);
+        for at in first..last {
+            depth[at] = (before.0 + depth[at] as i32).max(floors[at]) as u32;
+        }
+        before = combine(before, transitions[b]);
+    }
+    let mut table = vec![NO_TOKEN; blocks * MAX_NESTING as usize];
+    for at in 0..count as usize {
+        if (depth[at] as usize) < MAX_NESTING as usize {
+            table[(at / BLOCK as usize) * MAX_NESTING as usize + depth[at] as usize] = at as u32;
+        }
+    }
+    let mut partner = vec![NO_TOKEN; count as usize];
+    for at in 0..count as usize {
+        if kind(at as u32) != TokenKind::RBrace || depth[at] == 0 {
+            continue;
+        }
+        let level = depth[at] - 1;
+        let block = at / BLOCK as usize;
+        let mut opener = NO_TOKEN;
+        for back in (block * BLOCK as usize..at).rev() {
+            if depth[back] == level {
+                opener = back as u32;
+                break;
+            }
+        }
+        let mut b = block;
+        while opener == NO_TOKEN && b > 0 {
+            b -= 1;
+            if table[b * MAX_NESTING as usize + level as usize] != NO_TOKEN {
+                opener = table[b * MAX_NESTING as usize + level as usize];
+            }
+        }
+        partner[at] = opener;
+        if opener != NO_TOKEN {
+            partner[opener as usize] = at as u32;
+        }
+    }
+    (depth, partner)
+}
+
+#[test]
+fn the_kernels_arithmetic_is_the_models() {
+    let mut source = String::new();
+    for nested in 0..300 {
+        source.push_str(&format!("int f{nested}(void) {{ if (1) {{ while (0) {{ }} }} else {{ }} struct S{nested} {{ int x; }}; return 0; }}\n"));
+    }
+    let tokens = tokens_of(&source);
+    let found = index::model(&tokens);
+    assert_eq!(found.status, 0);
+    let (depth, partner) = device_arithmetic(&tokens);
+    assert_eq!(depth, found.depth);
+    assert_eq!(partner, found.partner);
+    // A `}` without a `{` and a `{` without a `}`: the nesting the model gives and the
+    // partners it finds are the arithmetic's.
+    let tokens = tokens_of("int a; } int b; { int c; } } int d;");
+    let found = index::model(&tokens);
+    let (depth, partner) = device_arithmetic(&tokens);
+    assert_eq!(depth, found.depth);
+    for at in 0..tokens.len() {
+        if tokens[at].kind == TokenKind::LBrace as u16 && found.partner[at] != NO_TOKEN {
+            assert_eq!(partner[at], found.partner[at], "brace {at}");
+        }
+    }
+}

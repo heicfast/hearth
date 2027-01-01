@@ -145,7 +145,7 @@ pub extern "ptx-kernel" fn hearth_index_blocks(p: IndexParams) {
             };
             let scan = scan::block_scan(total);
             if b < blocks {
-                *p.block_depth.add(b as usize) = running.apply(scan.exclusive.floor()) as u32;
+                *p.block_depth.add(b as usize) = Clamped::combine(running, scan.exclusive).floor() as u32;
             }
             running = Clamped::combine(running, scan.total);
             base += BLOCK;
