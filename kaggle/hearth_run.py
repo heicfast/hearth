@@ -394,6 +394,17 @@ def main() -> int:
                         summary["expand_memcheck"] = True
                     gpu_step(name, command, timeout=900)
                     summary[name] = json.loads(expand_json.read_text())
+                # The structural index of stage 3 against the host's model of it, under
+                # the memory checker: its kernels address their arrays by hand.
+                index_json = WORKING / "index.json"
+                command = [bench, "--device", "0", "--trace", "--json", str(index_json), "index", "--input", "tests/data/macros.c"]
+                sanitizer = find_compute_sanitizer()
+                if sanitizer is not None:
+                    command = [sanitizer, "--tool", "memcheck", "--error-exitcode", "99", *command]
+                    summary["index_memcheck"] = True
+                gpu_step("index", command, timeout=900)
+                summary["index"] = json.loads(index_json.read_text())
+
         if mode == "bench":
             probes = ["--input", "tests/data/realistic.c:64", "--iterations", "20"]
             if sqlite.is_file():
@@ -408,6 +419,11 @@ def main() -> int:
             gpu_step("expand-counter", [bench, "--device", "0", "--trace", "--json", str(counter_json), "pp-expand", "--input", "tests/data/counter.c", "--range", "8"], timeout=600)
             summary["expand-counter"] = json.loads(counter_json.read_text())
             if sqlite.is_file():
+                # The structural index of the amalgamation, twenty times on a GPU under
+                # load, every index compared with the host's model of it.
+                index_json = WORKING / "index-sqlite.json"
+                gpu_step("index-sqlite", [bench, "--device", "0", "--trace", "--json", str(index_json), "index", "--input", str(sqlite), "--iterations", "20", "--clock", "warm"], timeout=1800)
+                summary["index-sqlite"] = json.loads(index_json.read_text())
                 # The whole of stage 2 on the amalgamation: the host walk, then the
                 # expansion workers over the walk's segments, at three task ranges. At
                 # the middle one, with waves of two sizes: the wave sets how many
@@ -465,6 +481,10 @@ def main() -> int:
         for name in ("expand8", "expand64", "expand-input"):
             if summary["ok"] and name in summary:
                 summary["ok"] = expand_ok(summary[name])
+        for name in ("index", "index-sqlite"):
+            # Every indexing succeeded and none differed from the model.
+            if summary["ok"] and name in summary:
+                summary["ok"] = summary[name]["ok"]
         if summary["ok"] and "expand-counter" in summary:
             # Every setting took the host's path for the unit and none reported a difference.
             variants = summary["expand-counter"]["variants"]

@@ -10,6 +10,8 @@
 #![cfg_attr(not(feature = "host"), feature(stdarch_nvptx))]
 
 #[cfg(not(feature = "host"))]
+pub mod index;
+#[cfg(not(feature = "host"))]
 pub mod lex;
 pub mod pp;
 #[cfg(not(feature = "host"))]

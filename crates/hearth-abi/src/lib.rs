@@ -5,6 +5,7 @@
 
 #![no_std]
 
+pub mod index;
 pub mod lex_state;
 pub mod pp;
 pub mod tokenizer;

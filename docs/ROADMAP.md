@@ -79,19 +79,33 @@ walk is the reference for the GPU passes.
       including its transfers, its preprocessing kernel alone 49.3 ms; from an idle
       GPU, 82.5 against 152 ms (`20270101T115239Z-a2-bench`). The runs and what each
       changed are in the review record.
-- [ ] The engine's own traffic per operation: nine tenths of the expanding ticks lie
-      outside the timed context operations, in the kernel's 11 KB stack frame. The
-      engine now times its scan and its substitution steps apart; the next run
-      says which holds them.
+- [x] The engine's work by operation, measured on the T4 (`results/20270101T133829Z-a2-bench`):
+      the scan of a substitution's replacement list is 91% of the engine's ticks, the
+      operations on tokens 9%; `docs/BENCHMARKS.md` has the table.
+- [ ] The engine's scan, which holds those 91%: 57% in the scan of a token of the list
+      for a name or a `#`, 17% in the starting of an invocation, 10% in the step to the
+      next token and 7% in the collecting of the arguments.
+- [ ] The transfers of the source and the outputs through pinned memory: the two are
+      30 ms of a 51 ms call, at the rate of a pageable transfer.
 - [ ] The skeleton walk (pass B) on the device, its segments and events compared with
       the host walk's.
-- [ ] `__COUNTER__` units expanded in order by the host when a worker reports
-      `Sequential`.
+- [x] `__COUNTER__` units expanded in order by the host when a worker reports
+      `Sequential`: the bench reports the host's expansion as a variant taken by the
+      host, with where the workers stopped, and the notebook's `expand-counter` step
+      checks `tests/data/counter.c`. The step awaits its first run.
 
 ## M3 — Structural index and declaration pass
 
-- [ ] Brace matching, type table, struct layouts, bitfields, initializers, weak and
-      alias bindings.
+- [x] The structural index (`hearth_abi::index`, `hearth_device::index`,
+      `hearth_frontend::index`): the brace nesting of every token by prefix sums over
+      blocks, the partner of every brace, the external declarations cut at the `;` and
+      the `}` that end them, and the body of each function definition. The host's model
+      of it is tested on units built for its rules (`tests/index.rs`) and indexes the
+      SQLite amalgamation into 7,116 declarations, 2,544 of them functions; the
+      notebook compares the device's index with the model under the memory checker and
+      on the amalgamation. The old style of function definition is not indexed.
+- [ ] The declaration pass: type table, struct layouts, bitfields, initializers, weak
+      and alias bindings.
 
 ## M4 — Parser to IR
 

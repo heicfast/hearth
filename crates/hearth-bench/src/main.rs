@@ -140,6 +140,19 @@ enum Command {
         #[arg(long, default_value = "any")]
         clock: ClockArg,
     },
+    /// Index a preprocessed translation unit on the GPU, compare the index with the
+    /// host's model of it, and time repeated indexings.
+    Index {
+        /// The main file of the unit; its headers are found beside it.
+        #[arg(long = "input", required = true)]
+        inputs: PathBuf,
+        /// Timed indexings, each compared with the model.
+        #[arg(long, default_value_t = 20)]
+        iterations: u32,
+        /// The clock state the indexings are timed in; see `PpExpand::clock`.
+        #[arg(long, default_value = "any")]
+        clock: ClockArg,
+    },
     /// Describe the GPU and the kernel module without running anything.
     Info,
 }
@@ -1544,9 +1557,149 @@ fn pp_expand(cli: &Cli) -> Result<ExpandReport, Box<dyn std::error::Error>> {
     })
 }
 
+/// One indexing on the device, in nanoseconds: the upload of the tokens, each kernel
+/// with the wait for it, and the download of the index.
+#[derive(Serialize)]
+struct IndexCall {
+    upload_ns: u128,
+    kernel_ns: [u128; hearth_frontend::index::KERNELS.len()],
+    download_ns: u128,
+    total_ns: u128,
+}
+
+impl From<hearth_frontend::index::Timing> for IndexCall {
+    fn from(timing: hearth_frontend::index::Timing) -> Self {
+        Self {
+            upload_ns: timing.upload_ns,
+            kernel_ns: timing.kernel_ns,
+            download_ns: timing.download_ns,
+            total_ns: timing.total_ns,
+        }
+    }
+}
+
+/// What indexing a unit on the device cost and how its index compares with the host's
+/// model of it.
+#[derive(Serialize)]
+struct IndexReport {
+    schema: u32,
+    path: String,
+    tokens: usize,
+    declarations: usize,
+    /// The declarations defining a function.
+    functions: usize,
+    /// The host's model of the index, in nanoseconds.
+    model_ns: u128,
+    /// The kernels, in the order of every call's `kernel_ns`.
+    kernels: [&'static str; hearth_frontend::index::KERNELS.len()],
+    /// The clock policy and the readings around the first and the last indexing.
+    clock: ClockReport,
+    ok: bool,
+    differences: Vec<String>,
+    calls: Vec<IndexCall>,
+}
+
+/// Indexes a unit on the device, `iterations` times, comparing every index with the
+/// model's.
+fn index(cli: &Cli) -> Result<IndexReport, Box<dyn std::error::Error>> {
+    let Command::Index { inputs, iterations, clock } = &cli.command else {
+        return Err("not an index command".into());
+    };
+    let main = inputs.canonicalize()?;
+    let (expansion, _) = hearth_frontend::pp_target::preprocess_as_gcc(&main, "gnu99")
+        .map_err(|error| format!("host walk failed: {error}"))?;
+    let tokens = &expansion.output;
+    let modelling = Instant::now();
+    let expected = hearth_frontend::index::model(tokens);
+    let model_ns = nanos(modelling.elapsed());
+    if expected.status != 0 {
+        return Err(format!(
+            "the model's index of {main:?}: {}",
+            hearth_frontend::index::Index::errors(expected.status).join(", ")
+        )
+        .into());
+    }
+    let (context, module) = hearth_gpu::open_device(cli.device)?;
+    let mut indexer = hearth_frontend::index::GpuIndexer::new(&context, &module)?;
+    let bus_id = context.device().pci_bus_id()?;
+    // The load that raises the GPU's clock: the indexing itself, run after run.
+    let (settled_mhz, waited_ms) = settle_clock(&bus_id, *clock, &mut || {
+        let _ = indexer.index(tokens);
+    });
+    let kernels = hearth_frontend::index::KERNELS.map(|name| name.to_str().expect("a kernel's name is UTF-8"));
+    let (mut differences, mut calls) = (Vec::new(), Vec::with_capacity(*iterations as usize));
+    let mut clocks = [None; 4];
+    for iteration in 0..*iterations {
+        if iteration == 0 {
+            clocks[0] = sm_clock(&bus_id);
+        }
+        if iteration + 1 == *iterations {
+            clocks[2] = sm_clock(&bus_id);
+        }
+        let found = indexer.index(tokens);
+        if iteration == 0 {
+            clocks[1] = sm_clock(&bus_id);
+        }
+        if iteration + 1 == *iterations {
+            clocks[3] = sm_clock(&bus_id);
+        }
+        match found {
+            Ok((found, timing)) => {
+                differences.extend(
+                    hearth_frontend::index::differences(&found, &expected)
+                        .into_iter()
+                        .map(|difference| format!("indexing {iteration}: {difference}")),
+                );
+                calls.push(timing.into());
+            }
+            Err(error) => differences.extend(std::iter::once(format!("indexing {iteration}: {error}"))),
+        }
+    }
+    differences.truncate(16);
+    let functions =
+        expected.declarations.iter().filter(|declaration| declaration.body != hearth_abi::index::NO_TOKEN).count();
+    Ok(IndexReport {
+        schema: 1,
+        path: main.display().to_string(),
+        tokens: tokens.len(),
+        declarations: expected.declarations.len(),
+        functions,
+        model_ns,
+        kernels,
+        clock: ClockReport {
+            policy: clock_policy_name(*clock),
+            settled_mhz,
+            waited_ms,
+            first: [clocks[0], clocks[1]],
+            steady: [clocks[2], clocks[3]],
+        },
+        ok: differences.is_empty(),
+        differences,
+        calls,
+    })
+}
+
 fn main() -> std::process::ExitCode {
     let cli = Cli::parse();
     let json_path = cli.json.clone();
+    if let Command::Index { .. } = cli.command {
+        let report = match index(&cli) {
+            Ok(report) => report,
+            Err(error) => return failure(error),
+        };
+        let ok = report.ok;
+        let json = match serde_json::to_string_pretty(&report) {
+            Ok(json) => json,
+            Err(error) => return failure(error),
+        };
+        println!("{json}");
+        if let Some(path) = json_path
+            && let Err(error) = std::fs::write(&path, json.as_bytes())
+        {
+            return failure(error);
+        }
+        return if ok { std::process::ExitCode::SUCCESS } else { std::process::ExitCode::FAILURE };
+    }
     if let Command::PpExpand { .. } = cli.command {
         let report = match pp_expand(&cli) {
             Ok(report) => report,

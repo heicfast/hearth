@@ -34,14 +34,14 @@ host (stable Rust 1.101)                         device (nightly Rust → PTX)
 |---|---|---|
 | 1. Scan and tokenize | source bytes → tokens | prefix scan over per-chunk state functions, then one thread per region |
 | 2. Preprocess | tokens → preprocessed tokens | directive decode in parallel, one sequential walk per translation unit, expansion in parallel over token ranges (`docs/adr/0005-preprocessor-structure.md`) |
-| 3. Structural index | tokens → brace match table | depth prefix sum, radix sort |
+| 3. Structural index | tokens → nesting, brace partners, declarations | prefix sums of the brace depth over blocks, one thread a declaration |
 | 4. Declaration pass | tokens → types, layouts, symbol tables | one warp per translation unit |
 | 5. Parse to IR | tokens + declarations → IR per function | work stealing, one warp per function, giant functions split |
 | 6. Optimize and allocate registers | IR → IR with assignments | one warp per function |
 | 7. Lower to x86-64 | IR → machine code bytes, relocations | one warp per function |
 | 8. Emit ELF64 | machine code, symbols, relocations → object image | one block per translation unit |
 
-Only stage 1 is implemented at the time of writing; see `docs/ROADMAP.md`.
+Stages 1, 2 and the structural index of stage 3 are implemented; see `docs/ROADMAP.md`.
 
 ## Device memory and error model
 
@@ -219,6 +219,45 @@ carries the clock read before and after it, by the device's PCI name, which is t
 `nvidia-smi` knows it by; a number without its clock state is from a GPU whose clock
 was rising. The host a session runs on differs as well, and the phases of transfers
 and launches move with it: times compare within a run.
+
+## Stage 3: structural index
+
+The index of a translation unit is what the later passes navigate by: the brace nesting
+before every token, the partner of every brace, and the external declarations, each with
+the `{` of its function body when it defines one (`hearth_abi::index`). The rules are
+those of the grammar's outermost level and need no knowledge of names: a `;` outside
+every brace ends a declaration unless it stands alone, and a `}` closing a brace outside
+every other ends one when what follows it can begin a declaration, or is nothing, or is
+the `;` that ends it. A declarator, an initializer or an attribute after the `}` of a
+member list does not. What follows is read past any attribute list or assembler name.
+An identifier that begins a declaration cannot be told from the declarator of the type a
+brace closed unless a `;`, `,`, `=`, `[` or `:` follows it: then it is taken for the
+latter.
+
+Eight kernels build it (`hearth_device::index`), each launched with the grid the passes
+before it make necessary, their counts read by the host between the groups:
+
+1. `hearth_index_scan`, one block per 256 tokens: the brace delta of each token, scanned
+   within the block into the local exclusive prefix and the block's total.
+2. `hearth_index_blocks`, one block: the totals scanned again into the nesting before
+   each block, in steps of 256 blocks.
+3. `hearth_index_place`: the nesting placed on every token, and the tokens that may end
+   a declaration counted within each block the same way.
+4. `hearth_index_candidate_blocks` and `hearth_index_candidates`: the candidates
+   compacted, each token finding its place from the block sums.
+5. `hearth_index_starts`: for each candidate that ends a declaration, the token its
+   declaration begins at: after the end before it.
+6. `hearth_index_declarations`, one block in steps of 256 candidates: the declarations
+   written in order by a scan over the candidates that end one, an empty one left out,
+   each with its function's body by `hearth_abi::index::function_body`.
+7. `hearth_index_braces`, one thread a declaration and one for the tokens outside every
+   declaration: the partners of the braces written with a stack of the open ones, and a
+   `}` without a `{`, a `{` without a `}`, nesting beyond 256 or tokens outside every
+   declaration flagged in the status word.
+
+The host's model of the same rules (`hearth_frontend::index::model`) is the oracle:
+`hearth-bench index` runs the kernels on a unit and compares nesting, partners,
+declarations and status with the model's, timing every kernel.
 
 ## Toolchain constraints
 
