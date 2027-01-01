@@ -109,7 +109,7 @@ class ClockAtSample(unittest.TestCase):
 
 
 class Downloader:
-    """Stands in for urllib.request.urlretrieve; `failures` calls raise before any download."""
+    """Stands in for urllib.request.urlopen; `failures` calls raise before any download."""
 
     def __init__(self, folder: Path, failures: int = 0):
         archive = folder / "release.zip"
@@ -118,12 +118,23 @@ class Downloader:
         self.archive = archive
         self.failures = failures
         self.calls = 0
+        self.timeouts = []
 
-    def __call__(self, url: str, target: Path) -> None:
+    def __call__(self, url: str, timeout: float) -> "Downloader":
         self.calls += 1
+        self.timeouts.append(timeout)
         if self.calls <= self.failures:
             raise OSError(101, "Network is unreachable")
-        Path(target).write_bytes(self.archive.read_bytes())
+        return self
+
+    def __enter__(self) -> "Downloader":
+        return self
+
+    def __exit__(self, *exception: object) -> None:
+        return None
+
+    def read(self) -> bytes:
+        return self.archive.read_bytes()
 
 
 class FetchSqlite(unittest.TestCase):
@@ -144,16 +155,18 @@ class FetchSqlite(unittest.TestCase):
 
     def test_downloads_and_extracts_the_amalgamation(self):
         download = self.downloads()
-        with mock.patch("urllib.request.urlretrieve", download), mock.patch("time.sleep") as sleep:
+        with mock.patch("urllib.request.urlopen", download), mock.patch("time.sleep") as sleep:
             path = self.session.fetch_sqlite()
         self.assertEqual(path, self.session.SQLITE)
         self.assertIn(b"sqlite3_main", path.read_bytes())
         self.assertEqual(download.calls, 1)
+        # Each attempt is bounded: a session's GPU time is not to wait on a dead socket.
+        self.assertEqual(download.timeouts, [self.session.FETCH_TIMEOUT_SECONDS])
         sleep.assert_not_called()
 
     def test_a_failed_download_is_retried(self):
         download = self.downloads(failures=1)
-        with mock.patch("urllib.request.urlretrieve", download), mock.patch("time.sleep") as sleep:
+        with mock.patch("urllib.request.urlopen", download), mock.patch("time.sleep") as sleep:
             path = self.session.fetch_sqlite()
         self.assertIn(b"sqlite3_main", path.read_bytes())
         self.assertEqual(download.calls, 2)
@@ -161,7 +174,7 @@ class FetchSqlite(unittest.TestCase):
 
     def test_a_download_that_keeps_failing_is_reported(self):
         download = self.downloads(failures=self.session.FETCH_ATTEMPTS)
-        with mock.patch("urllib.request.urlretrieve", download), mock.patch("time.sleep") as sleep:
+        with mock.patch("urllib.request.urlopen", download), mock.patch("time.sleep") as sleep:
             with self.assertRaises(OSError):
                 self.session.fetch_sqlite()
         self.assertEqual(download.calls, self.session.FETCH_ATTEMPTS)
