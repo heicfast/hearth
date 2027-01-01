@@ -6,6 +6,7 @@
 #![no_std]
 
 pub mod bind;
+pub mod body;
 pub mod declare;
 pub mod expr;
 pub mod index;

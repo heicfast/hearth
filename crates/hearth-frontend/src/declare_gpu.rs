@@ -30,6 +30,11 @@ pub const KERNELS: [&CStr; 3] = [c"hearth_declare_typedefs", c"hearth_declare_co
 /// settle: a typedef of a typedef needs a launch more, and no unit nests them so deep.
 pub const MOST_TYPEDEF_LAUNCHES: u32 = 32;
 
+/// The per-thread stack the kernels need: the grammar's working storage and the
+/// typedef kernel's kept records come to 16 KB of stack frame, as `ptxas -v` reports
+/// for sm_75; the driver's default is a quarter of that.
+pub const DECLARE_STACK: usize = 48 * 1024;
+
 /// What went wrong reading the declarations on the device.
 #[derive(Debug)]
 pub enum DeclareGpuError {
@@ -304,6 +309,7 @@ pub struct GpuDeclarer {
 
 impl GpuDeclarer {
     pub fn new(context: &Arc<Context>, module: &Arc<Module>) -> hearth_gpu::Result<Self> {
+        context.set_stack_size(DECLARE_STACK)?;
         let load = |name: &CStr| module.function(name);
         let [typedefs, count, write] = KERNELS;
         let kernels = [load(typedefs)?, load(count)?, load(write)?];

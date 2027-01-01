@@ -1,0 +1,1427 @@
+{
+ "config": {
+  "mode": "test",
+  "inputs": [
+   "tests/data/boundary.c",
+   "tests/data/boundary_offsets.c",
+   "tests/data/comments_literals.c",
+   "tests/data/whitespace_runs.c"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "declare-t4",
+  "commit": "acfeff1"
+ },
+ "steps": {
+  "host-tests": 50.9,
+  "build": 34.9,
+  "bench": 30.2,
+  "slab": 0.8,
+  "decode": 0.9,
+  "expand8": 39.5,
+  "expand64": 3.8,
+  "expand-input": 3.6,
+  "index": 11.2
+ },
+ "snapshot": {
+  "run_id": "20270101T182919Z-a2-test",
+  "commit": "acfeff1",
+  "sha256": "b7e5443f1272f41333b65e8112447a1212d3bda345be6da0dd014c6014f79bc8"
+ },
+ "gpus": [
+  "name, memory.total [MiB], compute_cap, driver_version",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04",
+  "Tesla T4, 15360 MiB, 7.5, 580.178.04"
+ ],
+ "clocks": {
+  "bench": {
+   "rows": 116,
+   "states": {
+    "585 MHz, reasons none": 95,
+    "1590 MHz, reasons none": 16,
+    "300 MHz, reasons gpu-idle": 1,
+    "810 MHz, reasons none": 1,
+    "750 MHz, reasons none": 1,
+    "720 MHz, reasons none": 1,
+    "600 MHz, reasons none": 1
+   },
+   "power_w": [
+    9.57,
+    43.84
+   ],
+   "temperature_c": [
+    41,
+    47
+   ]
+  },
+  "slab": {
+   "rows": 3,
+   "states": {
+    "1590 MHz, reasons none": 3
+   },
+   "power_w": [
+    35.8,
+    37.38
+   ],
+   "temperature_c": [
+    47,
+    47
+   ]
+  },
+  "decode": {
+   "rows": 3,
+   "states": {
+    "1590 MHz, reasons none": 3
+   },
+   "power_w": [
+    35.21,
+    39.63
+   ],
+   "temperature_c": [
+    47,
+    47
+   ]
+  },
+  "expand8": {
+   "rows": 144,
+   "states": {
+    "300 MHz, reasons gpu-idle": 121,
+    "600 MHz, reasons gpu-idle": 7,
+    "330 MHz, reasons gpu-idle": 5,
+    "1110 MHz, reasons none": 1,
+    "1020 MHz, reasons none": 1,
+    "960 MHz, reasons none": 1,
+    "810 MHz, reasons gpu-idle": 1,
+    "780 MHz, reasons gpu-idle": 1,
+    "720 MHz, reasons gpu-idle": 1,
+    "660 MHz, reasons gpu-idle": 1,
+    "585 MHz, reasons none": 1,
+    "870 MHz, reasons none": 1,
+    "1200 MHz, reasons none": 1,
+    "1590 MHz, reasons none": 1
+   },
+   "power_w": [
+    9.47,
+    39.03
+   ],
+   "temperature_c": [
+    43,
+    46
+   ]
+  },
+  "expand64": {
+   "rows": 14,
+   "states": {
+    "1590 MHz, reasons none": 5,
+    "330 MHz, reasons gpu-idle": 3,
+    "900 MHz, reasons none": 2,
+    "1590 MHz, reasons gpu-idle": 1,
+    "720 MHz, reasons gpu-idle": 1,
+    "600 MHz, reasons gpu-idle": 1,
+    "585 MHz, reasons none": 1
+   },
+   "power_w": [
+    9.77,
+    34.93
+   ],
+   "temperature_c": [
+    44,
+    45
+   ]
+  },
+  "expand-input": {
+   "rows": 14,
+   "states": {
+    "900 MHz, reasons none": 4,
+    "585 MHz, reasons none": 2,
+    "330 MHz, reasons gpu-idle": 2,
+    "690 MHz, reasons none": 2,
+    "420 MHz, reasons gpu-idle": 1,
+    "345 MHz, reasons gpu-idle": 1,
+    "690 MHz, reasons gpu-idle": 1,
+    "930 MHz, reasons none": 1
+   },
+   "power_w": [
+    9.56,
+    28.54
+   ],
+   "temperature_c": [
+    44,
+    45
+   ]
+  },
+  "index": {
+   "rows": 41,
+   "states": {
+    "300 MHz, reasons gpu-idle": 24,
+    "330 MHz, reasons gpu-idle": 6,
+    "930 MHz, reasons gpu-idle": 4,
+    "930 MHz, reasons none": 3,
+    "870 MHz, reasons none": 3,
+    "585 MHz, reasons none": 1
+   },
+   "power_w": [
+    9.66,
+    27.75
+   ],
+   "temperature_c": [
+    43,
+    45
+   ]
+  }
+ },
+ "stable": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+ "nightly": "rustc 1.103.0-nightly (543beefeb 2026-12-28)",
+ "slab": {
+  "schema": 1,
+  "files": [
+   {
+    "path": "tests/data/boundary.c",
+    "bytes": 4065,
+    "tokens": 397,
+    "mismatches": 0,
+    "mismatch_details": []
+   },
+   {
+    "path": "tests/data/boundary_offsets.c",
+    "bytes": 67752,
+    "tokens": 2144,
+    "mismatches": 0,
+    "mismatch_details": []
+   },
+   {
+    "path": "tests/data/comments_literals.c",
+    "bytes": 4880,
+    "tokens": 336,
+    "mismatches": 0,
+    "mismatch_details": []
+   },
+   {
+    "path": "tests/data/whitespace_runs.c",
+    "bytes": 11303,
+    "tokens": 156,
+    "mismatches": 0,
+    "mismatch_details": []
+   }
+  ],
+  "stage_differences": [],
+  "warnings": [
+   "UnterminatedComment { file: 0 }",
+   "UnterminatedComment { file: 2 }"
+  ],
+  "expected_warnings": [
+   "UnterminatedComment { file: 0 }",
+   "UnterminatedComment { file: 2 }"
+  ],
+  "single_call_ns": {
+   "upload_ns": 204073,
+   "lex_ns": 0,
+   "decode_ns": 0,
+   "decode_kernels_ns": 0,
+   "decode_download_ns": 0,
+   "plan_ns": 0,
+   "tables_ns": 0,
+   "slab_ns": 0,
+   "lexed_ns": 0,
+   "marks_ns": 0,
+   "kernels_ns": 686171,
+   "download_ns": 48866,
+   "total_ns": 939667
+  },
+  "samples_ns": [],
+  "kernels": [],
+  "ok": true
+ },
+ "decode": {
+  "schema": 1,
+  "files": [
+   {
+    "path": "tests/data/boundary.c",
+    "bytes": 4065,
+    "directives": 3
+   },
+   {
+    "path": "tests/data/boundary_offsets.c",
+    "bytes": 67752,
+    "directives": 32
+   },
+   {
+    "path": "tests/data/comments_literals.c",
+    "bytes": 4880,
+    "directives": 0
+   },
+   {
+    "path": "tests/data/whitespace_runs.c",
+    "bytes": 11303,
+    "directives": 0
+   }
+  ],
+  "directives": 35,
+  "differences": [],
+  "difference_count": 0,
+  "lex_ns": {
+   "upload_ns": 165042,
+   "lex_ns": 0,
+   "decode_ns": 0,
+   "decode_kernels_ns": 0,
+   "decode_download_ns": 0,
+   "plan_ns": 0,
+   "tables_ns": 0,
+   "slab_ns": 0,
+   "lexed_ns": 0,
+   "marks_ns": 0,
+   "kernels_ns": 684529,
+   "download_ns": 49387,
+   "total_ns": 899363
+  },
+  "decode_ns": {
+   "upload_ns": 0,
+   "lex_ns": 0,
+   "decode_ns": 0,
+   "decode_kernels_ns": 30697,
+   "decode_download_ns": 55384,
+   "plan_ns": 0,
+   "tables_ns": 0,
+   "slab_ns": 0,
+   "lexed_ns": 0,
+   "marks_ns": 0,
+   "kernels_ns": 30697,
+   "download_ns": 55427,
+   "total_ns": 100711
+  },
+  "hashes_head": [
+   307,
+   332,
+   340,
+   1133,
+   1134,
+   1135,
+   1136,
+   1137,
+   1138,
+   1139,
+   1140,
+   1141,
+   1142,
+   1143,
+   1144,
+   1145
+  ],
+  "block_counts": [
+   0,
+   3,
+   0,
+   0,
+   32,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "ok": true
+ },
+ "expand_memcheck": true,
+ "expand8": {
+  "schema": 5,
+  "path": "/tmp/hearth/tests/data/macros.c",
+  "range": 8,
+  "segments": 2,
+  "tokens": 247,
+  "walk_ns": 21476871218,
+  "variants": [
+   {
+    "max_registers": 0,
+    "workers": 10240,
+    "block": 256,
+    "packed": false,
+    "tasks": 54,
+    "rounds": 2,
+    "expanded_by_host": false,
+    "differences": [],
+    "difference_count": 0,
+    "device_ns": {
+     "upload_ns": 56874083,
+     "lex_ns": 11906907,
+     "decode_ns": 0,
+     "decode_kernels_ns": 0,
+     "decode_download_ns": 0,
+     "plan_ns": 46316,
+     "tables_ns": 44761677,
+     "slab_ns": 8420,
+     "lexed_ns": 11920472,
+     "marks_ns": 421466,
+     "kernels_ns": 109313307,
+     "download_ns": 716459,
+     "total_ns": 167367161
+    },
+    "steady_ns": {
+     "upload_ns": 4570911,
+     "lex_ns": 4446545,
+     "decode_ns": 0,
+     "decode_kernels_ns": 0,
+     "decode_download_ns": 0,
+     "plan_ns": 47626,
+     "tables_ns": 70565,
+     "slab_ns": 4515,
+     "lexed_ns": 4451939,
+     "marks_ns": 322684,
+     "kernels_ns": 82872785,
+     "download_ns": 559440,
+     "total_ns": 88354103
+    },
+    "init_ticks": 28259520,
+    "clock": {
+     "policy": "any",
+     "settled_mhz": 870,
+     "waited_ms": 0,
+     "first": [
+      870,
+      870
+     ],
+     "steady": [
+      1200,
+      1200
+     ]
+    },
+    "expand_ticks": 5154149304,
+    "op_ticks": [
+     23635429,
+     13506714,
+     10752268,
+     53361505,
+     39194314,
+     16154307,
+     2878326,
+     4756375,
+     2240141,
+     1010983,
+     232160,
+     2721176,
+     1135159433,
+     353577580,
+     384519644,
+     249122122
+    ],
+    "ops": [
+     759,
+     242,
+     151,
+     317,
+     789,
+     380,
+     100,
+     346,
+     59,
+     4,
+     2,
+     118,
+     0,
+     0,
+     0,
+     0
+    ],
+    "retries": 0,
+    "kernel": {
+     "registers": 255,
+     "local_bytes": 11440,
+     "shared_bytes": 0,
+     "max_threads_per_block": 256,
+     "blocks_per_multiprocessor": 1
+    },
+    "overflows": {},
+    "heaviest_retried": null,
+    "waves": [
+     {
+      "tasks": 60,
+      "kept": 46,
+      "retried": 0,
+      "retried_alone": 0,
+      "retried_tokens": 0,
+      "largest_retried_tokens": 0,
+      "tokens": 218,
+      "arena_bytes": 72,
+      "kernel_ns": 107373482,
+      "reports_ns": 44851,
+      "retries_ns": 1706,
+      "host_ns": 7765,
+      "alloc_ns": 102814,
+      "gather_ns": 287562,
+      "packed_ns": 33460,
+      "expand_ticks": 5140766816,
+      "max_expand_ticks": 92641492,
+      "heaviest": {
+       "segment": 0,
+       "start": 2076,
+       "limit": 2079,
+       "expand_ticks": 92641492,
+       "tokens": 3,
+       "ops": [
+        3,
+        2,
+        2,
+        2,
+        3,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "op_ticks": [
+        126294,
+        111667,
+        130993,
+        4423,
+        140257,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        8616447,
+        0,
+        0,
+        0
+       ],
+       "text": "FILE_STRING __FILE__ # define LEVEL __INCLUDE_LEVEL__ [ int a = ] OBJECT ; int b = WRAP"
+      },
+      "unsettled": {
+       "count": 14,
+       "carried": 14,
+       "first": []
+      }
+     },
+     {
+      "tasks": 14,
+      "kept": 14,
+      "retried": 0,
+      "retried_alone": 0,
+      "retried_tokens": 0,
+      "largest_retried_tokens": 0,
+      "tokens": 49,
+      "arena_bytes": 0,
+      "kernel_ns": 1940106,
+      "reports_ns": 31689,
+      "retries_ns": 911,
+      "host_ns": 1880,
+      "alloc_ns": 11816,
+      "gather_ns": 173948,
+      "packed_ns": 16037,
+      "expand_ticks": 13382488,
+      "max_expand_ticks": 955892,
+      "heaviest": {
+       "segment": 0,
+       "start": 2098,
+       "limit": 2102,
+       "expand_ticks": 955892,
+       "tokens": 4,
+       "ops": [
+        4,
+        2,
+        2,
+        2,
+        4,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "op_ticks": [
+        155273,
+        74247,
+        97671,
+        4232,
+        184119,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        919635,
+        0,
+        0,
+        0
+       ],
+       "text": "SQUARE ( OBJECT + 1 ) [ ; int d = ] MAX ( OBJECT , TWICE ("
+      },
+      "unsettled": {
+       "count": 0,
+       "carried": 0,
+       "first": []
+      }
+     }
+    ],
+    "note": null,
+    "ok": true
+   }
+  ],
+  "differences": [],
+  "difference_count": 0,
+  "ok": true
+ },
+ "expand64": {
+  "schema": 5,
+  "path": "/tmp/hearth/tests/data/macros.c",
+  "range": 64,
+  "segments": 2,
+  "tokens": 247,
+  "walk_ns": 2467591302,
+  "variants": [
+   {
+    "max_registers": 0,
+    "workers": 10240,
+    "block": 256,
+    "packed": false,
+    "tasks": 38,
+    "rounds": 2,
+    "expanded_by_host": false,
+    "differences": [],
+    "difference_count": 0,
+    "device_ns": {
+     "upload_ns": 1982444,
+     "lex_ns": 479175,
+     "decode_ns": 0,
+     "decode_kernels_ns": 0,
+     "decode_download_ns": 0,
+     "plan_ns": 46873,
+     "tables_ns": 1384245,
+     "slab_ns": 4738,
+     "lexed_ns": 485049,
+     "marks_ns": 60886,
+     "kernels_ns": 2466080,
+     "download_ns": 179931,
+     "total_ns": 4728050
+    },
+    "steady_ns": {
+     "upload_ns": 440637,
+     "lex_ns": 305954,
+     "decode_ns": 0,
+     "decode_kernels_ns": 0,
+     "decode_download_ns": 0,
+     "plan_ns": 51850,
+     "tables_ns": 73406,
+     "slab_ns": 4256,
+     "lexed_ns": 314627,
+     "marks_ns": 29841,
+     "kernels_ns": 2357389,
+     "download_ns": 138936,
+     "total_ns": 2984577
+    },
+    "init_ticks": 53936,
+    "clock": {
+     "policy": "any",
+     "settled_mhz": 900,
+     "waited_ms": 0,
+     "first": [
+      900,
+      900
+     ],
+     "steady": [
+      900,
+      900
+     ]
+    },
+    "expand_ticks": 69093244,
+    "op_ticks": [
+     795486,
+     401842,
+     263141,
+     781806,
+     477636,
+     278483,
+     24355,
+     61746,
+     87726,
+     47479,
+     7827,
+     76968,
+     19009536,
+     9307671,
+     7896312,
+     4917839
+    ],
+    "ops": [
+     729,
+     234,
+     143,
+     309,
+     759,
+     380,
+     100,
+     346,
+     59,
+     4,
+     2,
+     118,
+     0,
+     0,
+     0,
+     0
+    ],
+    "retries": 0,
+    "kernel": {
+     "registers": 255,
+     "local_bytes": 11440,
+     "shared_bytes": 0,
+     "max_threads_per_block": 256,
+     "blocks_per_multiprocessor": 1
+    },
+    "overflows": {},
+    "heaviest_retried": null,
+    "waves": [
+     {
+      "tasks": 39,
+      "kept": 31,
+      "retried": 0,
+      "retried_alone": 0,
+      "retried_tokens": 0,
+      "largest_retried_tokens": 0,
+      "tokens": 215,
+      "arena_bytes": 72,
+      "kernel_ns": 2409942,
+      "reports_ns": 28326,
+      "retries_ns": 1701,
+      "host_ns": 5920,
+      "alloc_ns": 43562,
+      "gather_ns": 15070,
+      "packed_ns": 20584,
+      "expand_ticks": 68932164,
+      "max_expand_ticks": 2079000,
+      "heaviest": {
+       "segment": 0,
+       "start": 2076,
+       "limit": 2079,
+       "expand_ticks": 2079000,
+       "tokens": 3,
+       "ops": [
+        3,
+        2,
+        2,
+        2,
+        3,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "op_ticks": [
+        4120,
+        2641,
+        3616,
+        121,
+        1753,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        226646,
+        0,
+        0,
+        0
+       ],
+       "text": "FILE_STRING __FILE__ # define LEVEL __INCLUDE_LEVEL__ [ int a = ] OBJECT ; int b = WRAP"
+      },
+      "unsettled": {
+       "count": 8,
+       "carried": 8,
+       "first": []
+      }
+     },
+     {
+      "tasks": 8,
+      "kept": 8,
+      "retried": 0,
+      "retried_alone": 0,
+      "retried_tokens": 0,
+      "largest_retried_tokens": 0,
+      "tokens": 34,
+      "arena_bytes": 0,
+      "kernel_ns": 56491,
+      "reports_ns": 29441,
+      "retries_ns": 749,
+      "host_ns": 1566,
+      "alloc_ns": 10097,
+      "gather_ns": 12144,
+      "packed_ns": 9394,
+      "expand_ticks": 161080,
+      "max_expand_ticks": 20135,
+      "heaviest": {
+       "segment": 0,
+       "start": 2088,
+       "limit": 2092,
+       "expand_ticks": 20135,
+       "tokens": 4,
+       "ops": [
+        4,
+        2,
+        2,
+        2,
+        4,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "op_ticks": [
+        4057,
+        2188,
+        1878,
+        322,
+        1834,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        18687,
+        0,
+        0,
+        0
+       ],
+       "text": "b = WRAP ( OBJECT ) [ ; int c = ] SQUARE ( OBJECT + 1 )"
+      },
+      "unsettled": {
+       "count": 0,
+       "carried": 0,
+       "first": []
+      }
+     }
+    ],
+    "note": null,
+    "ok": true
+   }
+  ],
+  "differences": [],
+  "difference_count": 0,
+  "ok": true
+ },
+ "expand-input": {
+  "schema": 5,
+  "path": "/tmp/hearth/tests/data/boundary.c",
+  "range": 16,
+  "segments": 2,
+  "tokens": 359,
+  "walk_ns": 2454294565,
+  "variants": [
+   {
+    "max_registers": 0,
+    "workers": 10240,
+    "block": 256,
+    "packed": false,
+    "tasks": 25,
+    "rounds": 1,
+    "expanded_by_host": false,
+    "differences": [],
+    "difference_count": 0,
+    "device_ns": {
+     "upload_ns": 2810851,
+     "lex_ns": 1405364,
+     "decode_ns": 0,
+     "decode_kernels_ns": 0,
+     "decode_download_ns": 0,
+     "plan_ns": 45295,
+     "tables_ns": 1282933,
+     "slab_ns": 5948,
+     "lexed_ns": 1412497,
+     "marks_ns": 60136,
+     "kernels_ns": 515851,
+     "download_ns": 116395,
+     "total_ns": 3536584
+    },
+    "steady_ns": {
+     "upload_ns": 1382537,
+     "lex_ns": 1206476,
+     "decode_ns": 0,
+     "decode_kernels_ns": 0,
+     "decode_download_ns": 0,
+     "plan_ns": 56114,
+     "tables_ns": 108852,
+     "slab_ns": 8997,
+     "lexed_ns": 1216802,
+     "marks_ns": 34602,
+     "kernels_ns": 492478,
+     "download_ns": 77320,
+     "total_ns": 2002351
+    },
+    "init_ticks": 26575,
+    "clock": {
+     "policy": "any",
+     "settled_mhz": 690,
+     "waited_ms": 0,
+     "first": [
+      690,
+      690
+     ],
+     "steady": [
+      690,
+      690
+     ]
+    },
+    "expand_ticks": 8518400,
+    "op_ticks": [
+     314580,
+     191328,
+     127800,
+     16447,
+     170456,
+     16566,
+     820,
+     5034,
+     7407,
+     9988,
+     0,
+     3268,
+     3589219,
+     219942,
+     117244,
+     98812
+    ],
+    "ops": [
+     388,
+     104,
+     98,
+     103,
+     385,
+     25,
+     4,
+     31,
+     6,
+     1,
+     0,
+     4,
+     0,
+     0,
+     0,
+     0
+    ],
+    "retries": 0,
+    "kernel": {
+     "registers": 255,
+     "local_bytes": 11440,
+     "shared_bytes": 0,
+     "max_threads_per_block": 256,
+     "blocks_per_multiprocessor": 1
+    },
+    "overflows": {},
+    "heaviest_retried": null,
+    "waves": [
+     {
+      "tasks": 25,
+      "kept": 25,
+      "retried": 0,
+      "retried_alone": 0,
+      "retried_tokens": 0,
+      "largest_retried_tokens": 0,
+      "tokens": 359,
+      "arena_bytes": 6,
+      "kernel_ns": 515964,
+      "reports_ns": 27581,
+      "retries_ns": 1828,
+      "host_ns": 3226,
+      "alloc_ns": 44668,
+      "gather_ns": 16241,
+      "packed_ns": 21567,
+      "expand_ticks": 8518400,
+      "max_expand_ticks": 340736,
+      "heaviest": {
+       "segment": 0,
+       "start": 1794,
+       "limit": 1808,
+       "expand_ticks": 340736,
+       "tokens": 14,
+       "ops": [
+        14,
+        9,
+        9,
+        9,
+        14,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+       ],
+       "op_ticks": [
+        11478,
+        21135,
+        12073,
+        893,
+        6217,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        141550,
+        0,
+        0,
+        0
+       ],
+       "text": "__ATOMIC_ACQ_REL 4 # define __ATOMIC_RELEASE 3 [ int a ; int ab ; int abcdefghijklmnopqrstuvwxyz0123456789 ; unsigned long x = 0x1FUL ] + 010L + 1e10f + .5"
+      },
+      "unsettled": {
+       "count": 0,
+       "carried": 0,
+       "first": []
+      }
+     }
+    ],
+    "note": null,
+    "ok": true
+   }
+  ],
+  "differences": [],
+  "difference_count": 0,
+  "ok": true
+ },
+ "index_memcheck": true,
+ "index": {
+  "schema": 1,
+  "path": "/tmp/hearth/tests/data/macros.c",
+  "tokens": 247,
+  "declarations": 23,
+  "functions": 0,
+  "model_ns": 7181,
+  "kernels": [
+   "hearth_index_scan",
+   "hearth_index_blocks",
+   "hearth_index_place",
+   "hearth_index_candidate_blocks",
+   "hearth_index_candidates",
+   "hearth_index_starts",
+   "hearth_index_declarations",
+   "hearth_index_open_table",
+   "hearth_index_braces",
+   "hearth_index_unmatched",
+   "hearth_index_bodies"
+  ],
+  "clock": {
+   "policy": "any",
+   "settled_mhz": 870,
+   "waited_ms": 0,
+   "first": [
+    870,
+    870
+   ],
+   "steady": [
+    870,
+    870
+   ]
+  },
+  "ok": true,
+  "differences": [],
+  "calls": [
+   {
+    "upload_ns": 226835,
+    "kernel_ns": [
+     349828,
+     121367,
+     134337,
+     116773,
+     115709,
+     151784,
+     180986,
+     99535,
+     110654,
+     88518,
+     352770
+    ],
+    "download_ns": 56980,
+    "total_ns": 2144265
+   },
+   {
+    "upload_ns": 56514,
+    "kernel_ns": [
+     220386,
+     122482,
+     138146,
+     107899,
+     114506,
+     151503,
+     169694,
+     98107,
+     111435,
+     103524,
+     355983
+    ],
+    "download_ns": 57730,
+    "total_ns": 1840950
+   },
+   {
+    "upload_ns": 24600,
+    "kernel_ns": [
+     124498,
+     104614,
+     127756,
+     103003,
+     114267,
+     148035,
+     166486,
+     97760,
+     110895,
+     87855,
+     355240
+    ],
+    "download_ns": 55908,
+    "total_ns": 1657269
+   },
+   {
+    "upload_ns": 18753,
+    "kernel_ns": [
+     121757,
+     103684,
+     129513,
+     102675,
+     109222,
+     147119,
+     168096,
+     97400,
+     107292,
+     88430,
+     353278
+    ],
+    "download_ns": 54493,
+    "total_ns": 1631533
+   },
+   {
+    "upload_ns": 18620,
+    "kernel_ns": [
+     118618,
+     104863,
+     127136,
+     100406,
+     109189,
+     147012,
+     166267,
+     95028,
+     107250,
+     103457,
+     355914
+    ],
+    "download_ns": 54640,
+    "total_ns": 1638335
+   },
+   {
+    "upload_ns": 18879,
+    "kernel_ns": [
+     122367,
+     102588,
+     126060,
+     100257,
+     113538,
+     147401,
+     164362,
+     92848,
+     108459,
+     87699,
+     363210
+    ],
+    "download_ns": 54364,
+    "total_ns": 1631161
+   },
+   {
+    "upload_ns": 18571,
+    "kernel_ns": [
+     119799,
+     102732,
+     124327,
+     103216,
+     108898,
+     147015,
+     162326,
+     108155,
+     108469,
+     88694,
+     352911
+    ],
+    "download_ns": 54269,
+    "total_ns": 1629117
+   },
+   {
+    "upload_ns": 18277,
+    "kernel_ns": [
+     119140,
+     101486,
+     123699,
+     101136,
+     109685,
+     146279,
+     165578,
+     94835,
+     106792,
+     87139,
+     353285
+    ],
+    "download_ns": 54678,
+    "total_ns": 1611194
+   },
+   {
+    "upload_ns": 18815,
+    "kernel_ns": [
+     119806,
+     101818,
+     126389,
+     101819,
+     110865,
+     148933,
+     169245,
+     117555,
+     131885,
+     99979,
+     362540
+    ],
+    "download_ns": 59613,
+    "total_ns": 1699273
+   },
+   {
+    "upload_ns": 19649,
+    "kernel_ns": [
+     130887,
+     110527,
+     134668,
+     115303,
+     117573,
+     154899,
+     205572,
+     101782,
+     111330,
+     90638,
+     355298
+    ],
+    "download_ns": 57099,
+    "total_ns": 1738092
+   },
+   {
+    "upload_ns": 19242,
+    "kernel_ns": [
+     123495,
+     124392,
+     136310,
+     100659,
+     108854,
+     146040,
+     165807,
+     94923,
+     107225,
+     98177,
+     353826
+    ],
+    "download_ns": 54821,
+    "total_ns": 1663484
+   },
+   {
+    "upload_ns": 17999,
+    "kernel_ns": [
+     119576,
+     102896,
+     126065,
+     100137,
+     123400,
+     151652,
+     168459,
+     98380,
+     113304,
+     93271,
+     362386
+    ],
+    "download_ns": 57283,
+    "total_ns": 1664454
+   },
+   {
+    "upload_ns": 18933,
+    "kernel_ns": [
+     135784,
+     101087,
+     127396,
+     101903,
+     109487,
+     146269,
+     174575,
+     99250,
+     107104,
+     88420,
+     351332
+    ],
+    "download_ns": 54581,
+    "total_ns": 1645989
+   },
+   {
+    "upload_ns": 18428,
+    "kernel_ns": [
+     116532,
+     101483,
+     135713,
+     99926,
+     107282,
+     195751,
+     171769,
+     95820,
+     109630,
+     97778,
+     352978
+    ],
+    "download_ns": 55906,
+    "total_ns": 1689398
+   },
+   {
+    "upload_ns": 18958,
+    "kernel_ns": [
+     120042,
+     102847,
+     126178,
+     100579,
+     118129,
+     146032,
+     167058,
+     95094,
+     108383,
+     87057,
+     367928
+    ],
+    "download_ns": 55953,
+    "total_ns": 1643395
+   },
+   {
+    "upload_ns": 18862,
+    "kernel_ns": [
+     121297,
+     102911,
+     124898,
+     109963,
+     109468,
+     144460,
+     162760,
+     98061,
+     106516,
+     87289,
+     353183
+    ],
+    "download_ns": 55537,
+    "total_ns": 1637048
+   },
+   {
+    "upload_ns": 18979,
+    "kernel_ns": [
+     117006,
+     100520,
+     125736,
+     102487,
+     106795,
+     147009,
+     169079,
+     94496,
+     107825,
+     86052,
+     351783
+    ],
+    "download_ns": 54435,
+    "total_ns": 1611483
+   },
+   {
+    "upload_ns": 17958,
+    "kernel_ns": [
+     118754,
+     101700,
+     125605,
+     100290,
+     107870,
+     145838,
+     164373,
+     97171,
+     109061,
+     90522,
+     354388
+    ],
+    "download_ns": 56894,
+    "total_ns": 1620688
+   },
+   {
+    "upload_ns": 18621,
+    "kernel_ns": [
+     127289,
+     103973,
+     144626,
+     101880,
+     109653,
+     145855,
+     164765,
+     95342,
+     118292,
+     87617,
+     355068
+    ],
+    "download_ns": 54495,
+    "total_ns": 1656795
+   },
+   {
+    "upload_ns": 50837,
+    "kernel_ns": [
+     211542,
+     120083,
+     136686,
+     148345,
+     119199,
+     153174,
+     169614,
+     99224,
+     111501,
+     89626,
+     356397
+    ],
+    "download_ns": 57036,
+    "total_ns": 1855678
+   }
+  ]
+ },
+ "declare_memcheck": true,
+ "ok": false,
+ "error": "Traceback (most recent call last):\n  File \"/kaggle/src/script.py\", line 416, in main\n    gpu_step(\"declare\", command, timeout=900)\n    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/kaggle/src/script.py\", line 329, in gpu_step\n    run(name, command, SOURCE, build_env, timeout=timeout)\n    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/kaggle/src/script.py\", line 137, in run\n    raise RuntimeError(f\"{name} failed:\\n{output[-8000:]}\")\nRuntimeError: declare failed:\n [0x964014] in hearth-bench\n========= \n========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to \"unspecified launch failure\" on CUDA API call to cuMemFree_v2.\n=========     Saved host backtrace up to driver entry point at error\n=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtNtCs6CzA139IhX9_10hearth_abi2pp6worker9WorkerOpsENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x97e2c7] in hearth-bench\n=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend11declare_gpu6TablesECs8HwsTeWXar4_12hearth_bench [0x936724] in hearth-bench\n=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d39c] in hearth-bench\n=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench\n=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench\n=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench\n=========         Host Frame: main [0x964014] in hearth-bench\n========= \n========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to \"unspecified launch failure\" on CUDA API call to cuMemFree_v2.\n=========     Saved host backtrace up to driver entry point at error\n=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtNtCs6CzA139IhX9_10hearth_abi2pp6worker9WorkerOpsENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x97e2c7] in hearth-bench\n=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend11declare_gpu6TablesECs8HwsTeWXar4_12hearth_bench [0x936745] in hearth-bench\n=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d39c] in hearth-bench\n=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench\n=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench\n=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench\n=========         Host Frame: main [0x964014] in hearth-bench\n========= \n========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to \"unspecified launch failure\" on CUDA API call to cuMemFree_v2.\n=========     Saved host backtrace up to driver entry point at error\n=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtNtCs6CzA139IhX9_10hearth_abi2pp6worker9WorkerOpsENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x97e2c7] in hearth-bench\n=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend11declare_gpu6TablesECs8HwsTeWXar4_12hearth_bench [0x936766] in hearth-bench\n=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d39c] in hearth-bench\n=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench\n=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench\n=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench\n=========         Host Frame: main [0x964014] in hearth-bench\n========= \n========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to \"unspecified launch failure\" on CUDA API call to cuMemFree_v2.\n=========     Saved host backtrace up to driver entry point at error\n=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtNtCs6CzA139IhX9_10hearth_abi2pp6worker9WorkerOpsENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x97e2c7] in hearth-bench\n=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend11declare_gpu6TablesECs8HwsTeWXar4_12hearth_bench [0x936787] in hearth-bench\n=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d39c] in hearth-bench\n=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench\n=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench\n=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench\n=========         Host Frame: main [0x964014] in hearth-bench\n========= \n========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to \"unspecified launch failure\" on CUDA API call to cuModuleUnload.\n=========     Saved host backtrace up to driver entry point at error\n=========         Host Frame: _RNvXsh_CscJVCaRBfu9p_10hearth_gpuNtB5_6ModuleNtNtNtCs94eATGASGt5_4core3ops4drop4Drop4drop [0x9fa002] in hearth-bench\n=========         Host Frame: _RNvMsn_NtNtCshFfFXSTVTi9_5alloc3rcs3arcINtB5_3ArcNtCscJVCaRBfu9p_10hearth_gpu6ModuleE9drop_slowCs4WPrlin96cy_15hearth_frontend [0x9e9844] in hearth-bench\n=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d3b8] in hearth-bench\n=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench\n=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench\n=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench\n=========         Host Frame: main [0x964014] in hearth-bench\n========= \n{\n  \"schema\": 1,\n  \"path\": \"/tmp/hearth/tests/data/macros.c\",\n  \"tokens\": 247,\n  \"declarations\": 23,\n  \"records\": 119,\n  \"host_ns\": 35204,\n  \"typedef_launches\": 0,\n  \"typedef_names\": 0,\n  \"kernels\": [\n    \"hearth_declare_typedefs\",\n    \"hearth_declare_count\",\n    \"hearth_declare_write\"\n  ],\n  \"clock\": {\n    \"policy\": \"any\",\n    \"settled_mhz\": 960,\n    \"waited_ms\": 0,\n    \"first\": [\n      960,\n      1590\n    ],\n    \"steady\": [\n      1590,\n      1590\n    ]\n  },\n  \"ok\": false,\n  \"differences\": [\n    \"reading 0: cuCtxSynchronize failed: CUDA_ERROR_LAUNCH_FAILED (719)\",\n    \"reading 1: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)\",\n    \"reading 2: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)\",\n    \"reading 3: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)\",\n    \"reading 4: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)\",\n    \"reading 5: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)\",\n    \"reading 6: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)\",\n    \"reading 7: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)\",\n    \"reading 8: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)\",\n    \"reading 9: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)\",\n    \"reading 10: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)\",\n    \"reading 11: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)\",\n    \"reading 12: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)\",\n    \"reading 13: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)\",\n    \"reading 14: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)\",\n    \"reading 15: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)\"\n  ],\n  \"calls\": []\n}\n========= Target application returned an error\n========= ERROR SUMMARY: 65 errors\n\n",
+ "wall_seconds": 336.7
+}

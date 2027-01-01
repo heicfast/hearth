@@ -110,6 +110,11 @@ pub struct Unit<'a> {
     /// The expression nodes read while binding, and their arguments.
     pub exprs: Vec<Expr>,
     pub args: Vec<u32>,
+    /// The statements of the function bodies read, each with the statement after it in
+    /// its block, and the declarations among them.
+    pub stmts: Vec<hearth_abi::body::Stmt>,
+    pub next_stmt: Vec<u32>,
+    pub body_declarations: Vec<Declaration>,
 }
 
 macro_rules! push {
@@ -214,7 +219,52 @@ impl hearth_abi::expr::Context for Unit<'_> {
     }
 }
 
+impl hearth_abi::body::Context for Unit<'_> {
+    fn push_stmt(&mut self, stmt: hearth_abi::body::Stmt) -> Result<u32, hearth_abi::body::BodyError> {
+        let index = self.stmts.len() as u32;
+        self.stmts.push(stmt);
+        self.next_stmt.push(hearth_abi::body::NO_STMT);
+        Ok(index)
+    }
+
+    fn set_stmt_next(&mut self, at: u32, next: u32) -> Result<(), hearth_abi::body::BodyError> {
+        self.next_stmt[at as usize] = next;
+        Ok(())
+    }
+
+    fn push_declaration(&mut self, declaration: Declaration) -> Result<u32, hearth_abi::body::BodyError> {
+        // A typedef the block declares is a type name to the statements after it.
+        if declaration.specs != NO_NODE
+            && self.records.specifiers[declaration.specs as usize].storage & hearth_abi::declare::TYPEDEF != 0
+        {
+            for init in &self.records.init_declarators
+                [declaration.declarators.start as usize..declaration.declarators.end as usize]
+            {
+                let name = self.records.declarators[init.declarator as usize].name;
+                if name != NO_NAME {
+                    self.bound.insert(name, u32::MAX);
+                }
+            }
+        }
+        let index = self.body_declarations.len() as u32;
+        self.body_declarations.push(declaration);
+        Ok(index)
+    }
+
+    fn stmt_tokens(&self, at: u32) -> Span {
+        self.stmts[at as usize].tokens()
+    }
+}
+
 impl<'a> Unit<'a> {
+    /// Reads the body of the function definition whose declaration is `which`, whose
+    /// `{` the index placed at `body`: its statements and expressions into the unit's
+    /// tables. The typedef names the body declares are the grammar's from there on.
+    pub fn read_body(&mut self, body: u32, close: u32) -> Result<u32, hearth_abi::body::BodyError> {
+        let mut parser = hearth_abi::body::Parser::new(self, Span { start: body, end: close + 1 });
+        parser.function()
+    }
+
     /// An empty unit over the tokens, whose spellings lie in `sources` by file, or in
     /// the walk's `arena` when the expansion produced them.
     pub fn new(tokens: &'a [PpToken], sources: &'a [&'a [u8]], arena: &'a [u8]) -> Self {
@@ -240,6 +290,9 @@ impl<'a> Unit<'a> {
             symbol_at: HashMap::new(),
             exprs: Vec::new(),
             args: Vec::new(),
+            stmts: Vec::new(),
+            next_stmt: Vec::new(),
+            body_declarations: Vec::new(),
         };
         for token in tokens {
             let spelling = unit_spelling(tokens, sources, arena, token);

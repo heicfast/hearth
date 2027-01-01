@@ -860,6 +860,10 @@ impl<C: Context> Parser<'_, C> {
             return Ok(Initializer { span, braced: true });
         }
         let span = self.expression(&[TokenKind::Comma, TokenKind::Semicolon, TokenKind::RBrace])?;
+        if span.is_empty() {
+            // `= ;`: an initializer without an expression.
+            return Err(self.error(DeclareErrorKind::UnexpectedToken));
+        }
         Ok(Initializer { span, braced: false })
     }
 

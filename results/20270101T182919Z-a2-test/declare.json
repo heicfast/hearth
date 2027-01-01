@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "path": "/tmp/hearth/tests/data/macros.c",
+  "tokens": 247,
+  "declarations": 23,
+  "records": 119,
+  "host_ns": 35204,
+  "typedef_launches": 0,
+  "typedef_names": 0,
+  "kernels": [
+    "hearth_declare_typedefs",
+    "hearth_declare_count",
+    "hearth_declare_write"
+  ],
+  "clock": {
+    "policy": "any",
+    "settled_mhz": 960,
+    "waited_ms": 0,
+    "first": [
+      960,
+      1590
+    ],
+    "steady": [
+      1590,
+      1590
+    ]
+  },
+  "ok": false,
+  "differences": [
+    "reading 0: cuCtxSynchronize failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 1: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 2: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 3: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 4: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 5: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 6: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 7: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 8: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 9: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 10: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 11: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 12: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 13: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 14: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 15: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)"
+  ],
+  "calls": []
+}

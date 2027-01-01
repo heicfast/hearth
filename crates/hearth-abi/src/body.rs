@@ -1,0 +1,570 @@
+//! The statements of a function body: the grammar that reads them into a statement
+//! table around the expression nodes of `hearth_abi::expr` and the declaration records
+//! of `hearth_abi::declare`.
+//!
+//! A statement is a compound statement, a declaration, an expression statement, one of
+//! the selections and loops of C99 with its operands, a `switch` case, a jump, a label,
+//! an empty statement or inline assembly kept as its tokens. The statements of a block
+//! form a list through [`Context::set_stmt_next`], so that a block needs no count of
+//! its statements before they are read. Each statement records the tokens it was read
+//! from.
+//!
+//! The parser climbs by precedence through the expression grammar and recurses only
+//! into what the tokens balance — the statements nested in a statement — and bounds
+//! that nesting ([`MAX_DEPTH`]).
+
+use crate::TokenKind;
+use crate::declare::{self, Declaration, DeclareErrorKind};
+use crate::expr::{self, ExprErrorKind, ExprParser};
+
+/// The statement no statement follows in a block.
+pub const NO_STMT: u32 = u32::MAX;
+
+const ASM: u64 = crate::pp::expand::name_hash(b"asm");
+const ASM_GNU: u64 = crate::pp::expand::name_hash(b"__asm__");
+const ASM_SHORT: u64 = crate::pp::expand::name_hash(b"__asm");
+/// The most statements nested in statements.
+pub const MAX_DEPTH: u32 = 256;
+
+/// A statement of a function body. Its expressions are nodes of the expression table;
+/// its statements, when it has them, are other statements of the table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stmt {
+    /// `{ ... }`: the statements between the braces, the first of them and the rest
+    /// through each one's next; [`NO_STMT`] for an empty block.
+    Compound {
+        first: u32,
+        tokens: declare::Span,
+    },
+    /// An expression statement: the expression's root.
+    Expr {
+        root: u32,
+        tokens: declare::Span,
+    },
+    /// A declaration among the statements: its record in the declaration table.
+    Decl {
+        declaration: u32,
+        tokens: declare::Span,
+    },
+    If {
+        cond: u32,
+        then: u32,
+        otherwise: Option<u32>,
+        tokens: declare::Span,
+    },
+    While {
+        cond: u32,
+        body: u32,
+        tokens: declare::Span,
+    },
+    DoWhile {
+        body: u32,
+        cond: u32,
+        tokens: declare::Span,
+    },
+    For {
+        init: Option<ForInit>,
+        cond: Option<u32>,
+        step: Option<u32>,
+        body: u32,
+        tokens: declare::Span,
+    },
+    Switch {
+        cond: u32,
+        body: u32,
+        tokens: declare::Span,
+    },
+    Case {
+        value: u32,
+        body: u32,
+        tokens: declare::Span,
+    },
+    Default {
+        body: u32,
+        tokens: declare::Span,
+    },
+    Break(declare::Span),
+    Continue(declare::Span),
+    Return {
+        value: Option<u32>,
+        tokens: declare::Span,
+    },
+    Goto(u64, declare::Span),
+    /// A named label and the statement it labels.
+    Label(u64, u32, declare::Span),
+    /// `;`
+    Null(declare::Span),
+    /// `asm(...)` or `__asm__(...)`: its tokens, the parentheses included.
+    Asm(declare::Span),
+}
+
+/// The initial clause of a `for`: a declaration among the statements, or an expression.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ForInit {
+    Decl { declaration: u32, tokens: declare::Span },
+    Expr(u32),
+}
+
+impl Stmt {
+    /// The tokens the statement was read from.
+    pub fn tokens(self) -> declare::Span {
+        match self {
+            Stmt::Compound { tokens, .. }
+            | Stmt::Expr { tokens, .. }
+            | Stmt::Decl { tokens, .. }
+            | Stmt::If { tokens, .. }
+            | Stmt::While { tokens, .. }
+            | Stmt::DoWhile { tokens, .. }
+            | Stmt::For { tokens, .. }
+            | Stmt::Switch { tokens, .. }
+            | Stmt::Case { tokens, .. }
+            | Stmt::Default { tokens, .. }
+            | Stmt::Return { tokens, .. }
+            | Stmt::Break(tokens)
+            | Stmt::Continue(tokens)
+            | Stmt::Goto(_, tokens)
+            | Stmt::Label(_, _, tokens)
+            | Stmt::Null(tokens)
+            | Stmt::Asm(tokens) => tokens,
+        }
+    }
+}
+
+/// What went wrong reading a body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BodyError {
+    pub kind: BodyErrorKind,
+    /// The token the error is at; the body's end when it ran out of tokens.
+    pub at: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BodyErrorKind {
+    /// A token that begins no statement where one must.
+    UnexpectedToken,
+    /// The body's tokens end before the statement is complete.
+    CutShort,
+    /// A parenthesis, bracket or brace without its partner.
+    Unbalanced,
+    /// A `case` or `default` outside a `switch`, a `break` or `continue` outside a loop
+    /// or a `switch`, or a statement after a label that is none.
+    Misplaced,
+    /// An expression the expression grammar could not read.
+    Expression(ExprErrorKind),
+    /// A declaration the declaration grammar could not read.
+    Declaration(DeclareErrorKind),
+    /// Statements nested deeper than [`MAX_DEPTH`].
+    TooDeep,
+    /// A context's table has no room for another record.
+    OutOfStorage,
+}
+
+/// The tables the body grammar reads and writes: the expression grammar's context, with
+/// a table of statements and one of the block declarations.
+pub trait Context: declare::Context + expr::Context {
+    /// Appends a statement and returns its index.
+    fn push_stmt(&mut self, stmt: Stmt) -> Result<u32, BodyError>;
+    /// Makes `next` the statement after `at` in its block.
+    fn set_stmt_next(&mut self, at: u32, next: u32) -> Result<(), BodyError>;
+    /// Appends a block declaration's record and returns its index.
+    fn push_declaration(&mut self, declaration: Declaration) -> Result<u32, BodyError>;
+    /// The tokens the statement `at` was read from.
+    fn stmt_tokens(&self, at: u32) -> declare::Span;
+}
+
+type Read<T> = Result<T, BodyError>;
+
+/// The statement grammar over the tokens of one function body.
+pub struct Parser<'c, C: Context> {
+    context: &'c mut C,
+    at: u32,
+    end: u32,
+    depth: u32,
+    /// Whether the statement being read is within a `switch`, and within a loop.
+    switches: u32,
+    loops: u32,
+}
+
+impl<'c, C: Context> Parser<'c, C> {
+    /// A parser over the tokens `span`, the braces of the body included.
+    pub fn new(context: &'c mut C, span: declare::Span) -> Self {
+        Parser { context, at: span.start, end: span.end, depth: 0, switches: 0, loops: 0 }
+    }
+
+    fn kind(&mut self, at: u32) -> TokenKind {
+        if at < self.end { self.context.kind(at) } else { TokenKind::Semicolon }
+    }
+
+    fn error(&self, kind: BodyErrorKind, at: u32) -> BodyError {
+        BodyError { kind, at: at.min(self.end) }
+    }
+
+    fn take(&mut self, kind: TokenKind) -> bool {
+        if self.kind(self.at) == kind && self.at < self.end {
+            self.at += 1;
+            return true;
+        }
+        false
+    }
+
+    /// Takes the token `close`, which must be the parser's; the tokens ending first is
+    /// a cut-short.
+    fn close(&mut self, close: TokenKind) -> Read<()> {
+        if self.at >= self.end {
+            return Err(self.error(BodyErrorKind::CutShort, self.at));
+        }
+        if !self.take(close) {
+            return Err(self.error(BodyErrorKind::Unbalanced, self.at));
+        }
+        Ok(())
+    }
+
+    /// Whether the token `at` begins a declaration: a storage class, a type, an
+    /// attribute, `_Alignas`, `typedef`, or a typedef's name.
+    fn begins_declaration(&mut self, at: u32) -> bool {
+        match self.kind(at) {
+            TokenKind::Typedef | TokenKind::Extern | TokenKind::Static | TokenKind::Auto | TokenKind::Register => true,
+            _ => {
+                let mut declarations =
+                    declare::Parser::new(&mut *self.context, declare::Span { start: at, end: self.end });
+                declarations.begins_type(at)
+            }
+        }
+    }
+
+    /// Reads the body whole: its compound statement, which the parser returns.
+    pub fn function(&mut self) -> Read<u32> {
+        let body = self.compound()?;
+        if self.at < self.end {
+            return Err(self.error(BodyErrorKind::UnexpectedToken, self.at));
+        }
+        Ok(body)
+    }
+
+    /// A declaration at the parser's position, read by the declaration grammar; the
+    /// parser stands past its `;`.
+    fn declaration(&mut self) -> Read<Declaration> {
+        let end = self.end;
+        let mut declarations = declare::Parser::new(&mut *self.context, declare::Span { start: self.at, end });
+        let found = declarations.declaration();
+        self.at = declarations.position();
+        found.map_err(|found| self.error(BodyErrorKind::Declaration(found.kind), found.at))
+    }
+
+    /// A compound statement at the parser's position.
+    fn compound(&mut self) -> Read<u32> {
+        let open = self.at;
+        if !self.take(TokenKind::LBrace) {
+            return Err(self.error(BodyErrorKind::UnexpectedToken, open));
+        }
+        self.enter()?;
+        let mut first = NO_STMT;
+        let mut last = NO_STMT;
+        while self.at < self.end && self.kind(self.at) != TokenKind::RBrace {
+            let statement = self.statement()?;
+            if last == NO_STMT {
+                first = statement;
+            } else {
+                self.context.set_stmt_next(last, statement).map_err(|found| self.error(found.kind, found.at))?;
+            }
+            last = statement;
+        }
+        self.close(TokenKind::RBrace)?;
+        self.leave();
+        self.context
+            .push_stmt(Stmt::Compound { first, tokens: declare::Span { start: open, end: self.at } })
+            .map_err(|found| self.error(found.kind, found.at))
+    }
+
+    /// A statement at the parser's position.
+    fn statement(&mut self) -> Read<u32> {
+        let start = self.at;
+        if self.depth == MAX_DEPTH {
+            return Err(self.error(BodyErrorKind::TooDeep, start));
+        }
+        if self.kind(start) == TokenKind::LBrace {
+            return self.compound();
+        }
+        if self.begins_declaration(start) {
+            let found = self.declaration()?;
+            let declaration = self.context.push_declaration(found).map_err(|found| self.error(found.kind, found.at))?;
+            let tokens = declare::Span { start, end: self.at };
+            return self
+                .context
+                .push_stmt(Stmt::Decl { declaration, tokens })
+                .map_err(|found| self.error(found.kind, found.at));
+        }
+        if self.kind(start) == TokenKind::Identifier && self.kind(start + 1) == TokenKind::Colon {
+            let name = self.context.name(start);
+            self.at += 2;
+            let labeled = self.statement()?;
+            let tokens = declare::Span { start, end: self.stmt_end(labeled) };
+            return self
+                .context
+                .push_stmt(Stmt::Label(name, labeled, tokens))
+                .map_err(|found| self.error(found.kind, found.at));
+        }
+        if matches!(self.kind(start), TokenKind::Case | TokenKind::Default) {
+            return self.case();
+        }
+        let stmt = match self.kind(start) {
+            TokenKind::If => return self.if_statement(),
+            TokenKind::While => return self.while_statement(),
+            TokenKind::Do => return self.do_while(),
+            TokenKind::For => return self.for_statement(),
+            TokenKind::Switch => return self.switch_statement(),
+            TokenKind::Break => {
+                if self.switches == 0 && self.loops == 0 {
+                    return Err(self.error(BodyErrorKind::Misplaced, start));
+                }
+                self.at += 1;
+                self.close(TokenKind::Semicolon)?;
+                Stmt::Break(declare::Span { start, end: self.at })
+            }
+            TokenKind::Continue => {
+                if self.loops == 0 {
+                    return Err(self.error(BodyErrorKind::Misplaced, start));
+                }
+                self.at += 1;
+                self.close(TokenKind::Semicolon)?;
+                Stmt::Continue(declare::Span { start, end: self.at })
+            }
+            TokenKind::Return => {
+                self.at += 1;
+                let value = if self.kind(self.at) == TokenKind::Semicolon {
+                    None
+                } else {
+                    Some(self.expression(TokenKind::Semicolon)?)
+                };
+                self.close(TokenKind::Semicolon)?;
+                Stmt::Return { value, tokens: declare::Span { start, end: self.at } }
+            }
+            TokenKind::Goto => {
+                if self.kind(self.at + 1) != TokenKind::Identifier {
+                    return Err(self.error(BodyErrorKind::UnexpectedToken, self.at + 1));
+                }
+                let name = self.context.name(self.at + 1);
+                self.at += 2;
+                self.close(TokenKind::Semicolon)?;
+                Stmt::Goto(name, declare::Span { start, end: self.at })
+            }
+            TokenKind::Semicolon => {
+                self.at += 1;
+                Stmt::Null(declare::Span { start, end: self.at })
+            }
+            TokenKind::Identifier if matches!(self.context.name(start), ASM | ASM_GNU | ASM_SHORT) => {
+                return self.assembly();
+            }
+            _ => {
+                let root = self.expression(TokenKind::Semicolon)?;
+                self.close(TokenKind::Semicolon)?;
+                Stmt::Expr { root, tokens: declare::Span { start, end: self.at } }
+            }
+        };
+        self.context.push_stmt(stmt).map_err(|found| self.error(found.kind, found.at))
+    }
+
+    /// The token after the statement `at`, from its own tokens.
+    fn stmt_end(&self, at: u32) -> u32 {
+        self.context.stmt_tokens(at).end
+    }
+
+    /// Reads an expression up to `stop`, which the parser stands at afterwards.
+    fn expression(&mut self, stop: TokenKind) -> Read<u32> {
+        let start = self.at;
+        // The expression's tokens end at the stop, outside every bracket.
+        let mut depth = 0u32;
+        let mut at = start;
+        while at < self.end {
+            match self.kind(at) {
+                _ if depth == 0 && self.kind(at) == stop => break,
+                TokenKind::LParen | TokenKind::LBracket | TokenKind::LBrace => depth += 1,
+                TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            at += 1;
+        }
+        if depth != 0 || at >= self.end {
+            return Err(self.error(BodyErrorKind::CutShort, at));
+        }
+        let mut expressions = ExprParser::new(&mut *self.context, declare::Span { start, end: at });
+        let root =
+            expressions.expression().map_err(|found| self.error(BodyErrorKind::Expression(found.kind), found.at))?;
+        self.at = at;
+        Ok(root)
+    }
+
+    /// The balanced parenthesis group at the parser's position, and the expression in it.
+    fn parenthesized(&mut self) -> Read<u32> {
+        if !self.take(TokenKind::LParen) {
+            return Err(self.error(BodyErrorKind::Unbalanced, self.at));
+        }
+        let root = self.expression(TokenKind::RParen)?;
+        self.close(TokenKind::RParen)?;
+        Ok(root)
+    }
+
+    fn if_statement(&mut self) -> Read<u32> {
+        let start = self.at;
+        self.at += 1;
+        let cond = self.parenthesized()?;
+        let then = self.statement()?;
+        let otherwise = if self.take(TokenKind::Else) { Some(self.statement()?) } else { None };
+        let end = otherwise.map_or_else(|| self.stmt_end(then), |statement| self.stmt_end(statement));
+        self.context
+            .push_stmt(Stmt::If { cond, then, otherwise, tokens: declare::Span { start, end } })
+            .map_err(|found| self.error(found.kind, found.at))
+    }
+
+    fn while_statement(&mut self) -> Read<u32> {
+        let start = self.at;
+        self.at += 1;
+        let cond = self.parenthesized()?;
+        self.enter_loop();
+        let body = self.statement()?;
+        self.leave_loop();
+        let end = self.stmt_end(body);
+        self.context
+            .push_stmt(Stmt::While { cond, body, tokens: declare::Span { start, end } })
+            .map_err(|found| self.error(found.kind, found.at))
+    }
+
+    fn do_while(&mut self) -> Read<u32> {
+        let start = self.at;
+        self.at += 1;
+        self.enter_loop();
+        let body = self.statement()?;
+        self.leave_loop();
+        if self.kind(self.at) != TokenKind::While {
+            return Err(self.error(BodyErrorKind::UnexpectedToken, self.at));
+        }
+        self.at += 1;
+        let cond = self.parenthesized()?;
+        self.close(TokenKind::Semicolon)?;
+        self.context
+            .push_stmt(Stmt::DoWhile { body, cond, tokens: declare::Span { start, end: self.at } })
+            .map_err(|found| self.error(found.kind, found.at))
+    }
+
+    fn for_statement(&mut self) -> Read<u32> {
+        let start = self.at;
+        self.at += 1;
+        if !self.take(TokenKind::LParen) {
+            return Err(self.error(BodyErrorKind::Unbalanced, self.at));
+        }
+        // The initial clause: a declaration (which reads its own `;`), or an expression
+        // and `;`, or `;` alone.
+        let init = if self.kind(self.at) == TokenKind::Semicolon {
+            self.close(TokenKind::Semicolon)?;
+            None
+        } else if self.begins_declaration(self.at) {
+            let start = self.at;
+            let found = self.declaration()?;
+            let declaration = self.context.push_declaration(found).map_err(|found| self.error(found.kind, found.at))?;
+            Some(ForInit::Decl { declaration, tokens: declare::Span { start, end: self.at } })
+        } else {
+            let init = self.expression(TokenKind::Semicolon)?;
+            self.close(TokenKind::Semicolon)?;
+            Some(ForInit::Expr(init))
+        };
+        let cond = if self.kind(self.at) == TokenKind::Semicolon {
+            None
+        } else {
+            Some(self.expression(TokenKind::Semicolon)?)
+        };
+        self.close(TokenKind::Semicolon)?;
+        let step =
+            if self.kind(self.at) == TokenKind::RParen { None } else { Some(self.expression(TokenKind::RParen)?) };
+        self.close(TokenKind::RParen)?;
+        self.enter_loop();
+        let body = self.statement()?;
+        self.leave_loop();
+        let end = self.stmt_end(body);
+        self.context
+            .push_stmt(Stmt::For { init, cond, step, body, tokens: declare::Span { start, end } })
+            .map_err(|found| self.error(found.kind, found.at))
+    }
+
+    fn switch_statement(&mut self) -> Read<u32> {
+        let start = self.at;
+        self.at += 1;
+        let cond = self.parenthesized()?;
+        self.switches += 1;
+        let body = self.statement()?;
+        self.switches -= 1;
+        let end = self.stmt_end(body);
+        self.context
+            .push_stmt(Stmt::Switch { cond, body, tokens: declare::Span { start, end } })
+            .map_err(|found| self.error(found.kind, found.at))
+    }
+
+    fn case(&mut self) -> Read<u32> {
+        let start = self.at;
+        if self.switches == 0 {
+            return Err(self.error(BodyErrorKind::Misplaced, start));
+        }
+        let stmt = if self.take(TokenKind::Case) {
+            let value = self.expression(TokenKind::Colon)?;
+            self.close(TokenKind::Colon)?;
+            let body = self.statement()?;
+            let end = self.stmt_end(body);
+            Stmt::Case { value, body, tokens: declare::Span { start, end } }
+        } else {
+            self.at += 1;
+            self.close(TokenKind::Colon)?;
+            let body = self.statement()?;
+            let end = self.stmt_end(body);
+            Stmt::Default { body, tokens: declare::Span { start, end } }
+        };
+        self.context.push_stmt(stmt).map_err(|found| self.error(found.kind, found.at))
+    }
+
+    /// `asm(...)`, `__asm__(...)` or `__asm(...)`: the balanced group, kept as tokens.
+    fn assembly(&mut self) -> Read<u32> {
+        let start = self.at;
+        self.at += 1;
+        // Qualifiers may stand before the parentheses: `__asm__ volatile (...)`.
+        while matches!(self.kind(self.at), TokenKind::Volatile | TokenKind::Inline | TokenKind::Goto) {
+            self.at += 1;
+        }
+        if !self.take(TokenKind::LParen) {
+            return Err(self.error(BodyErrorKind::Unbalanced, self.at));
+        }
+        let mut depth = 1u32;
+        while depth > 0 {
+            if self.at >= self.end {
+                return Err(self.error(BodyErrorKind::CutShort, self.at));
+            }
+            match self.kind(self.at) {
+                TokenKind::LParen => depth += 1,
+                TokenKind::RParen => depth -= 1,
+                _ => {}
+            }
+            self.at += 1;
+        }
+        self.close(TokenKind::Semicolon)?;
+        self.context
+            .push_stmt(Stmt::Asm(declare::Span { start, end: self.at }))
+            .map_err(|found| self.error(found.kind, found.at))
+    }
+
+    fn enter(&mut self) -> Read<()> {
+        if self.depth == MAX_DEPTH {
+            return Err(self.error(BodyErrorKind::TooDeep, self.at));
+        }
+        self.depth += 1;
+        Ok(())
+    }
+
+    fn leave(&mut self) {
+        self.depth -= 1;
+    }
+
+    fn enter_loop(&mut self) {
+        self.loops += 1;
+    }
+
+    fn leave_loop(&mut self) {
+        self.loops -= 1;
+    }
+}

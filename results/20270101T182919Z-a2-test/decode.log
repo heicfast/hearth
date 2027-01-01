@@ -1,0 +1,91 @@
+{
+  "schema": 1,
+  "files": [
+    {
+      "path": "tests/data/boundary.c",
+      "bytes": 4065,
+      "directives": 3
+    },
+    {
+      "path": "tests/data/boundary_offsets.c",
+      "bytes": 67752,
+      "directives": 32
+    },
+    {
+      "path": "tests/data/comments_literals.c",
+      "bytes": 4880,
+      "directives": 0
+    },
+    {
+      "path": "tests/data/whitespace_runs.c",
+      "bytes": 11303,
+      "directives": 0
+    }
+  ],
+  "directives": 35,
+  "differences": [],
+  "difference_count": 0,
+  "lex_ns": {
+    "upload_ns": 165042,
+    "lex_ns": 0,
+    "decode_ns": 0,
+    "decode_kernels_ns": 0,
+    "decode_download_ns": 0,
+    "plan_ns": 0,
+    "tables_ns": 0,
+    "slab_ns": 0,
+    "lexed_ns": 0,
+    "marks_ns": 0,
+    "kernels_ns": 684529,
+    "download_ns": 49387,
+    "total_ns": 899363
+  },
+  "decode_ns": {
+    "upload_ns": 0,
+    "lex_ns": 0,
+    "decode_ns": 0,
+    "decode_kernels_ns": 30697,
+    "decode_download_ns": 55384,
+    "plan_ns": 0,
+    "tables_ns": 0,
+    "slab_ns": 0,
+    "lexed_ns": 0,
+    "marks_ns": 0,
+    "kernels_ns": 30697,
+    "download_ns": 55427,
+    "total_ns": 100711
+  },
+  "hashes_head": [
+    307,
+    332,
+    340,
+    1133,
+    1134,
+    1135,
+    1136,
+    1137,
+    1138,
+    1139,
+    1140,
+    1141,
+    1142,
+    1143,
+    1144,
+    1145
+  ],
+  "block_counts": [
+    0,
+    3,
+    0,
+    0,
+    32,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "ok": true
+}

@@ -104,6 +104,12 @@ pub enum Expr {
     Compound(u32, u32, Span),
     /// A statement expression, `({ ... })`: the tokens between the parentheses.
     StmtExpr(Span),
+    /// `__builtin_va_arg(list, type)`: the list's expression, and the type's
+    /// specifier list and abstract declarator.
+    VaArg(u32, u32, u32),
+    /// `__builtin_offsetof(type, member)`: the type's specifier list and abstract
+    /// declarator, and the member designator's tokens.
+    Offsetof(u32, u32, Span),
 }
 
 /// The most parentheses, brackets and braces an expression may be nested in.
@@ -410,6 +416,8 @@ pub fn floating(spelling: &[u8]) -> Option<(f64, TypeKind)> {
 }
 
 const ALIGNOF: u64 = name_hash(b"_Alignof");
+const VA_ARG: u64 = name_hash(b"__builtin_va_arg");
+const OFFSETOF: u64 = name_hash(b"__builtin_offsetof");
 const ALIGNOF_GNU: u64 = name_hash(b"__alignof__");
 const ALIGNOF_GNU2: u64 = name_hash(b"__alignof");
 
@@ -694,19 +702,22 @@ impl<'c, C: Context> ExprParser<'c, C> {
             return Err(self.error(ExprErrorKind::CutShort));
         }
         let here = self.here();
-        let single = match here {
+        match here {
             TokenKind::Number => {
                 let spelling = self.context.spelling(self.at);
                 let node = if is_float(spelling) { Expr::Float(self.one()) } else { Expr::Int(self.one()) };
-                return self.put(node);
+                self.put(node)
             }
-            TokenKind::CharLiteral => Expr::Char(self.one()),
+            TokenKind::CharLiteral => {
+                let tokens = self.one();
+                self.put(Expr::Char(tokens))
+            }
             TokenKind::StringLiteral => {
                 let start = self.at;
                 while self.here() == TokenKind::StringLiteral {
                     self.at += 1;
                 }
-                return self.put(Expr::Str(Span { start, end: self.at }));
+                self.put(Expr::Str(Span { start, end: self.at }))
             }
             TokenKind::Identifier => {
                 let name = self.context.name(self.at);
@@ -714,11 +725,14 @@ impl<'c, C: Context> ExprParser<'c, C> {
                 if name == ALIGNOF || name == ALIGNOF_GNU || name == ALIGNOF_GNU2 {
                     return self.sizeof_or_alignof(false);
                 }
-                return self.put(Expr::Ident(name));
+                if name == VA_ARG || name == OFFSETOF {
+                    return self.builtin_two(name);
+                }
+                self.put(Expr::Ident(name))
             }
             TokenKind::Sizeof => {
                 self.at += 1;
-                return self.sizeof_or_alignof(true);
+                self.sizeof_or_alignof(true)
             }
             TokenKind::LParen => {
                 self.at += 1;
@@ -732,12 +746,45 @@ impl<'c, C: Context> ExprParser<'c, C> {
                 let inner = self.comma()?;
                 self.close(TokenKind::RParen)?;
                 self.leave();
-                return Ok(inner);
+                Ok(inner)
             }
-            _ => return Err(self.error(ExprErrorKind::NoOperand)),
+            _ => Err(self.error(ExprErrorKind::NoOperand)),
+        }
+    }
+
+    /// `__builtin_va_arg(list, type)`, whose first operand is an expression, or
+    /// `__builtin_offsetof(type, member)`, whose first operand is a type name; the
+    /// parser stands past the identifier.
+    fn builtin_two(&mut self, name: u64) -> Parsed<u32> {
+        self.enter()?;
+        self.close(TokenKind::LParen)?;
+        let found = if name == VA_ARG {
+            let list = self.assignment()?;
+            self.close(TokenKind::Comma)?;
+            let (specs, declarator) = self.type_name()?;
+            self.close(TokenKind::RParen)?;
+            self.leave();
+            self.put(Expr::VaArg(list, specs, declarator))?
+        } else {
+            let (specs, declarator) = self.type_name()?;
+            self.close(TokenKind::Comma)?;
+            // The member designator: names, `.` and `[...]` up to the parenthesis.
+            let start = self.at;
+            let mut depth = 0u32;
+            while self.at < self.end && !(depth == 0 && self.here() == TokenKind::RParen) {
+                match self.here() {
+                    TokenKind::LBracket => depth += 1,
+                    TokenKind::RBracket => depth = depth.saturating_sub(1),
+                    _ => {}
+                }
+                self.at += 1;
+            }
+            let designator = Span { start, end: self.at };
+            self.close(TokenKind::RParen)?;
+            self.leave();
+            self.put(Expr::Offsetof(specs, declarator, designator))?
         };
-        self.at += 1;
-        self.put(single)
+        Ok(found)
     }
 
     /// The span of the token at the parser's position, which it takes.
@@ -750,7 +797,10 @@ impl<'c, C: Context> ExprParser<'c, C> {
     /// `sizeof` or `_Alignof`, the keyword behind the parser, applied to a type in
     /// parentheses or to a unary expression.
     fn sizeof_or_alignof(&mut self, sizeof: bool) -> Parsed<u32> {
-        if self.take(TokenKind::LParen) && self.begins_type(self.at) {
+        // The parenthesis is taken only when a type follows it: `sizeof(expr)` is a
+        // unary expression, which reads its own parentheses.
+        if self.here() == TokenKind::LParen && self.begins_type(self.at + 1) {
+            self.at += 1;
             let (specs, declarator) = self.type_name()?;
             self.close(TokenKind::RParen)?;
             return self.put(if sizeof {

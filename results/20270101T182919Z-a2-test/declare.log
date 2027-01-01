@@ -1,0 +1,817 @@
+========= COMPUTE-SANITIZER
+========= Stack overflow
+=========     at $hearth_declare_typedefs$_RNvMs3_NtCsj8LGxe0dliP_10hearth_abi7declareINtB5_6ParserNtNtCs3cmsot87RP9_13hearth_device7declare10TypedefingE10specifiersBW_+0x77770
+=========     by thread (0,0,0) in block (0,0,0)
+=========         Device Frame: hearth_declare_typedefs+0x9550
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x9fbac5] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer6launch [0x9bffb0] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c1294] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94a855] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Stack overflow
+=========     at $hearth_declare_typedefs$_RNvMs3_NtCsj8LGxe0dliP_10hearth_abi7declareINtB5_6ParserNtNtCs3cmsot87RP9_13hearth_device7declare10TypedefingE10specifiersBW_+0x77770
+=========     by thread (1,0,0) in block (0,0,0)
+=========         Device Frame: hearth_declare_typedefs+0x9550
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x9fbac5] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer6launch [0x9bffb0] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c1294] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94a855] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Stack overflow
+=========     at $hearth_declare_typedefs$_RNvMs3_NtCsj8LGxe0dliP_10hearth_abi7declareINtB5_6ParserNtNtCs3cmsot87RP9_13hearth_device7declare10TypedefingE10specifiersBW_+0x77770
+=========     by thread (2,0,0) in block (0,0,0)
+=========         Device Frame: hearth_declare_typedefs+0x9550
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x9fbac5] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer6launch [0x9bffb0] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c1294] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94a855] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Stack overflow
+=========     at $hearth_declare_typedefs$_RNvMs3_NtCsj8LGxe0dliP_10hearth_abi7declareINtB5_6ParserNtNtCs3cmsot87RP9_13hearth_device7declare10TypedefingE10specifiersBW_+0x77770
+=========     by thread (3,0,0) in block (0,0,0)
+=========         Device Frame: hearth_declare_typedefs+0x9550
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x9fbac5] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer6launch [0x9bffb0] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c1294] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94a855] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Stack overflow
+=========     at $hearth_declare_typedefs$_RNvMs3_NtCsj8LGxe0dliP_10hearth_abi7declareINtB5_6ParserNtNtCs3cmsot87RP9_13hearth_device7declare10TypedefingE10specifiersBW_+0x77770
+=========     by thread (4,0,0) in block (0,0,0)
+=========         Device Frame: hearth_declare_typedefs+0x9550
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x9fbac5] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer6launch [0x9bffb0] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c1294] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94a855] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Stack overflow
+=========     at $hearth_declare_typedefs$_RNvMs3_NtCsj8LGxe0dliP_10hearth_abi7declareINtB5_6ParserNtNtCs3cmsot87RP9_13hearth_device7declare10TypedefingE10specifiersBW_+0x77770
+=========     by thread (5,0,0) in block (0,0,0)
+=========         Device Frame: hearth_declare_typedefs+0x9550
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x9fbac5] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer6launch [0x9bffb0] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c1294] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94a855] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Stack overflow
+=========     at $hearth_declare_typedefs$_RNvMs3_NtCsj8LGxe0dliP_10hearth_abi7declareINtB5_6ParserNtNtCs3cmsot87RP9_13hearth_device7declare10TypedefingE10specifiersBW_+0x77770
+=========     by thread (6,0,0) in block (0,0,0)
+=========         Device Frame: hearth_declare_typedefs+0x9550
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x9fbac5] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer6launch [0x9bffb0] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c1294] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94a855] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Stack overflow
+=========     at $hearth_declare_typedefs$_RNvMs3_NtCsj8LGxe0dliP_10hearth_abi7declareINtB5_6ParserNtNtCs3cmsot87RP9_13hearth_device7declare10TypedefingE10specifiersBW_+0x77770
+=========     by thread (7,0,0) in block (0,0,0)
+=========         Device Frame: hearth_declare_typedefs+0x9550
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x9fbac5] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer6launch [0x9bffb0] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c1294] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94a855] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Stack overflow
+=========     at $hearth_declare_typedefs$_RNvMs3_NtCsj8LGxe0dliP_10hearth_abi7declareINtB5_6ParserNtNtCs3cmsot87RP9_13hearth_device7declare10TypedefingE10specifiersBW_+0x77770
+=========     by thread (8,0,0) in block (0,0,0)
+=========         Device Frame: hearth_declare_typedefs+0x9550
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x9fbac5] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer6launch [0x9bffb0] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c1294] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94a855] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Stack overflow
+=========     at $hearth_declare_typedefs$_RNvMs3_NtCsj8LGxe0dliP_10hearth_abi7declareINtB5_6ParserNtNtCs3cmsot87RP9_13hearth_device7declare10TypedefingE10specifiersBW_+0x77770
+=========     by thread (9,0,0) in block (0,0,0)
+=========         Device Frame: hearth_declare_typedefs+0x9550
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x9fbac5] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer6launch [0x9bffb0] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c1294] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94a855] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Stack overflow
+=========     at $hearth_declare_typedefs$_RNvMs3_NtCsj8LGxe0dliP_10hearth_abi7declareINtB5_6ParserNtNtCs3cmsot87RP9_13hearth_device7declare10TypedefingE10specifiersBW_+0x77770
+=========     by thread (10,0,0) in block (0,0,0)
+=========         Device Frame: hearth_declare_typedefs+0x9550
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x9fbac5] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer6launch [0x9bffb0] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c1294] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94a855] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Stack overflow
+=========     at $hearth_declare_typedefs$_RNvMs3_NtCsj8LGxe0dliP_10hearth_abi7declareINtB5_6ParserNtNtCs3cmsot87RP9_13hearth_device7declare10TypedefingE10specifiersBW_+0x77770
+=========     by thread (11,0,0) in block (0,0,0)
+=========         Device Frame: hearth_declare_typedefs+0x9550
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x9fbac5] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer6launch [0x9bffb0] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c1294] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94a855] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Stack overflow
+=========     at $hearth_declare_typedefs$_RNvMs3_NtCsj8LGxe0dliP_10hearth_abi7declareINtB5_6ParserNtNtCs3cmsot87RP9_13hearth_device7declare10TypedefingE10specifiersBW_+0x77770
+=========     by thread (12,0,0) in block (0,0,0)
+=========         Device Frame: hearth_declare_typedefs+0x9550
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x9fbac5] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer6launch [0x9bffb0] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c1294] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94a855] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Stack overflow
+=========     at $hearth_declare_typedefs$_RNvMs3_NtCsj8LGxe0dliP_10hearth_abi7declareINtB5_6ParserNtNtCs3cmsot87RP9_13hearth_device7declare10TypedefingE10specifiersBW_+0x77770
+=========     by thread (13,0,0) in block (0,0,0)
+=========         Device Frame: hearth_declare_typedefs+0x9550
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x9fbac5] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer6launch [0x9bffb0] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c1294] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94a855] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Stack overflow
+=========     at $hearth_declare_typedefs$_RNvMs3_NtCsj8LGxe0dliP_10hearth_abi7declareINtB5_6ParserNtNtCs3cmsot87RP9_13hearth_device7declare10TypedefingE10specifiersBW_+0x77770
+=========     by thread (14,0,0) in block (0,0,0)
+=========         Device Frame: hearth_declare_typedefs+0x9550
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x9fbac5] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer6launch [0x9bffb0] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c1294] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94a855] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Stack overflow
+=========     at $hearth_declare_typedefs$_RNvMs3_NtCsj8LGxe0dliP_10hearth_abi7declareINtB5_6ParserNtNtCs3cmsot87RP9_13hearth_device7declare10TypedefingE10specifiersBW_+0x77770
+=========     by thread (15,0,0) in block (0,0,0)
+=========         Device Frame: hearth_declare_typedefs+0x9550
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x9fbac5] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer6launch [0x9bffb0] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c1294] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94a855] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Stack overflow
+=========     at $hearth_declare_typedefs$_RNvMs3_NtCsj8LGxe0dliP_10hearth_abi7declareINtB5_6ParserNtNtCs3cmsot87RP9_13hearth_device7declare10TypedefingE10specifiersBW_+0x77770
+=========     by thread (16,0,0) in block (0,0,0)
+=========         Device Frame: hearth_declare_typedefs+0x9550
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x9fbac5] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer6launch [0x9bffb0] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c1294] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94a855] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Stack overflow
+=========     at $hearth_declare_typedefs$_RNvMs3_NtCsj8LGxe0dliP_10hearth_abi7declareINtB5_6ParserNtNtCs3cmsot87RP9_13hearth_device7declare10TypedefingE10specifiersBW_+0x77770
+=========     by thread (17,0,0) in block (0,0,0)
+=========         Device Frame: hearth_declare_typedefs+0x9550
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x9fbac5] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer6launch [0x9bffb0] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c1294] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94a855] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Stack overflow
+=========     at $hearth_declare_typedefs$_RNvMs3_NtCsj8LGxe0dliP_10hearth_abi7declareINtB5_6ParserNtNtCs3cmsot87RP9_13hearth_device7declare10TypedefingE10specifiersBW_+0x77770
+=========     by thread (18,0,0) in block (0,0,0)
+=========         Device Frame: hearth_declare_typedefs+0x9550
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x9fbac5] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer6launch [0x9bffb0] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c1294] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94a855] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Stack overflow
+=========     at $hearth_declare_typedefs$_RNvMs3_NtCsj8LGxe0dliP_10hearth_abi7declareINtB5_6ParserNtNtCs3cmsot87RP9_13hearth_device7declare10TypedefingE10specifiersBW_+0x77770
+=========     by thread (19,0,0) in block (0,0,0)
+=========         Device Frame: hearth_declare_typedefs+0x9550
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x9fbac5] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer6launch [0x9bffb0] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c1294] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94a855] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Stack overflow
+=========     at $hearth_declare_typedefs$_RNvMs3_NtCsj8LGxe0dliP_10hearth_abi7declareINtB5_6ParserNtNtCs3cmsot87RP9_13hearth_device7declare10TypedefingE10specifiersBW_+0x77770
+=========     by thread (20,0,0) in block (0,0,0)
+=========         Device Frame: hearth_declare_typedefs+0x9550
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x9fbac5] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer6launch [0x9bffb0] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c1294] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94a855] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Stack overflow
+=========     at $hearth_declare_typedefs$_RNvMs3_NtCsj8LGxe0dliP_10hearth_abi7declareINtB5_6ParserNtNtCs3cmsot87RP9_13hearth_device7declare10TypedefingE10specifiersBW_+0x77770
+=========     by thread (21,0,0) in block (0,0,0)
+=========         Device Frame: hearth_declare_typedefs+0x9550
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x9fbac5] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer6launch [0x9bffb0] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c1294] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94a855] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Stack overflow
+=========     at $hearth_declare_typedefs$_RNvMs3_NtCsj8LGxe0dliP_10hearth_abi7declareINtB5_6ParserNtNtCs3cmsot87RP9_13hearth_device7declare10TypedefingE10specifiersBW_+0x77770
+=========     by thread (22,0,0) in block (0,0,0)
+=========         Device Frame: hearth_declare_typedefs+0x9550
+=========     Saved host backtrace up to driver entry point at kernel launch time
+=========         Host Frame: cuLaunchKernel [0x39fc14] in libcuda.so.1
+=========         Host Frame: _RNvMNtCscJVCaRBfu9p_10hearth_gpu3apiNtB2_3Api13launch_kernel [0x9fbac5] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer6launch [0x9bffb0] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c1294] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94a855] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuCtxSynchronize.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RNvMse_CscJVCaRBfu9p_10hearth_gpuNtB5_7Context11synchronize [0x9f9084] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer6launch [0x9c0031] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c1294] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94a855] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemAlloc_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RINvMse_CscJVCaRBfu9p_10hearth_gpuNtB6_7Context5allocmECs4WPrlin96cy_15hearth_frontend [0x9ba2c8] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c053a] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d9e1] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemAlloc_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RINvMse_CscJVCaRBfu9p_10hearth_gpuNtB6_7Context5allocmECs4WPrlin96cy_15hearth_frontend [0x9ba2c8] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c053a] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d9e1] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemAlloc_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RINvMse_CscJVCaRBfu9p_10hearth_gpuNtB6_7Context5allocmECs4WPrlin96cy_15hearth_frontend [0x9ba2c8] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c053a] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d9e1] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemAlloc_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RINvMse_CscJVCaRBfu9p_10hearth_gpuNtB6_7Context5allocmECs4WPrlin96cy_15hearth_frontend [0x9ba2c8] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c053a] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d9e1] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemAlloc_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RINvMse_CscJVCaRBfu9p_10hearth_gpuNtB6_7Context5allocmECs4WPrlin96cy_15hearth_frontend [0x9ba2c8] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c053a] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d9e1] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemAlloc_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RINvMse_CscJVCaRBfu9p_10hearth_gpuNtB6_7Context5allocmECs4WPrlin96cy_15hearth_frontend [0x9ba2c8] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c053a] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d9e1] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemAlloc_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RINvMse_CscJVCaRBfu9p_10hearth_gpuNtB6_7Context5allocmECs4WPrlin96cy_15hearth_frontend [0x9ba2c8] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c053a] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d9e1] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemAlloc_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RINvMse_CscJVCaRBfu9p_10hearth_gpuNtB6_7Context5allocmECs4WPrlin96cy_15hearth_frontend [0x9ba2c8] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c053a] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d9e1] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemAlloc_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RINvMse_CscJVCaRBfu9p_10hearth_gpuNtB6_7Context5allocmECs4WPrlin96cy_15hearth_frontend [0x9ba2c8] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c053a] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d9e1] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemAlloc_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RINvMse_CscJVCaRBfu9p_10hearth_gpuNtB6_7Context5allocmECs4WPrlin96cy_15hearth_frontend [0x9ba2c8] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c053a] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d9e1] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemAlloc_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RINvMse_CscJVCaRBfu9p_10hearth_gpuNtB6_7Context5allocmECs4WPrlin96cy_15hearth_frontend [0x9ba2c8] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c053a] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d9e1] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemAlloc_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RINvMse_CscJVCaRBfu9p_10hearth_gpuNtB6_7Context5allocmECs4WPrlin96cy_15hearth_frontend [0x9ba2c8] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c053a] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d9e1] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemAlloc_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RINvMse_CscJVCaRBfu9p_10hearth_gpuNtB6_7Context5allocmECs4WPrlin96cy_15hearth_frontend [0x9ba2c8] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c053a] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d9e1] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemAlloc_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RINvMse_CscJVCaRBfu9p_10hearth_gpuNtB6_7Context5allocmECs4WPrlin96cy_15hearth_frontend [0x9ba2c8] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c053a] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d9e1] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemAlloc_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RINvMse_CscJVCaRBfu9p_10hearth_gpuNtB6_7Context5allocmECs4WPrlin96cy_15hearth_frontend [0x9ba2c8] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c053a] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d9e1] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemAlloc_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RINvMse_CscJVCaRBfu9p_10hearth_gpuNtB6_7Context5allocmECs4WPrlin96cy_15hearth_frontend [0x9ba2c8] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c053a] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d9e1] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemAlloc_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RINvMse_CscJVCaRBfu9p_10hearth_gpuNtB6_7Context5allocmECs4WPrlin96cy_15hearth_frontend [0x9ba2c8] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c053a] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d9e1] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemAlloc_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RINvMse_CscJVCaRBfu9p_10hearth_gpuNtB6_7Context5allocmECs4WPrlin96cy_15hearth_frontend [0x9ba2c8] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c053a] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d9e1] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemAlloc_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RINvMse_CscJVCaRBfu9p_10hearth_gpuNtB6_7Context5allocmECs4WPrlin96cy_15hearth_frontend [0x9ba2c8] in hearth-bench
+=========         Host Frame: _RNvMs2_NtCs4WPrlin96cy_15hearth_frontend11declare_gpuNtB5_11GpuDeclarer7declare [0x9c053a] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d9e1] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemFree_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtNtCs6CzA139IhX9_10hearth_abi2pp6worker9WorkerOpsENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x97e2c7] in hearth-bench
+=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend11declare_gpu7ScratchECs8HwsTeWXar4_12hearth_bench [0x9369ec] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d39c] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemFree_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtNtCs6CzA139IhX9_10hearth_abi2pp6worker9WorkerOpsENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x97e2c7] in hearth-bench
+=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend11declare_gpu7ScratchECs8HwsTeWXar4_12hearth_bench [0x936a0a] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d39c] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemFree_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtNtCs6CzA139IhX9_10hearth_abi2pp6worker9WorkerOpsENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x97e2c7] in hearth-bench
+=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend11declare_gpu7ScratchECs8HwsTeWXar4_12hearth_bench [0x936a28] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d39c] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemFree_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtNtCs6CzA139IhX9_10hearth_abi2pp6worker9WorkerOpsENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x97e2c7] in hearth-bench
+=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend11declare_gpu7ScratchECs8HwsTeWXar4_12hearth_bench [0x936a46] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d39c] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemFree_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtNtCs6CzA139IhX9_10hearth_abi2pp6worker9WorkerOpsENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x97e2c7] in hearth-bench
+=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend11declare_gpu7ScratchECs8HwsTeWXar4_12hearth_bench [0x936a64] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d39c] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemFree_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtNtCs6CzA139IhX9_10hearth_abi2pp6worker9WorkerOpsENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x97e2c7] in hearth-bench
+=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend11declare_gpu7ScratchECs8HwsTeWXar4_12hearth_bench [0x936a82] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d39c] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemFree_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtNtCs6CzA139IhX9_10hearth_abi2pp6worker9WorkerOpsENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x97e2c7] in hearth-bench
+=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend11declare_gpu7ScratchECs8HwsTeWXar4_12hearth_bench [0x936aa3] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d39c] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemFree_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtNtCs6CzA139IhX9_10hearth_abi2pp6worker9WorkerOpsENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x97e2c7] in hearth-bench
+=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend11declare_gpu7ScratchECs8HwsTeWXar4_12hearth_bench [0x936ac4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d39c] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemFree_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtNtCs6CzA139IhX9_10hearth_abi2pp6worker9WorkerOpsENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x97e2c7] in hearth-bench
+=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend11declare_gpu7ScratchECs8HwsTeWXar4_12hearth_bench [0x936ae5] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d39c] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemFree_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtNtCs6CzA139IhX9_10hearth_abi2pp6worker9WorkerOpsENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x97e2c7] in hearth-bench
+=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend11declare_gpu7ScratchECs8HwsTeWXar4_12hearth_bench [0x936b06] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d39c] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemFree_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtNtCs6CzA139IhX9_10hearth_abi2pp6worker9WorkerOpsENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x97e2c7] in hearth-bench
+=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend11declare_gpu6TablesECs8HwsTeWXar4_12hearth_bench [0x93664c] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d39c] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemFree_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtNtCs6CzA139IhX9_10hearth_abi2pp6worker9WorkerOpsENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x97e2c7] in hearth-bench
+=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend11declare_gpu6TablesECs8HwsTeWXar4_12hearth_bench [0x93666a] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d39c] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemFree_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtNtCs6CzA139IhX9_10hearth_abi2pp6worker9WorkerOpsENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x97e2c7] in hearth-bench
+=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend11declare_gpu6TablesECs8HwsTeWXar4_12hearth_bench [0x936688] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d39c] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemFree_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtNtCs6CzA139IhX9_10hearth_abi2pp6worker9WorkerOpsENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x97e2c7] in hearth-bench
+=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend11declare_gpu6TablesECs8HwsTeWXar4_12hearth_bench [0x9366a6] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d39c] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemFree_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtNtCs6CzA139IhX9_10hearth_abi2pp6worker9WorkerOpsENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x97e2c7] in hearth-bench
+=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend11declare_gpu6TablesECs8HwsTeWXar4_12hearth_bench [0x9366c4] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d39c] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemFree_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtNtCs6CzA139IhX9_10hearth_abi2pp6worker9WorkerOpsENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x97e2c7] in hearth-bench
+=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend11declare_gpu6TablesECs8HwsTeWXar4_12hearth_bench [0x9366e2] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d39c] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemFree_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtNtCs6CzA139IhX9_10hearth_abi2pp6worker9WorkerOpsENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x97e2c7] in hearth-bench
+=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend11declare_gpu6TablesECs8HwsTeWXar4_12hearth_bench [0x936703] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d39c] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemFree_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtNtCs6CzA139IhX9_10hearth_abi2pp6worker9WorkerOpsENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x97e2c7] in hearth-bench
+=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend11declare_gpu6TablesECs8HwsTeWXar4_12hearth_bench [0x936724] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d39c] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemFree_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtNtCs6CzA139IhX9_10hearth_abi2pp6worker9WorkerOpsENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x97e2c7] in hearth-bench
+=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend11declare_gpu6TablesECs8HwsTeWXar4_12hearth_bench [0x936745] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d39c] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemFree_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtNtCs6CzA139IhX9_10hearth_abi2pp6worker9WorkerOpsENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x97e2c7] in hearth-bench
+=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend11declare_gpu6TablesECs8HwsTeWXar4_12hearth_bench [0x936766] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d39c] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuMemFree_v2.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RNvXsk_CscJVCaRBfu9p_10hearth_gpuINtB5_12DeviceBufferNtNtNtCs6CzA139IhX9_10hearth_abi2pp6worker9WorkerOpsENtNtNtCs94eATGASGt5_4core3ops4drop4Drop4dropCs8HwsTeWXar4_12hearth_bench [0x97e2c7] in hearth-bench
+=========         Host Frame: _RINvNtCs94eATGASGt5_4core3ptr9drop_glueNtNtCs4WPrlin96cy_15hearth_frontend11declare_gpu6TablesECs8HwsTeWXar4_12hearth_bench [0x936787] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d39c] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+========= Program hit CUDA_ERROR_LAUNCH_FAILED (error 719) due to "unspecified launch failure" on CUDA API call to cuModuleUnload.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RNvXsh_CscJVCaRBfu9p_10hearth_gpuNtB5_6ModuleNtNtNtCs94eATGASGt5_4core3ops4drop4Drop4drop [0x9fa002] in hearth-bench
+=========         Host Frame: _RNvMsn_NtNtCshFfFXSTVTi9_5alloc3rcs3arcINtB5_3ArcNtCscJVCaRBfu9p_10hearth_gpu6ModuleE9drop_slowCs4WPrlin96cy_15hearth_frontend [0x9e9844] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x94d3b8] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x985a42] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.10324056887365969697 [0x98bbc8] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0xa7a5f7] in hearth-bench
+=========         Host Frame: main [0x964014] in hearth-bench
+========= 
+{
+  "schema": 1,
+  "path": "/tmp/hearth/tests/data/macros.c",
+  "tokens": 247,
+  "declarations": 23,
+  "records": 119,
+  "host_ns": 35204,
+  "typedef_launches": 0,
+  "typedef_names": 0,
+  "kernels": [
+    "hearth_declare_typedefs",
+    "hearth_declare_count",
+    "hearth_declare_write"
+  ],
+  "clock": {
+    "policy": "any",
+    "settled_mhz": 960,
+    "waited_ms": 0,
+    "first": [
+      960,
+      1590
+    ],
+    "steady": [
+      1590,
+      1590
+    ]
+  },
+  "ok": false,
+  "differences": [
+    "reading 0: cuCtxSynchronize failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 1: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 2: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 3: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 4: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 5: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 6: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 7: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 8: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 9: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 10: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 11: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 12: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 13: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 14: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)",
+    "reading 15: cuMemAlloc_v2 failed: CUDA_ERROR_LAUNCH_FAILED (719)"
+  ],
+  "calls": []
+}
+========= Target application returned an error
+========= ERROR SUMMARY: 65 errors
