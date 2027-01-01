@@ -3,6 +3,7 @@
 
 pub mod lex;
 pub mod model;
+pub mod pp;
 pub mod reference;
 
 pub use lex::{

@@ -6,6 +6,7 @@
 #![no_std]
 
 pub mod lex_state;
+pub mod pp;
 pub mod tokenizer;
 
 /// First token on its physical line. A `#` is a preprocessing directive only with this

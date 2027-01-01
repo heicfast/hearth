@@ -1,0 +1,857 @@
+//! Macro expansion with hide sets (Prosser's algorithm, the one behind the examples
+//! of the C standard, 6.10.3.5).
+//!
+//! The engine is written once for the host and the device. It owns no memory: tokens
+//! it produces go to the [`Context`], which also answers which macro a name denotes
+//! at the position being expanded. The work stacks are fixed arrays inside the
+//! [`Expander`], so the depth of an expansion is bounded and reported, never a stack
+//! overflow.
+//!
+//! The expansion runs as a stack of *runs*. The bottom run reads the input stream and
+//! writes the result; a run started to expand a macro argument reads only that
+//! argument and writes to the context's generated storage. Inside a run, a stack of
+//! *frames* holds the token lists still to be scanned, the innermost expansion on
+//! top; the input stream is the bottom frame. When the run finds an invocation it
+//! builds the substitution token by token, starting a nested run whenever an
+//! argument has to be expanded first.
+
+use crate::TokenKind;
+
+/// `file` of a token whose bytes the preprocessor created: stringizing, pasting or a
+/// builtin's value.
+pub const SPELLING_ARENA: u16 = u16::MAX;
+/// `hide` of a token that no expansion has to skip.
+pub const NO_HIDE: u32 = u32::MAX;
+
+/// Expansions whose rescanning may be in progress at once.
+pub const MAX_FRAMES: usize = 256;
+/// Argument expansions that may be in progress at once.
+pub const MAX_RUNS: usize = 64;
+/// Parameters of one macro, the variadic one included.
+pub const MAX_PARAMS: usize = 64;
+/// `__VA_OPT__` groups open at once in one replacement list.
+pub const MAX_VA_OPT: usize = 16;
+
+/// A token as the preprocessor handles it.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PpToken {
+    /// Byte offset in the token's file, or in the spelling arena when `file` is
+    /// [`SPELLING_ARENA`].
+    pub off: u32,
+    pub len: u32,
+    /// The line as `#line` directives present it.
+    pub line: u32,
+    pub kind: u16,
+    pub file: u16,
+    /// Node of the hide set, or [`NO_HIDE`].
+    pub hide: u32,
+    /// Whitespace preceded the token where it was written.
+    pub space: bool,
+}
+
+impl PpToken {
+    /// Identifiers and keywords: the preprocessor treats both as names.
+    pub fn is_name(self) -> bool {
+        self.kind < TokenKind::LBracket as u16
+    }
+
+    pub fn is(self, kind: TokenKind) -> bool {
+        self.kind == kind as u16
+    }
+
+    pub fn with_hide(self, hide: u32) -> Self {
+        Self { hide, ..self }
+    }
+}
+
+/// A run of tokens: part of the input stream or part of the generated storage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TokenList {
+    Input { start: u32, end: u32 },
+    Generated { start: u32, end: u32 },
+}
+
+impl TokenList {
+    pub const EMPTY: TokenList = TokenList::Generated { start: 0, end: 0 };
+
+    /// The index of the list's first token; the end when the list is empty.
+    pub fn start(self) -> u32 {
+        match self {
+            TokenList::Input { start, .. } | TokenList::Generated { start, .. } => start,
+        }
+    }
+
+    pub fn len(self) -> u32 {
+        match self {
+            TokenList::Input { start, end } | TokenList::Generated { start, end } => end - start,
+        }
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// The macros the preprocessor provides itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Builtin {
+    Line,
+    File,
+    BaseFile,
+    IncludeLevel,
+    Counter,
+    Date,
+    Time,
+    Timestamp,
+    /// `__has_include` and `__has_include_next`: the operand is a header name.
+    HasInclude {
+        next: bool,
+    },
+    /// `__has_attribute`, `__has_c_attribute`, `__has_builtin`, `__has_feature` and
+    /// `__has_extension`: the operand is a name.
+    Has,
+}
+
+impl Builtin {
+    /// The builtin reads its operand unexpanded from the tokens after its name.
+    pub fn takes_operand(self) -> bool {
+        matches!(self, Builtin::HasInclude { .. } | Builtin::Has)
+    }
+}
+
+/// A macro as the table stores it. Token lists refer to the input stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Macro {
+    /// The macro's name.
+    pub name: PpToken,
+    /// The line of the invocation being expanded; the engine sets it.
+    pub invoked_at: u32,
+    /// Whether the macro takes an argument list, even an empty one.
+    pub function_like: bool,
+    /// The parameter names in order. A GNU named variadic parameter (`args...`) is
+    /// the last of them; `...` has none.
+    pub parameters: TokenList,
+    /// The index of the parameter that holds the variable arguments, when there is
+    /// one: after the named parameters, and named `__VA_ARGS__` for `...`.
+    pub variadic: Option<u32>,
+    /// The replacement list.
+    pub body: TokenList,
+    pub builtin: Option<Builtin>,
+}
+
+impl Macro {
+    /// The number of parameters a call must name before the variable arguments.
+    pub fn named_parameters(self) -> u32 {
+        self.parameters.len()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PpError {
+    /// More than [`MAX_FRAMES`] expansions are being rescanned at once.
+    ExpansionTooDeep,
+    /// More than [`MAX_RUNS`] arguments are being expanded at once.
+    ArgumentsTooDeep,
+    /// More than [`MAX_VA_OPT`] groups are open in one replacement list.
+    VaOptTooDeep,
+    /// A macro was invoked with a number of arguments its definition does not allow.
+    ArgumentCount { line: u32, expected: u32, got: u32 },
+    /// An argument list was not closed within the input.
+    UnterminatedArguments { line: u32 },
+    /// Two tokens pasted together do not form one preprocessing token.
+    InvalidPaste { line: u32 },
+    /// `#` or `##` is used in a replacement list in a way the language does not
+    /// allow, or a builtin's operand is missing.
+    InvalidBody { line: u32 },
+    /// The context's storage is full.
+    OutOfTokens,
+    /// A directive could not be read: a `#define` without a name or with a parameter
+    /// list that is not well formed.
+    MalformedDirective { line: u32 },
+}
+
+/// The hash that names a macro: the same arithmetic on every platform, with a final
+/// avalanche so that the low bits can index a table.
+pub const fn name_hash(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut index = 0;
+    while index < bytes.len() {
+        hash ^= bytes[index] as u64;
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        index += 1;
+    }
+    let mut mixed = hash ^ (hash >> 33);
+    mixed = mixed.wrapping_mul(0xff51_afd7_ed55_8ccd);
+    mixed ^= mixed >> 33;
+    mixed = mixed.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
+    mixed ^ (mixed >> 33)
+}
+
+/// The name of the parameter that holds `...` arguments.
+pub const VA_ARGS: &str = "__VA_ARGS__";
+const VA_OPT: u64 = name_hash(b"__VA_OPT__");
+
+/// Storage, macro table and byte access of one expansion.
+pub trait Context {
+    /// Token `index` of the input stream.
+    fn input(&mut self, index: u32) -> PpToken;
+    /// Appends to the storage of work in progress: arguments as written and
+    /// replacement lists under construction.
+    fn push(&mut self, token: PpToken) -> Result<(), PpError>;
+    /// Token `index` of the work storage.
+    fn generated(&self, index: u32) -> PpToken;
+    /// Replaces token `index` of the work storage.
+    fn replace(&mut self, index: u32, token: PpToken);
+    fn generated_len(&self) -> u32;
+    /// Appends to the result of the expansion, or to the results of the argument
+    /// expansion in progress. The two are kept apart so that a nested run's result
+    /// can be told from its work.
+    fn emit(&mut self, token: PpToken, argument: bool) -> Result<(), PpError>;
+    /// The number of results of argument expansions held so far. They form a stack:
+    /// only the run expanding an argument last appends, and its results are dropped
+    /// once they have been taken.
+    fn arguments_len(&self) -> u32;
+    /// Result `index` of the argument expansions.
+    fn argument(&self, index: u32) -> PpToken;
+    /// Forgets the results from `len` on.
+    fn truncate_arguments(&mut self, len: u32);
+    /// The [`name_hash`] of the token's spelling, without spliced line endings.
+    fn name_of(&mut self, token: PpToken) -> u64;
+    /// Whether two tokens are spelled the same.
+    fn same_spelling(&mut self, a: PpToken, b: PpToken) -> bool;
+    /// One token spelled as `left` followed by `right`, placed at `left`; an error
+    /// when that spelling is not one preprocessing token.
+    fn paste(&mut self, left: PpToken, right: PpToken) -> Result<PpToken, PpError>;
+    /// A string literal holding the tokens' spellings separated by single spaces,
+    /// placed at `at`.
+    fn stringize(&mut self, tokens: TokenList, at: PpToken) -> Result<PpToken, PpError>;
+    /// The macro named `name` at the position being expanded.
+    fn lookup(&mut self, name: u64) -> Option<Macro>;
+    /// The hide set `parent` plus `name`.
+    fn hide_add(&mut self, parent: u32, name: u64) -> Result<u32, PpError>;
+    fn hide_has(&self, hide: u32, name: u64) -> bool;
+    /// The names that both sets hold.
+    fn hide_intersect(&mut self, a: u32, b: u32) -> Result<u32, PpError>;
+    /// The names of both sets.
+    fn hide_union(&mut self, a: u32, b: u32) -> Result<u32, PpError>;
+    /// The builtin's value as one token, for the invocation at `at`. `operand` holds
+    /// the tokens between the builtin's parentheses, unexpanded, when it takes one.
+    fn builtin(&mut self, builtin: Builtin, operand: Option<TokenList>, at: PpToken) -> Result<PpToken, PpError>;
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Frame {
+    list: TokenList,
+    next: u32,
+}
+
+/// A replacement list while it is being substituted.
+#[derive(Debug, Clone, Copy)]
+struct Subst {
+    /// The line of the invocation, which the tokens of the result carry.
+    line: u32,
+    macro_: Macro,
+    /// The end of the part of the replacement list being read and where to continue
+    /// after it: one entry per `__VA_OPT__` group that is open, the whole list at the
+    /// bottom.
+    groups: [(u32, u32); MAX_VA_OPT + 1],
+    group_count: usize,
+    next: u32,
+    /// Argument `i` is the generated storage from `bounds[i]` to `bounds[i + 1]`.
+    bounds: [u32; MAX_PARAMS + 2],
+    out_start: u32,
+    hide: u32,
+    /// While a nested run expands an argument: the end of the output before it in
+    /// the work storage, and where its results begin.
+    pending: Option<(u32, u32)>,
+    /// The parameter whose argument a nested run is expanding.
+    expanding: u32,
+}
+
+impl Subst {
+    fn argument(&self, parameter: u32) -> TokenList {
+        TokenList::Generated { start: self.bounds[parameter as usize], end: self.bounds[parameter as usize + 1] }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Run {
+    frames: [Frame; MAX_FRAMES],
+    frame_count: usize,
+    subst: Option<Subst>,
+    /// The run writes the result of the expansion; the others write the storage.
+    is_main: bool,
+}
+
+const EMPTY_FRAME: Frame = Frame { list: TokenList::EMPTY, next: 0 };
+const EMPTY_RUN: Run = Run { frames: [EMPTY_FRAME; MAX_FRAMES], frame_count: 0, subst: None, is_main: false };
+
+/// What a step of a substitution did.
+enum Flow {
+    Continue,
+    Finished,
+    /// An argument is to be expanded in a run of its own: the end of the output so
+    /// far, and where the run's results begin.
+    Nested(u32, u32),
+}
+
+/// One expansion over a context.
+pub struct Expander<C: Context> {
+    context: C,
+    runs: [Run; MAX_RUNS],
+    run_count: usize,
+}
+
+impl<C: Context> Expander<C> {
+    pub fn new(context: C) -> Self {
+        Self { context, runs: [EMPTY_RUN; MAX_RUNS], run_count: 0 }
+    }
+
+    pub fn context(&self) -> &C {
+        &self.context
+    }
+
+    pub fn into_context(self) -> C {
+        self.context
+    }
+
+    /// Expands the tokens of `input` completely. Every token of the result went to
+    /// [`Context::emit`].
+    pub fn expand(&mut self, input: TokenList) -> Result<(), PpError> {
+        self.runs[0] = Run { frames: [EMPTY_FRAME; MAX_FRAMES], frame_count: 1, subst: None, is_main: true };
+        self.runs[0].frames[0] = Frame { list: input, next: 0 };
+        self.run_count = 1;
+        while self.run_count > 0 {
+            let top = self.run_count - 1;
+            if self.runs[top].subst.is_some() {
+                self.substitute(top)?;
+            } else if !self.scan(top)? {
+                self.run_count -= 1;
+            }
+        }
+        Ok(())
+    }
+
+    fn token(&mut self, list: TokenList, index: u32) -> PpToken {
+        match list {
+            TokenList::Input { start, .. } => self.context.input(start + index),
+            TokenList::Generated { start, .. } => self.context.generated(start + index),
+        }
+    }
+
+    /// Consumes the next token of run `run`: the first token of its topmost frame
+    /// that has one. Frames without tokens left are dropped.
+    fn next_token(&mut self, run: usize) -> Result<Option<PpToken>, PpError> {
+        loop {
+            let state = &mut self.runs[run];
+            let Some(frame) = state.frames[..state.frame_count].last_mut() else {
+                return Ok(None);
+            };
+            if frame.next < frame.list.len() {
+                let (list, index) = (frame.list, frame.next);
+                frame.next += 1;
+                let token = self.token(list, index);
+                return Ok(Some(token));
+            }
+            state.frame_count -= 1;
+        }
+    }
+
+    /// The token [`Self::next_token`] would return next, left in place.
+    fn peek_token(&mut self, run: usize) -> Result<Option<PpToken>, PpError> {
+        for frame in self.runs[run].frames[..self.runs[run].frame_count].iter().rev() {
+            if frame.next < frame.list.len() {
+                let (list, index) = (frame.list, frame.next);
+                return Ok(Some(self.token(list, index)));
+            }
+        }
+        Ok(None)
+    }
+
+    fn push_frame(&mut self, run: usize, list: TokenList) -> Result<(), PpError> {
+        let state = &mut self.runs[run];
+        if state.frame_count == MAX_FRAMES {
+            return Err(PpError::ExpansionTooDeep);
+        }
+        state.frames[state.frame_count] = Frame { list, next: 0 };
+        state.frame_count += 1;
+        Ok(())
+    }
+
+    /// Sends a token on: to the result of the expansion from the main run, to the
+    /// results of the argument expansion from any other.
+    fn output(&mut self, token: PpToken, run: usize) -> Result<bool, PpError> {
+        self.context.emit(token, !self.runs[run].is_main)?;
+        Ok(true)
+    }
+
+    /// Handles one token of run `run`. Returns `false` when the run has no tokens
+    /// left, which ends it.
+    fn scan(&mut self, run: usize) -> Result<bool, PpError> {
+        let Some(token) = self.next_token(run)? else { return Ok(false) };
+        if !token.is_name() {
+            return self.output(token, run);
+        }
+        let name = self.context.name_of(token);
+        if self.context.hide_has(token.hide, name) {
+            return self.output(token, run);
+        }
+        let Some(macro_) = self.context.lookup(name) else {
+            return self.output(token, run);
+        };
+        if let Some(builtin) = macro_.builtin {
+            let operand = if builtin.takes_operand() { Some(self.operand(run, token)?) } else { None };
+            let value = self.context.builtin(builtin, operand, token)?;
+            let hide = self.context.hide_add(token.hide, name)?;
+            let start = self.context.generated_len();
+            self.context.push(value.with_hide(hide))?;
+            // The value is rescanned like any other replacement.
+            self.push_frame(run, TokenList::Generated { start, end: start + 1 })?;
+            return Ok(true);
+        }
+        if !macro_.function_like {
+            let hide = self.context.hide_add(token.hide, name)?;
+            return self.start_subst(run, macro_, [0; MAX_PARAMS + 2], 0, hide, token.line);
+        }
+        // A function-like macro is invoked only where its name is followed by `(`.
+        match self.peek_token(run)? {
+            Some(paren) if paren.is(TokenKind::LParen) => {}
+            _ => return self.output(token, run),
+        }
+        let arguments = self.collect_arguments(run, macro_, token)?;
+        let hide = self.context.hide_intersect(token.hide, arguments.closing.hide)?;
+        let hide = self.context.hide_add(hide, name)?;
+        self.start_subst(run, macro_, arguments.bounds, arguments.count, hide, token.line)
+    }
+
+    /// Reads the arguments of an invocation through its closing parenthesis. The
+    /// tokens of each argument are copied to the storage as one run: argument `i`
+    /// is the storage from `bounds[i]` to `bounds[i + 1]`. The variable arguments of
+    /// a variadic macro form one argument, the separating commas included. `f()`
+    /// reads one empty argument.
+    fn collect_arguments(&mut self, run: usize, macro_: Macro, opening: PpToken) -> Result<Arguments, PpError> {
+        let named = macro_.named_parameters();
+        // From the variadic parameter on, commas separate no arguments: they are
+        // part of the variable arguments.
+        let variadic_from = macro_.variadic;
+        let mut arguments = Arguments { bounds: [0; MAX_PARAMS + 2], count: 1, closing: opening };
+        self.next_token(run)?; // the opening parenthesis
+        arguments.bounds[0] = self.context.generated_len();
+        let mut depth = 1u32;
+        loop {
+            let Some(token) = self.next_token(run)? else {
+                return Err(PpError::UnterminatedArguments { line: opening.line });
+            };
+            if token.is(TokenKind::LParen) {
+                depth += 1;
+            } else if token.is(TokenKind::RParen) {
+                depth -= 1;
+                if depth == 0 {
+                    arguments.closing = token;
+                    arguments.bounds[arguments.count as usize] = self.context.generated_len();
+                    if named == 0
+                        && variadic_from.is_none()
+                        && arguments.count == 1
+                        && arguments.bounds[0] == arguments.bounds[1]
+                    {
+                        arguments.count = 0;
+                    }
+                    return Ok(arguments);
+                }
+            } else if token.is(TokenKind::Comma)
+                && depth == 1
+                && !variadic_from.is_some_and(|from| arguments.count > from)
+            {
+                arguments.count += 1;
+                if arguments.count as usize > MAX_PARAMS {
+                    return Err(PpError::ArgumentCount {
+                        line: opening.line,
+                        expected: MAX_PARAMS as u32,
+                        got: arguments.count,
+                    });
+                }
+                arguments.bounds[arguments.count as usize - 1] = self.context.generated_len();
+                continue;
+            }
+            self.context.push(token)?;
+        }
+    }
+
+    /// Reads the tokens between the parentheses that follow a builtin's name, copied
+    /// unexpanded to the storage.
+    fn operand(&mut self, run: usize, name: PpToken) -> Result<TokenList, PpError> {
+        match self.next_token(run)? {
+            Some(token) if token.is(TokenKind::LParen) => {}
+            _ => return Err(PpError::InvalidBody { line: name.line }),
+        }
+        let start = self.context.generated_len();
+        let mut depth = 1u32;
+        loop {
+            let Some(token) = self.next_token(run)? else {
+                return Err(PpError::UnterminatedArguments { line: name.line });
+            };
+            if token.is(TokenKind::LParen) {
+                depth += 1;
+            } else if token.is(TokenKind::RParen) {
+                depth -= 1;
+                if depth == 0 {
+                    return Ok(TokenList::Generated { start, end: self.context.generated_len() });
+                }
+            }
+            self.context.push(token)?;
+        }
+    }
+
+    fn start_subst(
+        &mut self,
+        run: usize,
+        mut macro_: Macro,
+        mut bounds: [u32; MAX_PARAMS + 2],
+        count: u32,
+        hide: u32,
+        line: u32,
+    ) -> Result<bool, PpError> {
+        let named = macro_.named_parameters();
+        macro_.invoked_at = line;
+        if macro_.variadic.is_some() {
+            // The variable arguments may be empty, or absent for a GNU named one.
+            if count < named || count > named + 1 {
+                return Err(PpError::ArgumentCount { line: macro_.name.line, expected: named, got: count });
+            }
+            if count == named {
+                // Absent variable arguments: an empty one, so that the body sees one.
+                bounds[named as usize + 1] = bounds[named as usize];
+            }
+        } else if count != named {
+            return Err(PpError::ArgumentCount { line: macro_.name.line, expected: named, got: count });
+        }
+        self.runs[run].subst = Some(Subst::new(macro_.invoked_at, macro_, bounds, hide, self.context.generated_len()));
+        Ok(true)
+    }
+
+    /// Advances the substitution of run `run` until it is complete or it has started
+    /// a nested run.
+    fn substitute(&mut self, run: usize) -> Result<(), PpError> {
+        let Some(mut subst) = self.runs[run].subst else { return Ok(()) };
+        if let Some((own_end, results)) = subst.pending {
+            // A nested run has expanded an argument. Its work lies after the output
+            // so far in the work storage, so the output so far is copied to the end,
+            // the argument's results follow it, and the whole output is one run
+            // again, which the pasting and the final hide set both rely on.
+            let end = self.context.generated_len();
+            for index in subst.out_start..own_end {
+                let token = self.context.generated(index);
+                self.context.push(token)?;
+            }
+            for index in results..self.context.arguments_len() {
+                let token = self.context.argument(index);
+                self.context.push(token)?;
+            }
+            self.context.truncate_arguments(results);
+            subst.out_start = end;
+            subst.pending = None;
+        }
+        loop {
+            match self.step(&mut subst)? {
+                Flow::Continue => {}
+                Flow::Finished => {
+                    let result = TokenList::Generated { start: subst.out_start, end: self.context.generated_len() };
+                    self.finish(result, &subst)?;
+                    self.runs[run].subst = None;
+                    return self.push_frame(run, result);
+                }
+                Flow::Nested(own_end, results) => {
+                    subst.pending = Some((own_end, results));
+                    let argument = subst.argument(subst.expanding);
+                    if self.run_count == MAX_RUNS {
+                        return Err(PpError::ArgumentsTooDeep);
+                    }
+                    let nested = self.run_count;
+                    self.runs[nested].frames[0] = Frame { list: argument, next: 0 };
+                    self.runs[nested].frame_count = 1;
+                    self.runs[nested].subst = None;
+                    self.runs[nested].is_main = false;
+                    self.run_count += 1;
+                    self.runs[run].subst = Some(subst);
+                    return Ok(());
+                }
+            }
+        }
+    }
+
+    /// Handles one token of the replacement list being substituted.
+    fn step(&mut self, subst: &mut Subst) -> Result<Flow, PpError> {
+        // Leaving `__VA_OPT__` groups whose tokens are all read.
+        while subst.group_count > 1 && subst.next >= subst.groups[subst.group_count - 1].0 {
+            let (_, resume) = subst.groups[subst.group_count - 1];
+            subst.group_count -= 1;
+            subst.next = resume;
+        }
+        let body = subst.macro_.body;
+        if subst.next >= body.len() {
+            return Ok(Flow::Finished);
+        }
+        let token = self.token(body, subst.next);
+        subst.next += 1;
+        let after = if subst.next < body.len() { Some(self.token(body, subst.next)) } else { None };
+        let parameter = if token.is_name() { self.parameter_of(subst.macro_, token) } else { None };
+
+        if token.is(TokenKind::HashHash) {
+            let Some(right) = after else { return Err(PpError::InvalidBody { line: token.line }) };
+            subst.next += 1;
+            let right_parameter = if right.is_name() { self.parameter_of(subst.macro_, right) } else { None };
+            return match right_parameter {
+                Some(parameter) if subst.argument(parameter).is_empty() => Ok(Flow::Continue),
+                Some(parameter) => self.glue(subst, subst.argument(parameter)),
+                None => self.glue_onto_last(subst, right),
+            };
+        }
+        if token.is(TokenKind::Hash) && subst.macro_.function_like {
+            let Some(after) = after else { return Err(PpError::InvalidBody { line: token.line }) };
+            if !after.is_name() {
+                return Err(PpError::InvalidBody { line: token.line });
+            }
+            let parameter = self.parameter_of(subst.macro_, after).ok_or(PpError::InvalidBody { line: token.line })?;
+            subst.next += 1;
+            let string = self.context.stringize(subst.argument(parameter), token)?;
+            self.context.push(string)?;
+            return Ok(Flow::Continue);
+        }
+        if let Some(parameter) = parameter {
+            let argument = subst.argument(parameter);
+            if after.is_some_and(|after| after.is(TokenKind::HashHash)) {
+                // Pasting uses the argument as written.
+                return self.copy(argument);
+            }
+            if argument.is_empty() {
+                return Ok(Flow::Continue);
+            }
+            // The argument is expanded on its own before it is substituted.
+            subst.expanding = parameter;
+            return Ok(Flow::Nested(self.context.generated_len(), self.context.arguments_len()));
+        }
+        if token.is(TokenKind::Comma) && after.is_some_and(|after| after.is(TokenKind::HashHash)) {
+            // GNU: `, ## __VA_ARGS__` drops the comma when there are no variable
+            // arguments, and otherwise keeps the comma and the arguments apart.
+            if let Some(variadic) = subst.macro_.variadic {
+                let following = if subst.next + 1 < body.len() { Some(self.token(body, subst.next + 1)) } else { None };
+                if following.is_some_and(|following| {
+                    following.is_name() && self.parameter_of(subst.macro_, following) == Some(variadic)
+                }) {
+                    subst.next += 1; // the `##`
+                    if subst.argument(variadic).is_empty() {
+                        return Ok(Flow::Continue); // and the comma is not emitted
+                    }
+                }
+            }
+        }
+        if token.is_name() && self.context.name_of(token) == VA_OPT {
+            // A decoder rejects `__VA_OPT__` outside a variadic macro; it is an
+            // ordinary identifier to the engine then.
+            let Some(variadic) = subst.macro_.variadic else {
+                self.context.push(token)?;
+                return Ok(Flow::Continue);
+            };
+            let Some(after) = after else { return Err(PpError::InvalidBody { line: subst.line }) };
+            if !after.is(TokenKind::LParen) {
+                return Err(PpError::InvalidBody { line: subst.line });
+            }
+            let close = matching_paren(|index| self.token(body, index), subst.next, body.len())
+                .ok_or(PpError::InvalidBody { line: subst.line })?;
+            if !subst.argument(variadic).is_empty() {
+                if subst.group_count == MAX_VA_OPT + 1 {
+                    return Err(PpError::VaOptTooDeep);
+                }
+                subst.groups[subst.group_count] = (close, close + 1);
+                subst.group_count += 1;
+                subst.next += 1; // into the group
+            } else {
+                subst.next = close + 1;
+            }
+            return Ok(Flow::Continue);
+        }
+        self.context.push(token)?;
+        Ok(Flow::Continue)
+    }
+
+    /// The parameter a token of the replacement list names, when it names one.
+    fn parameter_of(&mut self, macro_: Macro, token: PpToken) -> Option<u32> {
+        for index in 0..macro_.parameters.len() {
+            let parameter = self.token(macro_.parameters, index);
+            if self.context.same_spelling(token, parameter) {
+                return Some(index);
+            }
+        }
+        let variadic = macro_.variadic?;
+        if variadic == macro_.parameters.len() && self.context.name_of(token) == name_hash(b"__VA_ARGS__") {
+            return Some(variadic);
+        }
+        None
+    }
+
+    fn copy(&mut self, tokens: TokenList) -> Result<Flow, PpError> {
+        for index in 0..tokens.len() {
+            let token = self.token(tokens, index);
+            self.context.push(token)?;
+        }
+        Ok(Flow::Continue)
+    }
+
+    /// Pastes the first token of `argument` onto the last token of the substitution's
+    /// output and appends the rest of the argument.
+    fn glue(&mut self, subst: &Subst, argument: TokenList) -> Result<Flow, PpError> {
+        let mut index = 1u32;
+        let first = self.token(argument, 0);
+        self.paste_onto_last(subst, first)?;
+        while index < argument.len() {
+            let token = self.token(argument, index);
+            self.context.push(token)?;
+            index += 1;
+        }
+        Ok(Flow::Continue)
+    }
+
+    fn glue_onto_last(&mut self, subst: &Subst, right: PpToken) -> Result<Flow, PpError> {
+        self.paste_onto_last(subst, right)?;
+        Ok(Flow::Continue)
+    }
+
+    fn paste_onto_last(&mut self, subst: &Subst, right: PpToken) -> Result<(), PpError> {
+        let last = self.context.generated_len();
+        if last <= subst.out_start {
+            // Nothing has been output yet: the right operand stands alone.
+            return self.context.push(right);
+        }
+        let left = self.context.generated(last - 1);
+        // The error names the invocation, not the definition the tokens came from.
+        let pasted = self.context.paste(left, right).map_err(|error| match error {
+            PpError::InvalidPaste { .. } => PpError::InvalidPaste { line: subst.line },
+            error => error,
+        })?;
+        let pasted = PpToken { line: subst.line, ..pasted };
+        let hide = match (left.hide, right.hide) {
+            (NO_HIDE, hide) | (hide, NO_HIDE) => hide,
+            _ => self.context.hide_intersect(left.hide, right.hide)?,
+        };
+        self.context.replace(last - 1, pasted.with_hide(hide));
+        Ok(())
+    }
+
+    /// Completes a substitution's result: every token carries the invocation's line
+    /// and the substitution's hide set.
+    fn finish(&mut self, result: TokenList, subst: &Subst) -> Result<(), PpError> {
+        let TokenList::Generated { start, end } = result else { return Ok(()) };
+        for index in start..end {
+            let token = self.context.generated(index);
+            let merged =
+                if token.hide == NO_HIDE { subst.hide } else { self.context.hide_union(token.hide, subst.hide)? };
+            self.context.replace(index, PpToken { line: subst.line, ..token.with_hide(merged) });
+        }
+        Ok(())
+    }
+}
+
+/// The arguments of one invocation.
+struct Arguments {
+    bounds: [u32; MAX_PARAMS + 2],
+    count: u32,
+    /// The token that closed the argument list.
+    closing: PpToken,
+}
+
+impl Subst {
+    fn new(line: u32, macro_: Macro, bounds: [u32; MAX_PARAMS + 2], hide: u32, out_start: u32) -> Self {
+        Self {
+            line,
+            macro_,
+            groups: [(macro_.body.len(), macro_.body.len()); MAX_VA_OPT + 1],
+            group_count: 1,
+            next: 0,
+            bounds,
+            out_start,
+            hide,
+            pending: None,
+            expanding: 0,
+        }
+    }
+}
+
+/// The index of the `)` that closes the `(` at `open`, in a list of `len` tokens.
+fn matching_paren(mut token: impl FnMut(u32) -> PpToken, open: u32, len: u32) -> Option<u32> {
+    let mut depth = 1u32;
+    let mut index = open + 1;
+    while index < len {
+        let kind = token(index).kind;
+        if kind == TokenKind::LParen as u16 {
+            depth += 1;
+        } else if kind == TokenKind::RParen as u16 {
+            depth -= 1;
+            if depth == 0 {
+                return Some(index);
+            }
+        }
+        index += 1;
+    }
+    None
+}
+
+impl<C: Context + ?Sized> Context for &mut C {
+    fn input(&mut self, index: u32) -> PpToken {
+        (**self).input(index)
+    }
+    fn push(&mut self, token: PpToken) -> Result<(), PpError> {
+        (**self).push(token)
+    }
+    fn generated(&self, index: u32) -> PpToken {
+        (**self).generated(index)
+    }
+    fn replace(&mut self, index: u32, token: PpToken) {
+        (**self).replace(index, token)
+    }
+    fn generated_len(&self) -> u32 {
+        (**self).generated_len()
+    }
+    fn emit(&mut self, token: PpToken, argument: bool) -> Result<(), PpError> {
+        (**self).emit(token, argument)
+    }
+    fn arguments_len(&self) -> u32 {
+        (**self).arguments_len()
+    }
+    fn argument(&self, index: u32) -> PpToken {
+        (**self).argument(index)
+    }
+    fn truncate_arguments(&mut self, len: u32) {
+        (**self).truncate_arguments(len)
+    }
+    fn name_of(&mut self, token: PpToken) -> u64 {
+        (**self).name_of(token)
+    }
+    fn same_spelling(&mut self, a: PpToken, b: PpToken) -> bool {
+        (**self).same_spelling(a, b)
+    }
+    fn paste(&mut self, left: PpToken, right: PpToken) -> Result<PpToken, PpError> {
+        (**self).paste(left, right)
+    }
+    fn stringize(&mut self, tokens: TokenList, at: PpToken) -> Result<PpToken, PpError> {
+        (**self).stringize(tokens, at)
+    }
+    fn lookup(&mut self, name: u64) -> Option<Macro> {
+        (**self).lookup(name)
+    }
+    fn hide_add(&mut self, parent: u32, name: u64) -> Result<u32, PpError> {
+        (**self).hide_add(parent, name)
+    }
+    fn hide_has(&self, hide: u32, name: u64) -> bool {
+        (**self).hide_has(hide, name)
+    }
+    fn hide_intersect(&mut self, a: u32, b: u32) -> Result<u32, PpError> {
+        (**self).hide_intersect(a, b)
+    }
+    fn hide_union(&mut self, a: u32, b: u32) -> Result<u32, PpError> {
+        (**self).hide_union(a, b)
+    }
+    fn builtin(&mut self, builtin: Builtin, operand: Option<TokenList>, at: PpToken) -> Result<PpToken, PpError> {
+        (**self).builtin(builtin, operand, at)
+    }
+}

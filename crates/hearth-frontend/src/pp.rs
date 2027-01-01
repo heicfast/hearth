@@ -1,0 +1,607 @@
+//! Host side of the preprocessor's expansion: the [`HostContext`] over one lexed
+//! file, the decoding of the file's directives into a macro table, and a sequential
+//! driver that applies the definitions between the expansions of the file's segments.
+//!
+//! The expansion itself is the shared engine in `hearth_abi::pp::expand`. This module
+//! is the reference for the GPU stage's output and the base of its tests against
+//! `gcc -E`.
+
+use std::collections::HashMap;
+
+use hearth_abi::pp::directive::{DirectiveKind, decode_define};
+use hearth_abi::pp::expand::{
+    Builtin, Context, Expander, Macro, NO_HIDE, PpError, PpToken, SPELLING_ARENA, TokenList, name_hash,
+};
+use hearth_abi::{FLAG_STARTS_LINE, Token, TokenKind, lex_state};
+
+/// The name a builtin is called by.
+const BUILTINS: [(&str, Builtin); 12] = [
+    ("__LINE__", Builtin::Line),
+    ("__FILE__", Builtin::File),
+    ("__BASE_FILE__", Builtin::BaseFile),
+    ("__INCLUDE_LEVEL__", Builtin::IncludeLevel),
+    ("__COUNTER__", Builtin::Counter),
+    ("__DATE__", Builtin::Date),
+    ("__TIME__", Builtin::Time),
+    ("__TIMESTAMP__", Builtin::Timestamp),
+    ("__has_include", Builtin::HasInclude { next: false }),
+    ("__has_include_next", Builtin::HasInclude { next: true }),
+    ("__has_attribute", Builtin::Has),
+    ("__has_builtin", Builtin::Has),
+];
+
+/// The directives of a file between its segments of ordinary tokens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Directive {
+    pub kind: DirectiveKind,
+    /// The tokens after the directive's word: the defined name and body, the
+    /// condition, the header name.
+    pub operands: TokenList,
+    /// The decoded `#define`, for that kind.
+    pub define: Option<hearth_abi::pp::directive::Define>,
+}
+
+/// A file lexed and decoded, ready to be expanded.
+#[derive(Debug)]
+pub struct Prepared {
+    pub slab: Vec<u8>,
+    /// The file's tokens, then the parameter names of every definition.
+    pub tokens: Vec<Token>,
+    /// Segments of ordinary tokens and the directives between them, in order: the
+    /// segment before directive 0, directive 0, the segment between directives 0
+    /// and 1, and so on. The first segment starts the file.
+    pub segments: Vec<TokenList>,
+    pub directives: Vec<Directive>,
+}
+
+/// The expansion of one file, and the context that produced it.
+pub struct Expansion {
+    /// The resulting tokens in order.
+    pub output: Vec<PpToken>,
+    /// The spelling arena the output's generated tokens refer to.
+    pub arena: Vec<u8>,
+}
+
+/// Lexes `source` and decodes its directives.
+pub fn prepare(source: &[u8]) -> Result<Prepared, PpError> {
+    let slab = source.to_vec();
+    // The file's tokens, then the parameter names of its definitions.
+    let mut tokens = crate::reference::lex(source);
+    let file_tokens = tokens.len() as u32;
+    let mut segments = Vec::new();
+    let mut directives = Vec::new();
+    let mut segment_start = 0u32;
+    let mut index = 0u32;
+    while index < tokens.len() as u32 {
+        let token = tokens[index as usize];
+        if token.kind != TokenKind::Hash || token.flags & FLAG_STARTS_LINE == 0 {
+            index += 1;
+            continue;
+        }
+        let end = line_end(&tokens, index + 1, file_tokens);
+        segments.push(TokenList::Input { start: segment_start, end: index });
+        let kind = directive_kind(&slab, &tokens, index, end);
+        let mut directive = Directive { kind, operands: TokenList::Input { start: index + 2, end }, define: None };
+        if kind == DirectiveKind::Define {
+            // The parameter names are appended after the file's tokens, where the
+            // decoder's reader never looks: it reads the directive's line only.
+            let base = tokens.len() as u32;
+            let mut parameters = Vec::new();
+            let define = decode_define(
+                |at| tokens[at as usize],
+                |a, b| adjacent(&slab, tokens[a as usize], tokens[b as usize]),
+                |token| {
+                    parameters.push(token);
+                    base + parameters.len() as u32 - 1
+                },
+                index,
+                end,
+            )?;
+            tokens.extend(parameters);
+            directive.define = Some(define);
+        }
+        directives.push(directive);
+        index = end;
+        segment_start = end;
+    }
+    segments.push(TokenList::Input { start: segment_start, end: file_tokens });
+    Ok(Prepared { slab, tokens, segments, directives })
+}
+
+/// The index of the first token after the directive that starts at `after_hash`: the
+/// next token that starts a line, or the end of the file.
+fn line_end(tokens: &[Token], after_hash: u32, limit: u32) -> u32 {
+    tokens
+        .iter()
+        .enumerate()
+        .skip(after_hash as usize)
+        .take((limit - after_hash) as usize)
+        .find(|(_, token)| token.flags & FLAG_STARTS_LINE != 0)
+        .map_or(limit, |(index, _)| index as u32)
+}
+
+fn directive_kind(slab: &[u8], tokens: &[Token], hash: u32, end: u32) -> DirectiveKind {
+    let word = (hash + 1 < end).then(|| {
+        let token = tokens[(hash + 1) as usize];
+        (token_hash(slab, token), token.kind == TokenKind::Number)
+    });
+    hearth_abi::pp::directive::directive_kind(word.map(|(hash, _)| hash), word.is_some_and(|(_, number)| number))
+}
+
+/// The [`name_hash`] of a lexer token's spelling.
+fn token_hash(slab: &[u8], token: Token) -> u64 {
+    name_hash(&spelling(
+        slab,
+        &[],
+        PpToken {
+            off: token.off,
+            len: token.len,
+            line: token.line,
+            kind: token.kind as u16,
+            file: 0,
+            hide: NO_HIDE,
+            space: false,
+        },
+    ))
+}
+
+/// The bytes of a token's spelling, without spliced line endings. Tokens of the
+/// spelling arena read from `arena`, the others from `slab`.
+fn spelling(slab: &[u8], arena: &[u8], token: PpToken) -> Vec<u8> {
+    let (bytes, off, len) = if token.file == SPELLING_ARENA {
+        (arena, token.off as usize, token.len as usize)
+    } else {
+        (slab, token.off as usize, token.len as usize)
+    };
+    let end = off + len;
+    let mut out = Vec::with_capacity(len);
+    let mut index = off;
+    while index < end {
+        if bytes[index] == b'\\' && index + 1 < end && bytes[index + 1] == b'\n' {
+            index += 2;
+            continue;
+        }
+        if bytes[index] == b'\\' && index + 2 < end && bytes[index + 1] == b'\r' && bytes[index + 2] == b'\n' {
+            index += 3;
+            continue;
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    out
+}
+
+/// Whether nothing but a line splice lies between the end of `a` and the start of
+/// `b`.
+fn adjacent(slab: &[u8], a: Token, b: Token) -> bool {
+    let gap = &slab[a.off as usize + a.len as usize..b.off as usize];
+    gap.is_empty() || gap == b"\\\n" || gap == b"\\\r\n"
+}
+
+/// Expands a prepared file in order: a segment, then the directive after it, and so
+/// on. A `#define` adds its macro to the table and an `#undef` removes one; the
+/// other directives have no effect here, as the conditional structure is the walk's
+/// work (ADR 0005), not the expansion's.
+pub fn expand(prepared: &Prepared) -> Result<Expansion, PpError> {
+    let mut context = HostContext::new(&prepared.slab, &prepared.tokens, "file.c", "file.c");
+    for (name, builtin) in BUILTINS {
+        context.define_builtin(name, builtin)?;
+    }
+    for (index, segment) in prepared.segments.iter().enumerate() {
+        Expander::new(&mut context).expand(*segment)?;
+        if let Some(directive) = prepared.directives.get(index) {
+            match directive.kind {
+                DirectiveKind::Define => {
+                    let define = directive.define.ok_or(PpError::MalformedDirective { line: 0 })?;
+                    context.define(define)?;
+                }
+                DirectiveKind::Undef => {
+                    let name = context.input(directive.operands.start());
+                    context.undefine(name);
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(Expansion { output: std::mem::take(&mut context.output), arena: std::mem::take(&mut context.arena) })
+}
+
+/// The expansion's spellings separated by single spaces, whatever whitespace they
+/// had. Stringizing results keep their inner spaces; comparisons with `gcc` are made
+/// on this form.
+pub fn render(expansion: &Expansion, prepared: &Prepared) -> String {
+    expansion
+        .output
+        .iter()
+        .map(|token| String::from_utf8_lossy(&spelling(&prepared.slab, &expansion.arena, *token)).into_owned())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The expansion [`Context`] on the host: vectors for the storage, the spelling
+/// arena, the hide sets and the macro table.
+pub struct HostContext<'a> {
+    slab: &'a [u8],
+    /// The file's tokens, then the parameter names of the definitions.
+    tokens: &'a [Token],
+    file_name: &'a str,
+    base_file: &'a str,
+    generated: Vec<PpToken>,
+    arena: Vec<u8>,
+    /// Hide-set nodes: the node before each one and the name it adds.
+    hides: Vec<(u32, u64)>,
+    macros: HashMap<u64, Macro>,
+    /// The result of the expansion.
+    output: Vec<PpToken>,
+    /// The results of argument expansions.
+    arguments: Vec<PpToken>,
+    counter: u32,
+}
+
+impl<'a> HostContext<'a> {
+    pub fn new(slab: &'a [u8], tokens: &'a [Token], file_name: &'a str, base_file: &'a str) -> Self {
+        Self {
+            slab,
+            tokens,
+            file_name,
+            base_file,
+            generated: Vec::new(),
+            arena: Vec::new(),
+            hides: Vec::new(),
+            macros: HashMap::new(),
+            output: Vec::new(),
+            arguments: Vec::new(),
+            counter: 0,
+        }
+    }
+
+    fn pp_token(&self, token: Token) -> PpToken {
+        let space = token.flags & FLAG_STARTS_LINE != 0
+            || (token.off > 0 && lex_state::is_space(self.slab[token.off as usize - 1]));
+        PpToken {
+            off: token.off,
+            len: token.len,
+            line: token.line,
+            kind: token.kind as u16,
+            file: 0,
+            hide: NO_HIDE,
+            space,
+        }
+    }
+
+    /// Registers a macro decoded from a `#define` line.
+    pub fn define(&mut self, define: hearth_abi::pp::directive::Define) -> Result<(), PpError> {
+        let name = self.input(define.name);
+        let macro_ = Macro {
+            name,
+            invoked_at: 0,
+            function_like: define.function_like,
+            parameters: define.parameters,
+            variadic: define.variadic,
+            body: define.body,
+            builtin: None,
+        };
+        let hash = self.name_of(name);
+        self.macros.insert(hash, macro_);
+        Ok(())
+    }
+
+    pub fn define_builtin(&mut self, name: &str, builtin: Builtin) -> Result<(), PpError> {
+        let hash = name_hash(name.as_bytes());
+        let off = self.arena.len() as u32;
+        self.arena.extend_from_slice(name.as_bytes());
+        let name = PpToken {
+            off,
+            len: name.len() as u32,
+            line: 0,
+            kind: TokenKind::Identifier as u16,
+            file: SPELLING_ARENA,
+            hide: NO_HIDE,
+            space: false,
+        };
+        self.macros.insert(
+            hash,
+            Macro {
+                name,
+                invoked_at: 0,
+                function_like: false,
+                parameters: TokenList::EMPTY,
+                variadic: None,
+                body: TokenList::EMPTY,
+                builtin: Some(builtin),
+            },
+        );
+        Ok(())
+    }
+
+    pub fn undefine(&mut self, name: PpToken) {
+        let hash = self.name_of(name);
+        self.macros.remove(&hash);
+    }
+
+    fn literal(&mut self, bytes: &[u8], kind: TokenKind, at: PpToken) -> Result<PpToken, PpError> {
+        let off = self.arena.len() as u32;
+        self.arena.extend_from_slice(bytes);
+        Ok(PpToken {
+            off,
+            len: bytes.len() as u32,
+            line: at.line,
+            kind: kind as u16,
+            file: SPELLING_ARENA,
+            hide: NO_HIDE,
+            space: at.space,
+        })
+    }
+}
+
+impl Context for HostContext<'_> {
+    fn input(&mut self, index: u32) -> PpToken {
+        self.pp_token(self.tokens[index as usize])
+    }
+
+    fn push(&mut self, token: PpToken) -> Result<(), PpError> {
+        self.generated.push(token);
+        Ok(())
+    }
+
+    fn generated(&self, index: u32) -> PpToken {
+        self.generated[index as usize]
+    }
+
+    fn replace(&mut self, index: u32, token: PpToken) {
+        self.generated[index as usize] = token;
+    }
+
+    fn generated_len(&self) -> u32 {
+        self.generated.len() as u32
+    }
+
+    fn emit(&mut self, token: PpToken, argument: bool) -> Result<(), PpError> {
+        if argument {
+            self.arguments.push(token);
+        } else {
+            self.output.push(token);
+        }
+        Ok(())
+    }
+
+    fn arguments_len(&self) -> u32 {
+        self.arguments.len() as u32
+    }
+
+    fn argument(&self, index: u32) -> PpToken {
+        self.arguments[index as usize]
+    }
+
+    fn truncate_arguments(&mut self, len: u32) {
+        self.arguments.truncate(len as usize);
+    }
+
+    fn name_of(&mut self, token: PpToken) -> u64 {
+        name_hash(&spelling(self.slab, &self.arena, token))
+    }
+
+    fn same_spelling(&mut self, a: PpToken, b: PpToken) -> bool {
+        spelling(self.slab, &self.arena, a) == spelling(self.slab, &self.arena, b)
+    }
+
+    fn paste(&mut self, left: PpToken, right: PpToken) -> Result<PpToken, PpError> {
+        let mut bytes = spelling(self.slab, &self.arena, left);
+        bytes.extend_from_slice(&spelling(self.slab, &self.arena, right));
+        let mut lexed = Vec::new();
+        let count = unsafe {
+            hearth_abi::tokenizer::walk_region(
+                bytes.as_slice(),
+                bytes.len() as u32,
+                0,
+                bytes.len() as u32,
+                left.line,
+                false,
+                &mut |t| lexed.push(t),
+            )
+        };
+        if count != 1 || lexed[0].len as usize != bytes.len() {
+            return Err(PpError::InvalidPaste { line: left.line });
+        }
+        let kind = TokenKind::from_raw(lexed[0].kind as u16).ok_or(PpError::InvalidPaste { line: left.line })?;
+        self.literal(&bytes, kind, left)
+    }
+
+    fn stringize(&mut self, tokens: TokenList, at: PpToken) -> Result<PpToken, PpError> {
+        let mut bytes = vec![b'"'];
+        let mut first = true;
+        for index in 0..tokens.len() {
+            let token = match tokens {
+                TokenList::Generated { start, .. } => self.generated(start + index),
+                TokenList::Input { start, .. } => self.pp_token(self.tokens[start as usize + index as usize]),
+            };
+            if !first && token.space {
+                bytes.push(b' ');
+            }
+            let spelling = spelling(self.slab, &self.arena, token);
+            let literal_kind =
+                token.kind == TokenKind::StringLiteral as u16 || token.kind == TokenKind::CharLiteral as u16;
+            for &byte in &spelling {
+                if literal_kind && (byte == b'\\' || byte == b'"') {
+                    bytes.push(b'\\');
+                }
+                bytes.push(byte);
+            }
+            first = false;
+        }
+        bytes.push(b'"');
+        self.literal(&bytes, TokenKind::StringLiteral, at)
+    }
+
+    fn lookup(&mut self, name: u64) -> Option<Macro> {
+        self.macros.get(&name).copied()
+    }
+
+    fn hide_add(&mut self, parent: u32, name: u64) -> Result<u32, PpError> {
+        self.hides.push((parent, name));
+        Ok((self.hides.len() - 1) as u32)
+    }
+
+    fn hide_has(&self, hide: u32, name: u64) -> bool {
+        let mut node = hide;
+        while node != NO_HIDE {
+            let (parent, stored) = self.hides[node as usize];
+            if stored == name {
+                return true;
+            }
+            node = parent;
+        }
+        false
+    }
+
+    fn hide_intersect(&mut self, a: u32, b: u32) -> Result<u32, PpError> {
+        let mut result = NO_HIDE;
+        let mut node = a;
+        while node != NO_HIDE {
+            let (parent, name) = self.hides[node as usize];
+            if self.hide_has(b, name) {
+                result = self.hide_add(result, name)?;
+            }
+            node = parent;
+        }
+        Ok(result)
+    }
+
+    fn hide_union(&mut self, a: u32, b: u32) -> Result<u32, PpError> {
+        let mut result = a;
+        let mut node = b;
+        while node != NO_HIDE {
+            let (parent, name) = self.hides[node as usize];
+            if !self.hide_has(result, name) {
+                result = self.hide_add(result, name)?;
+            }
+            node = parent;
+        }
+        Ok(result)
+    }
+
+    fn builtin(&mut self, builtin: Builtin, operand: Option<TokenList>, at: PpToken) -> Result<PpToken, PpError> {
+        let text = match builtin {
+            Builtin::Line => at.line.to_string(),
+            Builtin::File => format!("\"{}\"", self.file_name),
+            Builtin::BaseFile => format!("\"{}\"", self.base_file),
+            Builtin::IncludeLevel => "0".to_string(),
+            Builtin::Counter => {
+                let value = self.counter;
+                self.counter += 1;
+                value.to_string()
+            }
+            Builtin::Date => "\"Jan  1 2027\"".to_string(),
+            Builtin::Time => "\"00:00:00\"".to_string(),
+            Builtin::Timestamp => "\"Fri Jan  1 00:00:00 2027\"".to_string(),
+            // The host expansion has no header table; the walk answers these.
+            Builtin::HasInclude { .. } => return Err(PpError::InvalidBody { line: at.line }),
+            Builtin::Has => "0".to_string(),
+        };
+        let _ = operand;
+        let kind = if text.starts_with('"') { TokenKind::StringLiteral } else { TokenKind::Number };
+        self.literal(text.as_bytes(), kind, at)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn expand_source(source: &str) -> String {
+        let prepared = prepare(source.as_bytes()).expect("directives decode");
+        let expansion = expand(&prepared).expect("expansion succeeds");
+        render(&expansion, &prepared)
+    }
+
+    #[test]
+    fn standard_example_3() {
+        let source = concat!(
+            "#define x 3\n#define f(a) f(x * (a))\n#undef x\n#define x 2\n#define g f\n#define z z[0]\n",
+            "#define h g(~\n#define m(a) a(w)\n#define w 0,1\n#define t(a) a\n#define p() int\n#define q(x) x\n",
+            "#define r(x,y) x ## y\n#define str(x) # x\n",
+            "f(y+1) + f(f(z)) % t(t(g)(0) + t)(1);\ng(x+(3,4)-w) | h 5) & m\n",
+            "p() i[q()] = { q(1), r(2,3), r(4,), r(,5), r(,) }\nchar x[] = str(<newline>);\n",
+        );
+        assert_eq!(
+            expand_source(source),
+            concat!(
+                "f ( 2 * ( y + 1 ) ) + f ( 2 * ( f ( 2 * ( z [ 0 ] ) ) ) ) % f ( 2 * ( 0 ) ) + t ( 1 ) ; ",
+                "f ( 2 * ( 2 + ( 3 , 4 ) - 0 , 1 ) ) | f ( 2 * ( ~ 5 ) ) & m ",
+                "int i [ ] = { 1 , 23 , 4 , 5 , } char 2 [ ] = \"<newline>\" ;"
+            )
+        );
+    }
+
+    #[test]
+    fn hide_sets_follow_the_closing_parenthesis() {
+        assert_eq!(expand_source("#define f(a) a*g\n#define g(a) f(a)\nf(2)(9)\n"), "2 * 9 * g");
+        // An object-like macro does not expand itself again.
+        assert_eq!(expand_source("#define x 1 + x\nx\n"), "1 + x");
+        // A body is expanded where it is used: `y` is `x`, and `x` is 2 by then.
+        assert_eq!(expand_source("#define x 1\n#define y x\n#define x 2\ny\n"), "2");
+    }
+
+    #[test]
+    fn pasting_and_stringizing() {
+        assert_eq!(expand_source("#define cat(x,y) x ## y\ncat(a,b) cat(a,1) cat(1,2)\n"), "ab a1 12");
+        assert_eq!(expand_source("#define h(x) x ## y\nh()\n"), "y");
+        assert_eq!(
+            expand_source("#define str(x) # x\nstr(foo bar) str(\"hi\") str(  a   b  )\n"),
+            "\"foo bar\" \"\\\"hi\\\"\" \"a b\""
+        );
+        assert_eq!(
+            expand_source("#define xstr(s) str(s)\n#define str(s) # s\n#define foo 4\nstr(foo) xstr(foo)\n"),
+            "\"foo\" \"4\""
+        );
+        // The operands of ## are not expanded.
+        assert_eq!(expand_source("#define a 1\n#define glue(x,y) x ## y\nglue(a,a)\n"), "aa");
+    }
+
+    #[test]
+    fn variadic_macros() {
+        assert_eq!(
+            expand_source("#define eprintf(...) fprintf(stderr, __VA_ARGS__)\neprintf(\"%s\", \"x\")\n"),
+            "fprintf ( stderr , \"%s\" , \"x\" )"
+        );
+        assert_eq!(expand_source("#define show(...) __VA_ARGS__\nshow(a, b)\n"), "a , b");
+        assert_eq!(expand_source("#define show(args...) f(args)\nshow(a, b)\nshow()\n"), "f ( a , b ) f ( )");
+        // GNU: the comma goes when the variable arguments are empty.
+        assert_eq!(
+            expand_source("#define log(fmt, ...) printf(fmt, ##__VA_ARGS__)\nlog(\"x\") log(\"x\", 1)\n"),
+            "printf ( \"x\" ) printf ( \"x\" , 1 )"
+        );
+        assert_eq!(
+            expand_source("#define f(fmt, ...) printf(fmt __VA_OPT__(,) __VA_ARGS__)\nf(\"x\") f(\"x\", 1)\n"),
+            "printf ( \"x\" ) printf ( \"x\" , 1 )"
+        );
+    }
+
+    #[test]
+    fn builtins() {
+        // The physical line: the mapping of `#line` is the walk's (ADR 0005).
+        assert_eq!(expand_source("int a = 1;\nint line = __LINE__;\n"), "int a = 1 ; int line = 2 ;");
+        assert_eq!(
+            expand_source("int a = __COUNTER__, b = __COUNTER__, c = __COUNTER__;\n"),
+            "int a = 0 , b = 1 , c = 2 ;"
+        );
+        assert_eq!(expand_source("const char *f = __FILE__;\n"), "const char * f = \"file.c\" ;");
+    }
+
+    #[test]
+    fn errors_are_reported() {
+        let prepared = prepare(b"#define f(a,b) a\nf(1)\n").unwrap();
+        assert_eq!(expand(&prepared).err(), Some(PpError::ArgumentCount { line: 1, expected: 2, got: 1 }));
+        let prepared = prepare(b"#define cat(x,y) x ## y\ncat(+,-)\n").unwrap();
+        assert_eq!(expand(&prepared).err(), Some(PpError::InvalidPaste { line: 2 }));
+        // `##` joins the tokens around it in the replacement list, not the result
+        // of expanding them: here `)` and `z`.
+        let prepared = prepare(b"#define h(x) x ## y\n#define g(x) h(x) ## z\ng(a)\n").unwrap();
+        assert_eq!(expand(&prepared).err(), Some(PpError::InvalidPaste { line: 3 }));
+        assert_eq!(prepare(b"#define hash # ##\n").unwrap_err(), PpError::MalformedDirective { line: 1 });
+        let prepared = prepare(b"#define f(a) a\nf(1\n").unwrap();
+        assert_eq!(expand(&prepared).err(), Some(PpError::UnterminatedArguments { line: 2 }));
+        assert_eq!(prepare(b"#define\n").unwrap_err(), PpError::MalformedDirective { line: 1 });
+        assert_eq!(prepare(b"#define f(a b) a\n").unwrap_err(), PpError::MalformedDirective { line: 1 });
+    }
+}
