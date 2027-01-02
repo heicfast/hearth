@@ -76,6 +76,9 @@ pub const PARAMETER: u32 = 1 << 31;
 /// With an enumerator's index in the enumerator table: the binding of a typed node that
 /// names an enumerator a block declares.
 pub const ENUMERATOR: u32 = 1 << 30;
+/// With an initializer's index in the initializer table: the binding of a typed node of
+/// a compound literal, whose typed items are its value's.
+pub const INITIALIZER: u32 = 1 << 29;
 
 /// A typed expression node: its type, whether it is an lvalue, its kind with its
 /// operands in the typed tree, and, for a statement expression, the compound statement
@@ -337,6 +340,13 @@ pub trait Context: Tables + body::Context {
     /// Sets the typed arguments of the initializer `initializer`: the converted value of
     /// one that is not braced, the values of the items of one that is, linked in order.
     fn set_initializer_types(&mut self, initializer: u32, args: Args);
+    /// The typed arguments of the initializer `initializer`: none recorded as an empty
+    /// list.
+    fn initializer_types(&self, initializer: u32) -> Args;
+    /// Records the type the init-declarator `at` declares, an object's or a typedef's.
+    fn set_declarator_type(&mut self, at: u32, ty: TypeId);
+    /// The type the init-declarator `at` declares; [`NO_TYPE`] when none was recorded.
+    fn declarator_type(&self, at: u32) -> TypeId;
     /// Writes the initializer `initializer` of the `static` object `name` of the body
     /// declared as `local`, whose scope is open: its image, as the unit's static
     /// initializers are written.
@@ -848,6 +858,7 @@ fn bind_declaration<T: Context>(pass: &mut Pass, tables: &mut T, declaration: u3
     bind::bind_record(tables, record, declaration, Scope::Block, &mut |_, _, _| Ok(()), &mut |tables, at, ty| {
         let init = tables.init_declarator(at);
         let name = tables.declarator(init.declarator).name;
+        tables.set_declarator_type(at, ty);
         if !is_typedef && name != NO_NAME && tables.ty(ty).is_variable() {
             // A variably modified object has automatic storage, and an initializer
             // only when it is empty.
@@ -1025,7 +1036,7 @@ fn link<T: Context>(tables: &mut T, after: u32, next: u32) {
 
 /// The token after the bracket group or designator at `at`, which is one of `(`, `[`
 /// or `.` followed by a name.
-fn group_end<T: Context>(tables: &mut T, at: u32) -> Typed_<u32> {
+pub(crate) fn group_end<T: Context>(tables: &mut T, at: u32) -> Typed_<u32> {
     let (open, close) = match tables.kind(at) {
         TokenKind::LParen => (TokenKind::LParen, TokenKind::RParen),
         TokenKind::LBracket => (TokenKind::LBracket, TokenKind::RBracket),
@@ -1050,7 +1061,7 @@ fn group_end<T: Context>(tables: &mut T, at: u32) -> Typed_<u32> {
 
 /// The token after the item at `at`: the `,` or `}` that ends it, outside every bracket
 /// of its own.
-fn item_end<T: Context>(tables: &mut T, at: u32, end: u32) -> Typed_<u32> {
+pub(crate) fn item_end<T: Context>(tables: &mut T, at: u32, end: u32) -> Typed_<u32> {
     let mut depth = 0u32;
     let mut at = at;
     while at < end {
@@ -1556,7 +1567,7 @@ fn expression_inner<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, at: 
             let which = tables.len(declare::Table::Initializers);
             tables.push_initializer(record).map_err(|_| pass.error(SemaErrorKind::OutOfStorage, at))?;
             initializer(pass, tables, which, ty)?;
-            put(pass, tables, from, ty, true, parsed)
+            put_bound(pass, tables, from, ty, true, parsed, INITIALIZER | which)
         }
         Expr::StmtExpr(span) => {
             let compound =

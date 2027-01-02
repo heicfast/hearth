@@ -1,0 +1,1145 @@
+//! The lowering of a body's typed tree to its IR: a walk over the statements in order,
+//! every expression's value in a virtual register of its type, every object in its
+//! place. The walk has the semantics of `-O0`: nothing is kept in a register across a
+//! statement, nothing is moved, and every conversion the typing pass made a node is an
+//! instruction.
+//!
+//! A value of a structure, union or array type is held in memory: a virtual register of
+//! such a type is the address of the bytes, a temporary's ([`Op::Temp`]) or an object's.
+//! A bit-field is read and written by the instructions that mask and shift the storage
+//! unit it lies in. A label is the index of the statement that marks its position — a
+//! `case`, a `default` or a named label — or, from the count of the statements on, a
+//! number the lowering counts for its control flow's own places.
+
+use crate::TokenKind;
+use crate::bind::{self, SymbolKind};
+use crate::body::{self, ForInit, NO_STMT, Stmt};
+use crate::declare::{self, NO_NODE, Span};
+use crate::expr::{self, Assign, Binary, Convert, Expr, Unary};
+use crate::ir::{self, Ir, IrArg, Label, NO_LABEL, NO_REG, Op, VReg};
+use crate::sema::{self, ENUMERATOR, INITIALIZER, NO_BINDING, PARAMETER};
+use crate::types::{self, Member, NO_NAME, NO_TYPE, Type, TypeId, TypeKind, VARIABLE_SIZE};
+
+/// The tables the lowering reads, the typed tree's, and writes its records to.
+pub trait Context: sema::Context {
+    /// Appends an instruction; [`None`] when the tables have no room.
+    fn push_ir(&mut self, ir: Ir) -> Option<u32>;
+    fn ir(&self, index: u32) -> Ir;
+    fn set_ir(&mut self, index: u32, ir: Ir);
+    /// The count of the instructions, which is the index after the last.
+    fn ir_count(&self) -> u32;
+    /// The count of the body's statements, whose indices label their positions.
+    fn stmt_count(&self) -> u32;
+    /// Appends an argument record; [`None`] when the tables have no room.
+    fn push_ir_arg(&mut self, arg: IrArg) -> Option<u32>;
+    fn ir_arg(&self, index: u32) -> IrArg;
+    fn set_ir_arg(&mut self, index: u32, arg: IrArg);
+    /// The string the literals `tokens` spell, with the escapes decoded, as a constant
+    /// of the unit's; its number, or [`None`] when the tables have no room.
+    fn string_constant(&mut self, tokens: Span) -> Option<u32>;
+}
+
+/// What went wrong lowering a body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LowerError {
+    /// The typed tree has a node the lowering does not read.
+    Unsupported(&'static str),
+    /// A table has no room for another record.
+    OutOfStorage,
+    /// An expression the lowering could not evaluate as a constant.
+    NotConstant,
+}
+
+type Lowered<T> = Result<T, LowerError>;
+
+/// The loops a statement may be nested in, innermost last: where their `break` and
+/// their `continue` go.
+const LOOPS: usize = 16;
+/// The `switch` statements a statement may be nested in: where their `break` goes.
+const SWITCHES: usize = 16;
+/// The variably modified types a body may declare, each with its bound's value kept.
+const BOUNDS: usize = 16;
+/// The blocks a statement may be nested in, each with the storage its variably
+/// modified objects took, given back at the block's end.
+const BLOCKS: usize = 64;
+
+/// An object's place: the address of its first byte, its type, and the bit-field it is
+/// within the storage unit at the address, if it is one.
+#[derive(Debug, Clone, Copy)]
+struct Place {
+    address: VReg,
+    ty: TypeId,
+    /// A bit-field's offset in bits from the unit's start and its width; the unit's
+    /// type is `ty`.
+    bit_field: Option<(u8, u8)>,
+}
+
+/// The lowering of one body.
+struct Lower<'t, T> {
+    tables: &'t mut T,
+    /// The next virtual register.
+    next: VReg,
+    /// The next label above the statements' own.
+    label: Label,
+    /// The open loops' `break` and `continue` labels, innermost last.
+    loops: [(Label, Label); LOOPS],
+    /// How many loops are open.
+    open_loops: usize,
+    /// The open `switch` statements' end and `default` labels, innermost last.
+    switches: [(Label, Label); SWITCHES],
+    /// How many `switch` statements are open.
+    open_switches: usize,
+    /// The typed nodes of the bounds of the variably modified types evaluated so far,
+    /// and the register each bound's value is in.
+    bounds: [(VReg, VReg); BOUNDS],
+    /// The storage each open block's variably modified objects took: the number of
+    /// their [`Op::Alloca`] instructions to give back at the block's end.
+    taken: [u32; BLOCKS],
+    /// The typed argument of the next item of the initializer being lowered.
+    next_item: u32,
+}
+
+impl<'t, T: Context> Lower<'t, T> {
+    fn new(tables: &'t mut T, statements: u32) -> Self {
+        Lower {
+            tables,
+            next: 0,
+            label: statements,
+            loops: [(NO_LABEL, NO_LABEL); LOOPS],
+            open_loops: 0,
+            switches: [(NO_LABEL, NO_LABEL); SWITCHES],
+            open_switches: 0,
+            bounds: [(NO_REG, NO_REG); BOUNDS],
+            taken: [0; BLOCKS],
+            next_item: NO_REG,
+        }
+    }
+
+    fn reg(&mut self) -> VReg {
+        let reg = self.next;
+        self.next += 1;
+        reg
+    }
+
+    fn mark(&mut self) -> Label {
+        let label = self.label;
+        self.label += 1;
+        label
+    }
+
+    /// Emits the instruction with a fresh result register, and returns the register.
+    fn emit(&mut self, ir: Ir) -> Lowered<VReg> {
+        let a = self.reg();
+        self.define(ir, a)?;
+        Ok(a)
+    }
+
+    /// Emits the instruction as its record says it, defining the register its `a`
+    /// names or none.
+    fn emit_into(&mut self, ir: Ir) -> Lowered<()> {
+        self.tables.push_ir(ir).ok_or(LowerError::OutOfStorage)?;
+        Ok(())
+    }
+
+    /// Emits the instruction as defining the register `a`.
+    fn define(&mut self, ir: Ir, a: VReg) -> Lowered<()> {
+        self.emit_into(ir.into(a))
+    }
+
+    /// The position the next instruction takes.
+    fn here(&self) -> Label {
+        self.tables.ir_count()
+    }
+
+    fn jump(&mut self, label: Label) -> Lowered<()> {
+        self.emit_into(Ir::new(Op::Jmp, NO_TYPE).with(u64::from(label)))
+    }
+
+    fn place_label(&mut self, label: Label) -> Lowered<()> {
+        self.emit_into(Ir::new(Op::Label, NO_TYPE).with(u64::from(label)))
+    }
+
+    /// Goes to `then` when the register `condition` is not zero, and to `otherwise`
+    /// when it is.
+    fn branch(&mut self, condition: VReg, then: Label, otherwise: Label) -> Lowered<()> {
+        self.emit_into(Ir::new(Op::Br, self.int()).into(condition).over(otherwise, NO_REG).with(u64::from(then)))
+    }
+
+    fn constant(&mut self, bits: u64, ty: TypeId) -> Lowered<VReg> {
+        self.emit(Ir::new(Op::Const, ty).with(bits))
+    }
+
+    /// The type `int`.
+    fn int(&self) -> TypeId {
+        TypeKind::Int as TypeId
+    }
+
+    /// The type an address's arithmetic is done in: `unsigned long` on x86-64.
+    fn address(&self) -> TypeId {
+        TypeKind::ULong as TypeId
+    }
+
+    fn ty(&self, id: TypeId) -> Type {
+        self.tables.ty(id)
+    }
+
+    /// The type without its qualifiers.
+    fn bare(&self, id: TypeId) -> TypeId {
+        crate::bind::unqualified(self.tables, id)
+    }
+
+    /// The bytes an object of the type takes, or [`None`] for a variably modified type,
+    /// whose size is computed from its bound ([`Self::bytes`]).
+    fn size(&self, ty: TypeId) -> Option<u64> {
+        let size = self.ty(self.bare(ty)).size;
+        (size != VARIABLE_SIZE).then_some(size)
+    }
+
+    /// The value of the bound of the variably modified type `ty`, evaluated at its
+    /// first use here and kept: the register it is in. A type's bound is its record's
+    /// typed node, which a typedef's type shares with the objects declared of it.
+    fn bound(&mut self, ty: TypeId) -> Lowered<VReg> {
+        let node = self.ty(self.bare(ty)).record;
+        if let Some((_, reg)) = self.bounds.iter().find(|(found, _)| *found == node) {
+            return Ok(*reg);
+        }
+        let value = self.value(node)?;
+        let free = self.bounds.iter_mut().find(|(found, _)| *found == NO_REG).ok_or(LowerError::OutOfStorage)?;
+        *free = (node, value);
+        Ok(value)
+    }
+
+    /// The bytes an object of the type `ty` takes: a constant's, with no register, or
+    /// a variably modified type's: its bound's value in a register, and the size of
+    /// its element.
+    fn bytes(&mut self, ty: TypeId) -> Lowered<(VReg, u64)> {
+        let bare = self.bare(ty);
+        let size = self.ty(bare).size;
+        if size != VARIABLE_SIZE {
+            return Ok((NO_REG, size));
+        }
+        let bound = self.bound(bare)?;
+        let element = self.ty(self.ty(bare).target).size;
+        Ok((bound, element))
+    }
+
+    /// The bytes an object of the type takes, as a value in a register.
+    fn bytes_value(&mut self, ty: TypeId) -> Lowered<VReg> {
+        let (bound, element) = self.bytes(ty)?;
+        match bound {
+            NO_REG => self.constant(element, self.address()),
+            bound => {
+                let element = self.constant(element, self.address())?;
+                self.binary(Binary::Mul, bound, element, self.address())
+            }
+        }
+    }
+
+    /// Whether a value of the type is held in memory.
+    fn in_memory(&self, ty: TypeId) -> bool {
+        matches!(self.ty(self.bare(ty)).kind, TypeKind::Struct | TypeKind::Union | TypeKind::Array)
+    }
+
+    fn is_float(&self, ty: TypeId) -> bool {
+        self.ty(self.bare(ty)).is_floating()
+    }
+
+    /// Whether the type is an aggregate an initializer's braces fill: a structure, a
+    /// union or an array.
+    fn aggregate(&self, ty: TypeId) -> bool {
+        self.in_memory(ty)
+    }
+
+    /// The parse node the typed node `node` was read from.
+    fn from(&self, node: VReg) -> u32 {
+        self.tables.typed_from(node)
+    }
+
+    /// The name a typed node's identifier names.
+    fn name_of(typed: sema::Typed) -> u64 {
+        match typed.node {
+            Expr::Ident(name) => name,
+            _ => NO_NAME,
+        }
+    }
+
+    /// An integer operation on two operands of the type `ty`.
+    fn binary(&mut self, op: Binary, left: VReg, right: VReg, ty: TypeId) -> Lowered<VReg> {
+        self.emit(Ir::new(Op::Bin, ty).over(left, right).with(ir::binary(op)))
+    }
+
+    /// The address `base` bytes `offset` further, folded when the offset is zero.
+    fn offset(&mut self, base: VReg, offset: u64) -> Lowered<VReg> {
+        if offset == 0 {
+            return Ok(base);
+        }
+        let bytes = self.constant(offset, self.address())?;
+        self.binary(Binary::Add, base, bytes, self.address())
+    }
+
+    /// The address `base` further by `count` elements of `size` bytes, the count a
+    /// value of the type `count_ty`.
+    fn scaled(&mut self, base: VReg, count: VReg, count_ty: TypeId, size: u64) -> Lowered<VReg> {
+        let count = self.emit(Ir::converting(self.address(), self.bare(count_ty)).over(count, NO_REG))?;
+        let bytes = self.constant(size, self.address())?;
+        let bytes = self.binary(Binary::Mul, count, bytes, self.address())?;
+        self.binary(Binary::Add, base, bytes, self.address())
+    }
+
+    /// A temporary of the type `ty`'s size for the function's duration.
+    fn temp(&mut self, ty: TypeId) -> Lowered<VReg> {
+        let Some(size) = self.size(ty) else {
+            return Err(LowerError::Unsupported("a temporary of a variably modified type"));
+        };
+        self.emit(Ir::new(Op::Temp, ty).with(size))
+    }
+
+    /// Copies a value in memory of the type `ty` from the address `from` to the
+    /// address `to`.
+    fn copy(&mut self, to: VReg, from: VReg, ty: TypeId) -> Lowered<()> {
+        let Some(size) = self.size(ty) else {
+            return Err(LowerError::Unsupported("copying a variably modified type"));
+        };
+        self.emit_into(Ir::new(Op::Memcpy, ty).into(to).over(from, NO_REG).with(size))
+    }
+
+    /// The next typed item of the initializer being lowered, or [`None`] when the pass
+    /// recorded no more.
+    fn item(&mut self) -> Option<VReg> {
+        if self.next_item == NO_REG {
+            return None;
+        }
+        let arg = self.tables.typed_arg(self.next_item);
+        self.next_item = arg.next;
+        Some(arg.expr)
+    }
+
+    /// Opens a loop whose `break` goes to `brk` and whose `continue` to `again`.
+    fn open_loop(&mut self, brk: Label, again: Label) -> Lowered<()> {
+        let at = self.open_loops;
+        *self.loops.get_mut(at).ok_or(LowerError::OutOfStorage)? = (brk, again);
+        self.open_loops += 1;
+        Ok(())
+    }
+
+    fn close_loop(&mut self) {
+        self.open_loops -= 1;
+    }
+
+    /// Opens a `switch` whose `break` goes to `end`; its `default`'s label is set as
+    /// its cases' tests are emitted, or stays [`NO_LABEL`].
+    fn open_switch(&mut self, end: Label) -> Lowered<()> {
+        let at = self.open_switches;
+        *self.switches.get_mut(at).ok_or(LowerError::OutOfStorage)? = (end, NO_LABEL);
+        self.open_switches += 1;
+        Ok(())
+    }
+
+    fn close_switch(&mut self) {
+        self.open_switches -= 1;
+    }
+
+    /// The innermost open `switch`.
+    fn switch(&mut self) -> Lowered<&mut (Label, Label)> {
+        let at = self.open_switches.checked_sub(1).ok_or(LowerError::Unsupported("a case outside a switch"))?;
+        self.switches.get_mut(at).ok_or(LowerError::OutOfStorage)
+    }
+}
+
+/// Lowers the body `body`, a compound statement, to its IR in the tables.
+pub fn lower<T: Context>(tables: &mut T, body: u32) -> Lowered<()> {
+    let statements = tables.stmt_count();
+    let mut lowering = Lower::new(tables, statements);
+    lowering.block(body, 0)
+}
+
+impl<T: Context> Lower<'_, T> {
+    /// The statements of the compound statement `block` nested `depth` blocks deep,
+    /// one after another; the storage its variably modified objects took is given back
+    /// at its end.
+    fn block(&mut self, block: u32, depth: usize) -> Lowered<()> {
+        let Stmt::Compound { first, .. } = self.tables.stmt(block) else {
+            return Err(LowerError::Unsupported("a body that is not a block"));
+        };
+        let taken = *self.taken.get(depth).ok_or(LowerError::OutOfStorage)?;
+        let mut next = first;
+        while next != body::NO_STMT {
+            self.statement(next, depth)?;
+            next = self.tables.next_stmt(next);
+        }
+        for _ in taken..self.taken[depth] {
+            self.emit_into(Ir::new(Op::Free, NO_TYPE))?;
+        }
+        Ok(())
+    }
+
+    fn statement(&mut self, at: u32, depth: usize) -> Lowered<()> {
+        match self.tables.stmt(at) {
+            Stmt::Compound { .. } => self.block(at, depth + 1),
+            Stmt::Expr { .. } => {
+                let root = self.tables.operands(at).first;
+                if root != NO_REG {
+                    self.value(root)?;
+                }
+                Ok(())
+            }
+            Stmt::Decl { declaration, .. } => self.declaration(declaration, depth),
+            Stmt::Return { .. } => {
+                let value = self.tables.operands(at).first;
+                let (a, ty) = match value {
+                    NO_REG => (NO_REG, NO_TYPE),
+                    value => (self.value(value)?, self.tables.typed(value).ty),
+                };
+                self.emit_into(Ir::new(Op::Ret, ty).into(a))
+            }
+            Stmt::Null(..) => Ok(()),
+            Stmt::If { cond, then, otherwise, .. } => {
+                let condition = self.value(cond)?;
+                let (then_label, end) = (self.mark(), self.mark());
+                match otherwise {
+                    None => {
+                        self.branch(condition, then_label, end)?;
+                        self.place_label(then_label)?;
+                        self.statement(then, depth)?;
+                    }
+                    Some(otherwise) => {
+                        self.branch(condition, then_label, end)?;
+                        self.place_label(then_label)?;
+                        self.statement(then, depth)?;
+                        self.jump(end)?;
+                        self.place_label(end)?;
+                        self.statement(otherwise, depth)?;
+                        return Ok(());
+                    }
+                }
+                self.place_label(end)
+            }
+            Stmt::While { cond, body, .. } => {
+                let top = self.mark();
+                self.place_label(top)?;
+                let condition = self.value(cond)?;
+                let (body_label, end) = (self.mark(), self.mark());
+                self.branch(condition, body_label, end)?;
+                self.place_label(body_label)?;
+                self.open_loop(end, top)?;
+                self.statement(body, depth)?;
+                self.close_loop();
+                self.jump(top)?;
+                self.place_label(end)
+            }
+            Stmt::DoWhile { body, cond, .. } => {
+                let top = self.mark();
+                self.place_label(top)?;
+                let (end, again) = (self.mark(), self.mark());
+                self.open_loop(end, again)?;
+                self.statement(body, depth)?;
+                self.close_loop();
+                self.place_label(again)?;
+                let condition = self.value(cond)?;
+                self.branch(condition, top, end)?;
+                self.place_label(end)
+            }
+            Stmt::For { init, cond, step, body, .. } => {
+                match init {
+                    Some(ForInit::Decl { declaration, .. }) => self.declaration(declaration, depth)?,
+                    Some(ForInit::Expr(root)) => {
+                        self.value(root)?;
+                    }
+                    None => {}
+                }
+                let top = self.mark();
+                self.place_label(top)?;
+                let end = self.mark();
+                if let Some(cond) = cond {
+                    let condition = self.value(cond)?;
+                    let body_label = self.mark();
+                    self.branch(condition, body_label, end)?;
+                    self.place_label(body_label)?;
+                }
+                let again = self.mark();
+                self.open_loop(end, again)?;
+                self.statement(body, depth)?;
+                self.close_loop();
+                self.place_label(again)?;
+                if let Some(step) = step {
+                    self.value(step)?;
+                }
+                self.jump(top)?;
+                self.place_label(end)
+            }
+            Stmt::Switch { cond, body, .. } => {
+                let condition = self.value(cond)?;
+                let end = self.mark();
+                self.open_switch(end)?;
+                self.case_tests(condition, body)?;
+                let default = self.switch()?.1;
+                self.jump(if default == NO_LABEL { end } else { default })?;
+                self.statement(body, depth)?;
+                self.close_switch();
+                self.place_label(end)
+            }
+            Stmt::Case { body, .. } | Stmt::Default { body, .. } => {
+                self.place_label(at)?;
+                self.statement(body, depth)
+            }
+            Stmt::Break(..) => {
+                let target = if self.open_switches > 0 {
+                    self.switch()?.0
+                } else if self.open_loops > 0 {
+                    self.loops[self.open_loops - 1].0
+                } else {
+                    return Err(LowerError::Unsupported("a break outside a loop or a switch"));
+                };
+                self.jump(target)
+            }
+            Stmt::Continue(..) => {
+                let again = self
+                    .open_loops
+                    .checked_sub(1)
+                    .and_then(|at| self.loops.get(at))
+                    .map_or(NO_LABEL, |(_, again)| *again);
+                if again == NO_LABEL {
+                    return Err(LowerError::Unsupported("a continue outside a loop"));
+                }
+                self.jump(again)
+            }
+            Stmt::Goto(name, ..) => self.jump(self.label_of(name)?),
+            Stmt::Label(_, labeled, ..) => {
+                self.place_label(at)?;
+                self.statement(labeled, depth)
+            }
+            Stmt::Asm { .. } => Err(LowerError::Unsupported("an asm statement")),
+        }
+    }
+
+    /// The index of the statement the label `name` marks, which the jumps to the name
+    /// go to.
+    fn label_of(&self, name: u64) -> Lowered<u32> {
+        (0..self.tables.stmt_count())
+            .find(|at| matches!(self.tables.stmt(*at), Stmt::Label(found, ..) if found == name))
+            .ok_or(LowerError::Unsupported("a label the body does not have"))
+    }
+
+    /// The tests of the `switch` whose condition's value is in `condition`: every
+    /// `case` of the statement `at` and of the statements within it, outside a `switch`
+    /// of its own, is compared and branched to the `case`'s statement; the `default`'s
+    /// label is recorded for the switch.
+    fn case_tests(&mut self, condition: VReg, at: u32) -> Lowered<()> {
+        let children: [u32; 2] = match self.tables.stmt(at) {
+            Stmt::Switch { .. } => return Ok(()),
+            Stmt::Case { value, body, .. } => {
+                let value = self.value(value)?;
+                let equal =
+                    self.emit(Ir::new(Op::Cmp, self.int()).over(condition, value).with(ir::binary(Binary::Eq)))?;
+                // The next test follows, at its own label.
+                let next = self.mark();
+                self.branch(equal, at, next)?;
+                self.place_label(next)?;
+                [body, NO_STMT]
+            }
+            Stmt::Default { body, .. } => {
+                self.switch()?.1 = at;
+                [body, NO_STMT]
+            }
+            Stmt::Compound { first, .. } => {
+                let mut next = first;
+                while next != NO_STMT {
+                    self.case_tests(condition, next)?;
+                    next = self.tables.next_stmt(next);
+                }
+                [NO_STMT, NO_STMT]
+            }
+            Stmt::If { then, otherwise, .. } => [then, otherwise.unwrap_or(NO_STMT)],
+            Stmt::While { body, .. } | Stmt::DoWhile { body, .. } | Stmt::For { body, .. } => [body, NO_STMT],
+            Stmt::Label(_, labeled, ..) => [labeled, NO_STMT],
+            _ => [NO_STMT, NO_STMT],
+        };
+        for child in children.into_iter().filter(|child| *child != NO_STMT && *child != at) {
+            self.case_tests(condition, child)?;
+        }
+        Ok(())
+    }
+
+    /// A block declaration: a variably modified type's bound is evaluated here, a
+    /// typedef's as much as an object's; an automatic object of such a type takes its
+    /// storage from the stack for its block; an automatic object's initializer is
+    /// stored into it. An object of static storage duration is written by the unit.
+    fn declaration(&mut self, declaration: u32, depth: usize) -> Lowered<()> {
+        let record = self.tables.body_declaration(declaration);
+        if record.specs == NO_NODE {
+            return Ok(());
+        }
+        let specs = self.tables.specifier(record.specs);
+        let typedef = specs.storage & declare::TYPEDEF != 0;
+        let stored = specs.storage & (declare::EXTERN | declare::STATIC) != 0;
+        for at in record.declarators.start..record.declarators.end {
+            let init = self.tables.init_declarator(at);
+            let ty = self.tables.declarator_type(at);
+            if ty == NO_TYPE {
+                return Err(LowerError::Unsupported("a declarator without a type"));
+            }
+            if self.ty(self.bare(ty)).is_variable() {
+                let size = self.bytes_value(ty)?;
+                if !typedef && !stored {
+                    // The object's place is this storage, which [`Op::Local`] names by
+                    // the declarator.
+                    self.emit(Ir::new(Op::Alloca, ty).over(size, at))?;
+                    *self.taken.get_mut(depth).ok_or(LowerError::OutOfStorage)? += 1;
+                }
+            }
+            if !typedef && !stored && init.initializer != NO_NODE {
+                let address = self.emit(Ir::new(Op::Local, ty).with(u64::from(at)))?;
+                self.initialize(Place { address, ty, bit_field: None }, init.initializer)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Stores the initializer `initializer` into the object at `place`, item by item as
+    /// the pass typed them: a braced initializer's items fill the aggregate's members
+    /// or elements in order, a designator naming one, and an empty one zeroes the
+    /// object; a scalar's initializer is one value.
+    fn initialize(&mut self, place: Place, initializer: u32) -> Lowered<()> {
+        let record = self.tables.initializer(initializer);
+        let saved = self.next_item;
+        self.next_item = self.tables.initializer_types(initializer).first;
+        let found = if record.braced {
+            if record.span.end - record.span.start <= 2 {
+                self.zero(place)
+            } else {
+                self.items(place.address, place.ty, record.span)
+            }
+        } else if let Some(item) = self.item() {
+            self.store_item(place, item)
+        } else {
+            Err(LowerError::Unsupported("an initializer without a value"))
+        };
+        self.next_item = saved;
+        found
+    }
+
+    /// Zeroes the object at `place`: a word at a time, and a loop over a variably
+    /// modified object's bytes.
+    fn zero(&mut self, place: Place) -> Lowered<()> {
+        let Some(size) = self.size(place.ty) else {
+            return self.zero_variable(place);
+        };
+        let zero = self.constant(0, self.int())?;
+        let mut offset = 0u64;
+        while offset < size {
+            let address = self.offset(place.address, offset)?;
+            self.emit_into(Ir::new(Op::Store, self.int()).into(zero).over(address, NO_REG))?;
+            offset += 4;
+        }
+        Ok(())
+    }
+
+    /// Zeroes a variably modified object at `place`: a byte at a time, from its start
+    /// to the end its size names, with the offset kept in a temporary.
+    fn zero_variable(&mut self, place: Place) -> Lowered<()> {
+        let address = self.address();
+        let size = self.bytes_value(place.ty)?;
+        let offset = self.temp(address)?;
+        let zero = self.constant(0, address)?;
+        self.emit_into(Ir::new(Op::Store, address).into(zero).over(offset, NO_REG))?;
+        let (top, body, end) = (self.here(), self.mark(), self.mark());
+        let current = self.emit(Ir::new(Op::Load, address).over(offset, NO_REG))?;
+        let below = self.emit(Ir::new(Op::Cmp, self.int()).over(current, size).with(ir::binary(Binary::Less)))?;
+        self.branch(below, body, end)?;
+        self.place_label(body)?;
+        let byte = self.binary(Binary::Add, place.address, current, address)?;
+        let (zero, one) = (self.constant(0, TypeKind::Char as TypeId)?, self.constant(1, address)?);
+        self.emit_into(Ir::new(Op::Store, TypeKind::Char as TypeId).into(zero).over(byte, NO_REG))?;
+        let next = self.binary(Binary::Add, current, one, address)?;
+        self.emit_into(Ir::new(Op::Store, address).into(next).over(offset, NO_REG))?;
+        self.jump(top)?;
+        self.place_label(end)
+    }
+
+    /// The items of the braced initializer of the tokens `span` into an object of the
+    /// type `ty` at `address`: an aggregate's members or elements in order, a
+    /// designator naming one; a scalar's single item is its value.
+    fn items(&mut self, address: VReg, ty: TypeId, span: Span) -> Lowered<()> {
+        if !self.aggregate(ty) {
+            let mut at = span.start + 1;
+            while at < span.end && self.tables.kind(at) != TokenKind::RBrace {
+                if self.tables.kind(at) != TokenKind::LBrace
+                    && let Some(item) = self.item()
+                {
+                    self.store(Place { address, ty, bit_field: None }, item)?;
+                }
+                at = sema::item_end(&mut *self.tables, at, span.end).map_err(|_| LowerError::NotConstant)?;
+                if self.tables.kind(at) == TokenKind::Comma {
+                    at += 1;
+                }
+            }
+            return Ok(());
+        }
+        let mut index = 0u32;
+        let mut at = span.start + 1;
+        while at < span.end && self.tables.kind(at) != TokenKind::RBrace {
+            while matches!(self.tables.kind(at), TokenKind::Period | TokenKind::LBracket) {
+                index = self.designated(ty, at)?;
+                at = sema::group_end(&mut *self.tables, at).map_err(|_| LowerError::NotConstant)?;
+            }
+            if self.tables.kind(at) == TokenKind::Assign {
+                at += 1;
+            }
+            let end = sema::item_end(&mut *self.tables, at, span.end).map_err(|_| LowerError::NotConstant)?;
+            match self.member_at(ty, index) {
+                Some((member, next)) => {
+                    let inner = Place {
+                        address: self.offset(address, u64::from(member.offset))?,
+                        ty: member.ty,
+                        bit_field: bit_field(&member),
+                    };
+                    if self.tables.kind(at) == TokenKind::LBrace {
+                        self.items(inner.address, member.ty, Span { start: at, end })?;
+                    } else if let Some(item) = self.item() {
+                        self.store_item(inner, item)?;
+                    }
+                    index = next;
+                }
+                None if self.tables.kind(at) != TokenKind::LBrace
+                    && let Some(item) = self.item() =>
+                {
+                    // Beyond the aggregate's members: read for its side effects.
+                    self.value(item)?;
+                    index += 1;
+                }
+                None => index += 1,
+            }
+            at = end;
+            if self.tables.kind(at) == TokenKind::Comma {
+                at += 1;
+            }
+        }
+        Ok(())
+    }
+
+    /// The index the designator at `at` names within an object of the type `ty`:
+    /// `.name` a structure's member, `[constant]` an array's element.
+    fn designated(&mut self, ty: TypeId, at: u32) -> Lowered<u32> {
+        let bare = self.ty(self.bare(ty));
+        if self.tables.kind(at) == TokenKind::Period {
+            let name = self.tables.name(at + 1);
+            let members = self.tables.members(bare.record, bare.record_len);
+            return members
+                .iter()
+                .position(|member| member.name == name)
+                .map(|index| index as u32)
+                .ok_or(LowerError::Unsupported("a designator of a member the type has not"));
+        }
+        let close = sema::group_end(&mut *self.tables, at).map_err(|_| LowerError::NotConstant)?;
+        let root =
+            self.tables.read_expression(Span { start: at + 1, end: close - 1 }).map_err(|_| LowerError::NotConstant)?;
+        let value = expr::evaluate(&mut *self.tables, root).map_err(|_| LowerError::NotConstant)?;
+        Ok(value.as_i128() as u32)
+    }
+
+    /// The `index`th direct member of an object of the type `ty`, and the index of the
+    /// one after it; [`None`] beyond the last. An unnamed bit-field takes no item.
+    fn member_at(&self, ty: TypeId, index: u32) -> Option<(Member, u32)> {
+        let bare = self.ty(self.bare(ty));
+        match bare.kind {
+            TypeKind::Struct => {
+                let members = self.tables.members(bare.record, bare.record_len);
+                members
+                    .iter()
+                    .enumerate()
+                    .find(|(at, member)| *at as u32 >= index && member.name != NO_NAME)
+                    .map(|(at, member)| (*member, at as u32 + 1))
+            }
+            TypeKind::Union => {
+                let members = self.tables.members(bare.record, bare.record_len);
+                members.iter().find(|member| member.name != NO_NAME).map(|member| (*member, index + 1))
+            }
+            TypeKind::Array if index < bare.count => {
+                let target = self.ty(bare.target);
+                Some((
+                    Member {
+                        name: NO_NAME,
+                        ty: bare.target,
+                        offset: (index as u64 * target.size) as u32,
+                        bit_offset: 0,
+                        bit_width: 0,
+                        align: target.align,
+                        packed: false,
+                    },
+                    index + 1,
+                ))
+            }
+            _ => None,
+        }
+    }
+
+    /// The value of the typed node `node` in a register: of a structure, union or
+    /// array type, the address of the bytes.
+    fn value(&mut self, node: VReg) -> Lowered<VReg> {
+        let typed = self.tables.typed(node);
+        let ty = typed.ty;
+        match typed.node {
+            Expr::Convert(Convert::Lvalue, operand) => {
+                let place = self.place(operand)?;
+                if self.in_memory(ty) {
+                    return Ok(place.address);
+                }
+                self.load(place)
+            }
+            Expr::Convert(Convert::Decay, operand) => self.place(operand).map(|place| place.address),
+            Expr::Convert(_, operand) => self.converted(operand, ty),
+            Expr::Ident(_) => self.identifier(typed),
+            Expr::Int(..) | Expr::Char(..) => {
+                let from = self.from(node);
+                let value = expr::evaluate(&mut *self.tables, from).map_err(|_| LowerError::NotConstant)?;
+                self.constant(value.bits, ty)
+            }
+            Expr::Float(span) => {
+                let (real, _) = expr::floating(self.tables.spelling(span.start)).ok_or(LowerError::NotConstant)?;
+                let bits = if self.ty(self.bare(ty)).kind == TypeKind::Float {
+                    (real as f32).to_bits() as u64
+                } else {
+                    real.to_bits()
+                };
+                self.constant(bits, ty)
+            }
+            Expr::Str(tokens) => {
+                let constant = self.tables.string_constant(tokens).ok_or(LowerError::OutOfStorage)?;
+                self.emit(Ir::new(Op::String, ty).with(u64::from(constant)))
+            }
+            Expr::Unary(op @ (Unary::Minus | Unary::BitNot | Unary::Not), operand) => {
+                let value = self.value(operand)?;
+                self.emit(Ir::new(Op::Un, ty).over(value, NO_REG).with(ir::unary(op)))
+            }
+            Expr::Unary(Unary::Address, operand) => self.place(operand).map(|place| place.address),
+            Expr::Unary(op @ (Unary::PreInc | Unary::PreDec | Unary::PostInc | Unary::PostDec), operand) => {
+                self.increment(op, operand)
+            }
+            Expr::Binary(op @ (Binary::LogAnd | Binary::LogOr), left, right) => self.logical(op, left, right),
+            Expr::Binary(Binary::Comma, left, right) => {
+                self.value(left)?;
+                self.value(right)
+            }
+            Expr::Binary(op, left, right) => {
+                let (a, b) = (self.value(left)?, self.value(right)?);
+                let operation = match op {
+                    Binary::Less
+                    | Binary::Greater
+                    | Binary::LessEq
+                    | Binary::GreaterEq
+                    | Binary::Eq
+                    | Binary::NotEq => Op::Cmp,
+                    _ if self.is_float(self.tables.typed(left).ty) => Op::Fbin,
+                    _ => Op::Bin,
+                };
+                self.emit(Ir::new(operation, ty).over(a, b).with(ir::binary(op)))
+            }
+            Expr::Assign(assign, left, right) => self.assignment(assign, left, right),
+            Expr::Cond(condition, then, otherwise) => self.conditional(condition, then, otherwise, ty),
+            Expr::Index(..) | Expr::Member(..) | Expr::Unary(Unary::Deref, _) => {
+                let place = self.place(node)?;
+                if self.in_memory(ty) { Ok(place.address) } else { self.load(place) }
+            }
+            Expr::Cast(_, _, operand) => self.converted(operand, ty),
+            Expr::SizeofExpr(operand) => self.bytes_value(self.tables.typed(operand).ty),
+            Expr::AlignofExpr(operand) => {
+                self.constant(u64::from(self.ty(self.bare(self.tables.typed(operand).ty)).align), ty)
+            }
+            Expr::SizeofType(specs, declarator) => {
+                let of = bind::named_type(self.tables, specs, declarator).ok_or(LowerError::Unsupported("a type"))?;
+                self.bytes_value(of)
+            }
+            Expr::AlignofType(specs, declarator) => {
+                let of = bind::named_type(self.tables, specs, declarator).ok_or(LowerError::Unsupported("a type"))?;
+                self.constant(u64::from(self.ty(self.bare(of)).align), ty)
+            }
+            Expr::Call(callee, args) => self.call(callee, args.first, ty),
+            Expr::VaArg(list, ..) => {
+                let list = self.value(list)?;
+                self.emit(Ir::new(Op::VaArg, ty).over(list, NO_REG))
+            }
+            Expr::Compound(..) => {
+                // An unnamed object: a temporary initialized as a declared one is.
+                let initializer = typed.binding & !(ENUMERATOR | PARAMETER | INITIALIZER);
+                let address = self.temp(ty)?;
+                self.initialize(Place { address, ty, bit_field: None }, initializer)?;
+                Ok(address)
+            }
+            Expr::StmtExpr(..) => {
+                let Stmt::Compound { first, .. } = self.tables.stmt(typed.block) else {
+                    return Err(LowerError::Unsupported("a statement expression without a block"));
+                };
+                let mut last = first;
+                let mut next = first;
+                while next != body::NO_STMT {
+                    last = next;
+                    next = self.tables.next_stmt(next);
+                }
+                self.block(typed.block, 0)?;
+                let value = self.tables.operands(last).first;
+                if value == NO_REG {
+                    Err(LowerError::Unsupported("a statement expression without a value"))
+                } else {
+                    Ok(value)
+                }
+            }
+            _ => Err(LowerError::Unsupported("an expression")),
+        }
+    }
+
+    /// The value of an identifier: an enumerator's constant, an object's value or
+    /// address, a function's or a static object's address.
+    fn identifier(&mut self, typed: sema::Typed) -> Lowered<VReg> {
+        let ty = typed.ty;
+        let binding = typed.binding;
+        let name = Self::name_of(typed);
+        if binding != NO_BINDING && binding & ENUMERATOR != 0 {
+            let enumerator = self.tables.enumerator(binding & !(ENUMERATOR | PARAMETER | INITIALIZER));
+            return self.constant(enumerator.value as u64, ty);
+        }
+        if binding == NO_BINDING && self.tables.symbol(name).is_some_and(|symbol| symbol.kind == SymbolKind::Enumerator)
+        {
+            let value = self.tables.enumerator_value(name).ok_or(LowerError::NotConstant)?;
+            return self.constant(value.bits, ty);
+        }
+        let place = self.place_of(typed)?;
+        // An lvalue of a type held in registers is read; a function designator and an
+        // object in memory are its address.
+        if typed.lvalue && !self.in_memory(ty) && self.ty(self.bare(ty)).kind != TypeKind::Function {
+            return self.load(place);
+        }
+        Ok(place.address)
+    }
+
+    /// The value of the typed node `node` converted to the type `ty`, when the types
+    /// differ in their bits; a value in memory is its address.
+    fn converted(&mut self, node: VReg, ty: TypeId) -> Lowered<VReg> {
+        let value = self.value(node)?;
+        let before = self.tables.typed(node).ty;
+        if self.in_memory(ty) || self.bare(before) == self.bare(ty) || self.ty(self.bare(ty)).kind == TypeKind::Void {
+            return Ok(value);
+        }
+        self.emit(Ir::converting(ty, self.bare(before)).over(value, NO_REG))
+    }
+
+    /// The place of the object the typed node `node` names.
+    fn place(&mut self, node: VReg) -> Lowered<Place> {
+        self.place_of(self.tables.typed(node))
+    }
+
+    /// The place of the object the typed node `node`, whose record is `typed`, names.
+    fn place_of(&mut self, typed: sema::Typed) -> Lowered<Place> {
+        let ty = typed.ty;
+        match typed.node {
+            Expr::Ident(_) => {
+                let binding = typed.binding;
+                let address = if binding != NO_BINDING {
+                    self.emit(
+                        Ir::new(Op::Local, ty).with(u64::from(binding & !(ENUMERATOR | PARAMETER | INITIALIZER))),
+                    )?
+                } else {
+                    self.emit(Ir::new(Op::Symbol, ty).with(Self::name_of(typed)))?
+                };
+                Ok(Place { address, ty, bit_field: None })
+            }
+            Expr::Unary(Unary::Deref, pointer) => {
+                let address = self.value(pointer)?;
+                Ok(Place { address, ty, bit_field: None })
+            }
+            Expr::Index(object, index) => {
+                let base = self.value(object)?;
+                let index = self.value(index)?;
+                let (bound, size) = self.bytes(ty)?;
+                if bound != NO_REG {
+                    // An element of a variably modified type: the index times the
+                    // bound's value times the element's size.
+                    let index = self.emit(
+                        Ir::converting(self.address(), self.bare(self.tables.typed(index).ty)).over(index, NO_REG),
+                    )?;
+                    let element = self.constant(size, self.address())?;
+                    let size = self.binary(Binary::Mul, bound, element, self.address())?;
+                    let bytes = self.binary(Binary::Mul, index, size, self.address())?;
+                    return Ok(Place {
+                        address: self.binary(Binary::Add, base, bytes, self.address())?,
+                        ty,
+                        bit_field: None,
+                    });
+                }
+                Ok(Place { address: self.scaled(base, index, self.tables.typed(index).ty, size)?, ty, bit_field: None })
+            }
+            Expr::Member(object, name, arrow) => {
+                let record = self.ty(self.bare(self.tables.typed(object).ty));
+                let base = if arrow { self.value(object)? } else { self.place(object)?.address };
+                let members = self.tables.members(record.record, record.record_len);
+                let member = members
+                    .iter()
+                    .find(|member| member.name == name)
+                    .copied()
+                    .ok_or(LowerError::Unsupported("a member the type has not"))?;
+                let address = self.offset(base, u64::from(member.offset))?;
+                Ok(Place { address, ty: member.ty, bit_field: bit_field(&member) })
+            }
+            _ => Err(LowerError::Unsupported("a place")),
+        }
+    }
+
+    /// The value of the object at `place`: a bit-field's within its storage unit.
+    fn load(&mut self, place: Place) -> Lowered<VReg> {
+        let Some((offset, width)) = place.bit_field else {
+            return self.emit(Ir::new(Op::Load, place.ty).over(place.address, NO_REG));
+        };
+        // The unit is loaded whole, shifted left by the field's offset and right by
+        // the rest of the unit's bits: the field's bits remain, extended as the unit's
+        // signedness says, which is the field's.
+        let bits = self.ty(self.bare(place.ty)).size * 8;
+        let unit = self.emit(Ir::new(Op::Load, place.ty).over(place.address, NO_REG))?;
+        let left = self.constant(u64::from(offset), place.ty)?;
+        let shifted = self.binary(Binary::Shl, unit, left, place.ty)?;
+        let right = self.constant(bits - u64::from(width), place.ty)?;
+        self.binary(Binary::Shr, shifted, right, place.ty)
+    }
+
+    /// Stores the value of the typed node `item`, converted to the place's type, at
+    /// `place`: a value in memory is copied.
+    fn store_item(&mut self, place: Place, item: VReg) -> Lowered<()> {
+        let value = self.converted(item, place.ty)?;
+        self.store(place, value)
+    }
+
+    /// Stores the register `value`'s value, of the place's type, at `place`; a
+    /// bit-field's within its storage unit.
+    fn store(&mut self, place: Place, value: VReg) -> Lowered<()> {
+        if self.in_memory(place.ty) {
+            return self.copy(place.address, value, place.ty);
+        }
+        let Some((offset, width)) = place.bit_field else {
+            return self.emit_into(Ir::new(Op::Store, place.ty).into(value).over(place.address, NO_REG));
+        };
+        // The field's bits are masked out of the unit and the value's masked in.
+        let unit = self.emit(Ir::new(Op::Load, place.ty).over(place.address, NO_REG))?;
+        let field = self.constant(!(u64::MAX << width) << offset, place.ty)?;
+        let cleared = self.emit(Ir::new(Op::Un, place.ty).over(field, NO_REG).with(ir::unary(Unary::BitNot)))?;
+        let kept = self.binary(Binary::BitAnd, unit, cleared, place.ty)?;
+        let bits = self.constant(u64::from(offset), place.ty)?;
+        let shifted = self.binary(Binary::Shl, value, bits, place.ty)?;
+        let inserted = self.binary(Binary::BitAnd, shifted, field, place.ty)?;
+        let joined = self.binary(Binary::BitOr, kept, inserted, place.ty)?;
+        self.emit_into(Ir::new(Op::Store, place.ty).into(joined).over(place.address, NO_REG))
+    }
+
+    /// `left = right` and `left op= right`: the pass made the right operand the value
+    /// to store, a compound assignment's operation included, converted to the left
+    /// operand's type; it is stored into the left operand's place, and is the value.
+    fn assignment(&mut self, _assign: Assign, left: VReg, right: VReg) -> Lowered<VReg> {
+        let place = self.place(left)?;
+        let value = self.value(right)?;
+        self.store(place, value)?;
+        Ok(value)
+    }
+
+    /// `++x`, `--x`, `x++` and `x--`: the object one more or one less, and the value
+    /// before or after.
+    fn increment(&mut self, op: Unary, operand: VReg) -> Lowered<VReg> {
+        let place = self.place(operand)?;
+        let ty = self.tables.typed(operand).ty;
+        let old = self.load(place)?;
+        let one = self.constant(1, ty)?;
+        let operation = if matches!(op, Unary::PreInc | Unary::PostInc) { Binary::Add } else { Binary::Sub };
+        let updated = self.binary(operation, old, one, ty)?;
+        self.emit_into(Ir::new(Op::Store, ty).into(updated).over(place.address, NO_REG))?;
+        Ok(if matches!(op, Unary::PreInc | Unary::PreDec) { updated } else { old })
+    }
+
+    /// `a && b` or `a || b`: the left operand decides whether the right is read; the
+    /// value is 0 or 1.
+    fn logical(&mut self, op: Binary, left: VReg, right: VReg) -> Lowered<VReg> {
+        let result = self.reg();
+        let (short, done) = (self.mark(), self.mark());
+        let first = self.value(left)?;
+        // The arm the left operand's truth goes to, and the other.
+        let (then, otherwise) = if op == Binary::LogAnd { (self.mark(), short) } else { (short, self.mark()) };
+        self.branch(first, then, otherwise)?;
+        self.place_label(short)?;
+        self.define(Ir::new(Op::Const, self.int()).with(u64::from(op == Binary::LogOr)), result)?;
+        self.jump(done)?;
+        self.place_label(if op == Binary::LogAnd { then } else { otherwise })?;
+        let second = self.value(right)?;
+        let zero = self.constant(0, self.tables.typed(right).ty)?;
+        self.define(Ir::new(Op::Cmp, self.int()).over(second, zero).with(ir::binary(Binary::NotEq)), result)?;
+        self.place_label(done)?;
+        Ok(result)
+    }
+
+    /// `c ? a : b`: the value of the arm taken, in a register both arms define, or in
+    /// a temporary both fill when the type is held in memory.
+    fn conditional(&mut self, condition: VReg, then: VReg, otherwise: VReg, ty: TypeId) -> Lowered<VReg> {
+        let condition = self.value(condition)?;
+        let (then_label, else_, done) = (self.mark(), self.mark(), self.mark());
+        self.branch(condition, then_label, else_)?;
+        let result = if self.in_memory(ty) { self.temp(ty)? } else { self.reg() };
+        self.place_label(then_label)?;
+        self.arm(result, then, ty)?;
+        self.jump(done)?;
+        self.place_label(else_)?;
+        self.arm(result, otherwise, ty)?;
+        self.place_label(done)?;
+        Ok(result)
+    }
+
+    /// The arm of a conditional expression: its value defines the register `result`,
+    /// or fills the temporary at `result` when the type is held in memory.
+    fn arm(&mut self, result: VReg, arm: VReg, ty: TypeId) -> Lowered<()> {
+        let value = self.value(arm)?;
+        if self.in_memory(ty) {
+            return self.copy(result, value, ty);
+        }
+        // The value's instruction, the last emitted, defines the result instead of
+        // its own register.
+        let index = self.here().checked_sub(1).ok_or(LowerError::OutOfStorage)?;
+        let mut last = self.tables.ir(index);
+        if last.a != value {
+            return Err(LowerError::Unsupported("an arm whose value is not an instruction's result"));
+        }
+        last.a = result;
+        self.tables.set_ir(index, last);
+        Ok(())
+    }
+
+    /// The call of the function whose typed node is `callee`, with the arguments linked
+    /// from the typed argument `first`; the result is of the type `ty`, in a temporary
+    /// when the type is held in memory.
+    fn call(&mut self, callee: VReg, first: u32, ty: TypeId) -> Lowered<VReg> {
+        let function = self.tables.typed(callee).ty;
+        let callee = self.value(callee)?;
+        let (mut last, mut first_arg) = (NO_REG, NO_REG);
+        let mut entry = first;
+        while entry != NO_REG {
+            let arg = self.tables.typed_arg(entry);
+            let value = self.value(arg.expr)?;
+            let pushed = self.tables.push_ir_arg(IrArg { value, next: NO_REG }).ok_or(LowerError::OutOfStorage)?;
+            if last == NO_REG {
+                first_arg = pushed;
+            } else {
+                let mut previous = self.tables.ir_arg(last);
+                previous.next = pushed;
+                self.tables.set_ir_arg(last, previous);
+            }
+            last = pushed;
+            entry = arg.next;
+        }
+        let variadic = u64::from(self.ty(self.bare(function)).count & types::VARIADIC != 0);
+        let call = Ir::new(Op::Call, ty).over(callee, first_arg).with(variadic);
+        if self.in_memory(ty) {
+            let temp = self.temp(ty)?;
+            self.define(call, temp)?;
+            Ok(temp)
+        } else {
+            self.emit(call)
+        }
+    }
+}
+
+/// A member's bit-field, its offset in bits and its width, when it is one.
+fn bit_field(member: &Member) -> Option<(u8, u8)> {
+    (member.bit_width != 0).then_some((member.bit_offset, member.bit_width))
+}

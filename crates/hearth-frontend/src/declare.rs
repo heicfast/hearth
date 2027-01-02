@@ -136,6 +136,8 @@ pub struct Unit<'a> {
     /// The typed node of each bound of the body being typed that is not an integer
     /// constant expression, by the array suffix that holds it.
     pub vla_bounds: Vec<(u32, u32)>,
+    /// The type each init-declarator of the body being typed declares, by init-declarator.
+    pub declarator_types: Vec<hearth_abi::types::TypeId>,
     /// The function definition being typed, by number of position, for the objects its
     /// body declares.
     pub typing: u32,
@@ -151,6 +153,11 @@ pub struct Unit<'a> {
     pub block_objects: Vec<crate::init::Object>,
     /// The strings and relocations of every object's initializer written so far.
     pub static_data: crate::init::Data,
+    /// The IR of the body lowered last, its instructions and their argument records.
+    pub ir: Vec<hearth_abi::ir::Ir>,
+    pub ir_args: Vec<hearth_abi::ir::IrArg>,
+    /// The string constants of the unit, with their terminating zero, by number.
+    pub strings: Vec<Vec<u8>>,
 }
 
 macro_rules! push {
@@ -363,6 +370,69 @@ impl Unit<'_> {
     }
 }
 
+impl hearth_abi::lower::Context for Unit<'_> {
+    fn stmt_count(&self) -> u32 {
+        self.next_stmt.len() as u32
+    }
+
+    fn ir_count(&self) -> u32 {
+        self.ir.len() as u32
+    }
+
+    fn push_ir(&mut self, ir: hearth_abi::ir::Ir) -> Option<u32> {
+        self.ir.push(ir);
+        Some(self.ir.len() as u32 - 1)
+    }
+
+    fn ir(&self, index: u32) -> hearth_abi::ir::Ir {
+        self.ir[index as usize]
+    }
+
+    fn set_ir(&mut self, index: u32, ir: hearth_abi::ir::Ir) {
+        self.ir[index as usize] = ir;
+    }
+
+    fn push_ir_arg(&mut self, arg: hearth_abi::ir::IrArg) -> Option<u32> {
+        self.ir_args.push(arg);
+        Some(self.ir_args.len() as u32 - 1)
+    }
+
+    fn ir_arg(&self, index: u32) -> hearth_abi::ir::IrArg {
+        self.ir_args[index as usize]
+    }
+
+    fn set_ir_arg(&mut self, index: u32, arg: hearth_abi::ir::IrArg) {
+        self.ir_args[index as usize] = arg;
+    }
+
+    fn string_constant(&mut self, tokens: hearth_abi::declare::Span) -> Option<u32> {
+        // The literals are decoded a chunk at a time, as the initializer writer reads
+        // them, and end with a zero.
+        let mut bytes = Vec::new();
+        let mut buffer = [0u8; 64];
+        for token in tokens.start..tokens.end {
+            let mut from = 1;
+            loop {
+                let (count, next) = hearth_abi::expr::string(self.spelling(token), from, &mut buffer).ok()?;
+                bytes.extend_from_slice(&buffer[..count]);
+                from = next;
+                if count < buffer.len() {
+                    break;
+                }
+            }
+        }
+        bytes.push(0);
+        let found = match self.strings.iter().position(|found| *found == bytes) {
+            Some(found) => found,
+            None => {
+                self.strings.push(bytes);
+                self.strings.len() - 1
+            }
+        };
+        Some(found as u32)
+    }
+}
+
 impl hearth_abi::sema::Context for Unit<'_> {
     fn push_typed(&mut self, from: u32, typed: Typed) -> Option<u32> {
         let index = self.typed.len() as u32;
@@ -497,6 +567,24 @@ impl hearth_abi::sema::Context for Unit<'_> {
         }
     }
 
+    fn initializer_types(&self, initializer: u32) -> hearth_abi::expr::Args {
+        self.initializer_types
+            .get(initializer as usize)
+            .copied()
+            .unwrap_or(hearth_abi::expr::Args { first: hearth_abi::expr::NO_ARG, count: 0 })
+    }
+
+    fn set_declarator_type(&mut self, at: u32, ty: hearth_abi::types::TypeId) {
+        if self.declarator_types.len() <= at as usize {
+            self.declarator_types.resize(at as usize + 1, hearth_abi::types::NO_TYPE);
+        }
+        self.declarator_types[at as usize] = ty;
+    }
+
+    fn declarator_type(&self, at: u32) -> hearth_abi::types::TypeId {
+        self.declarator_types.get(at as usize).copied().unwrap_or(hearth_abi::types::NO_TYPE)
+    }
+
     fn set_initializer_types(&mut self, initializer: u32, args: hearth_abi::expr::Args) {
         let at = initializer as usize;
         if self.initializer_types.len() <= at {
@@ -524,6 +612,7 @@ impl<'a> Unit<'a> {
         self.typed_args.clear();
         self.initializer_types.clear();
         self.vla_bounds.clear();
+        self.declarator_types.clear();
         hearth_abi::sema::type_body(self, function, body)
     }
 
@@ -564,11 +653,15 @@ impl<'a> Unit<'a> {
             operands: Vec::new(),
             initializer_types: Vec::new(),
             vla_bounds: Vec::new(),
+            declarator_types: Vec::new(),
             typing: 0,
             block_statics: Vec::new(),
             static_order: Vec::new(),
             static_frames: Vec::new(),
             block_objects: Vec::new(),
+            ir: Vec::new(),
+            ir_args: Vec::new(),
+            strings: Vec::new(),
             static_data: crate::init::Data::new(),
         };
         for token in tokens {

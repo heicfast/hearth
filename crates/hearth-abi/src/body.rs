@@ -232,10 +232,12 @@ pub enum Records {
     InitializerTypes,
     Sections,
     Statics,
+    /// The type each init-declarator of the body's declarations declares, by init-declarator.
+    DeclaratorTypes,
 }
 
 /// The number of [`Records`].
-pub const RECORDS: usize = Records::Statics as usize + 1;
+pub const RECORDS: usize = Records::DeclaratorTypes as usize + 1;
 
 impl Records {
     /// The tables, in the order a region holds them.
@@ -270,6 +272,7 @@ impl Records {
         Records::InitializerTypes,
         Records::Sections,
         Records::Statics,
+        Records::DeclaratorTypes,
     ];
 
     /// The size of a record of the table.
@@ -281,7 +284,7 @@ impl Records {
         };
         (match self {
             Records::Statements => core::mem::size_of::<Stmt>(),
-            Records::Next | Records::Marks | Records::Pointers | Records::TypedFrom => 4,
+            Records::Next | Records::Marks | Records::Pointers | Records::TypedFrom | Records::DeclaratorTypes => 4,
             Records::Sections => core::mem::size_of::<declare::Span>(),
             Records::Expressions => core::mem::size_of::<expr::Expr>(),
             Records::Spans => core::mem::size_of::<declare::Span>(),
@@ -317,7 +320,9 @@ impl Records {
         };
         (match self {
             Records::Statements => core::mem::align_of::<Stmt>(),
-            Records::Next | Records::Marks | Records::Pointers | Records::TypedFrom => core::mem::align_of::<u32>(),
+            Records::Next | Records::Marks | Records::Pointers | Records::TypedFrom | Records::DeclaratorTypes => {
+                core::mem::align_of::<u32>()
+            }
             Records::Sections => core::mem::align_of::<declare::Span>(),
             Records::Expressions => core::mem::align_of::<expr::Expr>(),
             Records::Spans => core::mem::align_of::<declare::Span>(),

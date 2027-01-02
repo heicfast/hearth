@@ -16,7 +16,7 @@ use hearth_abi::declare::{Slab, Span, Table};
 use hearth_abi::expr::{self, Arg, Value};
 use hearth_abi::pp::expand::PpToken;
 use hearth_abi::sema::{Operands, Typed, UnitTables};
-use hearth_abi::types::TypeId;
+use hearth_abi::types::{NO_TYPE, TypeId};
 use hearth_gpu::{Context, DeviceBuffer, Function, Module};
 
 use crate::declare::{Declarations, Unit};
@@ -151,6 +151,8 @@ pub struct TypedBody {
     /// The typed arguments of the body's initializers, by the initializer's index from
     /// the body's first; the arguments of one not typed are none.
     pub initializer_types: Vec<expr::Args>,
+    /// The type each init-declarator of the body declares, by init-declarator.
+    pub declarator_types: Vec<TypeId>,
     pub types: Vec<hearth_abi::types::Type>,
     pub members: Vec<hearth_abi::types::Member>,
     pub params: Vec<hearth_abi::types::Param>,
@@ -200,6 +202,16 @@ pub fn host_typed_bodies(unit: &mut Unit<'_>, index: &Index, counts: &UnitCounts
                     .unwrap_or(none)
             })
             .collect();
+        // The types of the body's init-declarators, from the body's first.
+        let declarator_types = (0..ranges.records[Records::InitDeclarators as usize].1
+            - before.records[Records::InitDeclarators as usize].0)
+            .map(|at| {
+                unit.declarator_types
+                    .get(before.records[Records::InitDeclarators as usize].0 as usize + at as usize)
+                    .copied()
+                    .unwrap_or(NO_TYPE)
+            })
+            .collect();
         let body = TypedBody {
             span,
             ranges,
@@ -208,6 +220,7 @@ pub fn host_typed_bodies(unit: &mut Unit<'_>, index: &Index, counts: &UnitCounts
             typed_args: unit.typed_args.clone(),
             operands: unit.operands[ranges.statements.0 as usize..ranges.statements.1 as usize].to_vec(),
             initializer_types,
+            declarator_types,
             types: unit.types[types..].to_vec(),
             members: unit.members[members..].to_vec(),
             params: unit.params[params..].to_vec(),
@@ -916,9 +929,16 @@ impl Base {
         if binding == NO_BINDING || binding & PARAMETER != 0 {
             return binding;
         }
-        let table = if binding & ENUMERATOR != 0 { Records::Enumerators } else { Records::InitDeclarators };
-        let index = binding & !(PARAMETER | ENUMERATOR);
-        self.index(table, index) | (binding & ENUMERATOR)
+        use hearth_abi::sema::INITIALIZER;
+        let (table, tag) = if binding & ENUMERATOR != 0 {
+            (Records::Enumerators, ENUMERATOR)
+        } else if binding & INITIALIZER != 0 {
+            (Records::Initializers, INITIALIZER)
+        } else {
+            (Records::InitDeclarators, 0)
+        };
+        let index = binding & !(PARAMETER | ENUMERATOR | INITIALIZER);
+        self.index(table, index) | tag
     }
 
     /// The index as the device numbers it: the unit's records, then the body's own.
@@ -1315,6 +1335,21 @@ pub fn typed_differences(found: &Bodies, unit: &Unit<'_>, host: &[TypedBody], co
                 body.initializer_types,
                 body.initializer_types.len()
             ));
+        }
+        // The types the init-declarators declare: the same types, numbered alike.
+        let declarator_types: Vec<TypeId> = found.table(which, Records::DeclaratorTypes);
+        if declarator_types != body.declarator_types {
+            let common = declarator_types.len().min(body.declarator_types.len());
+            if let Some(first) =
+                declarator_types.iter().zip(&body.declarator_types).position(|(a, b)| a != b).filter(|_| common > 0)
+            {
+                all.push(format!(
+                    "body {which}: the init-declarators' types {declarator_types:?} ({} of them) differ from the host's {:?} ({} of them) from {first}",
+                    declarator_types.len(),
+                    body.declarator_types,
+                    body.declarator_types.len()
+                ));
+            }
         }
         // The static objects: the host's records in the device's indices.
         let statics: Vec<Static> = found.table(which, Records::Statics);

@@ -275,6 +275,11 @@ unsafe fn read(p: &BodyParams, which: u32) -> Status {
                 for at in 0..reading.tables.layout.capacity(Records::InitializerTypes) {
                     reading.tables.set(Records::InitializerTypes, at, expr::Args { first: NO_ARG, count: 0 });
                 }
+                // The types of the body's init-declarators likewise: none until the pass
+                // binds them.
+                for at in 0..reading.tables.layout.capacity(Records::DeclaratorTypes) {
+                    reading.tables.set(Records::DeclaratorTypes, at, hearth_abi::types::NO_TYPE);
+                }
                 // `which` is below `body_count`, as `functions` is long.
                 let function = p.functions.add(which as usize).read();
                 sema::type_body(&mut reading, function, root)
@@ -288,6 +293,9 @@ unsafe fn read(p: &BodyParams, which: u32) -> Status {
         }
         reading.tables.lens[Records::InitializerTypes as usize] =
             if p.typing == TYPE { reading.tables.len(Records::Initializers) } else { 0 };
+        // One type an init-declarator of the body.
+        reading.tables.lens[Records::DeclaratorTypes as usize] =
+            if p.typing == TYPE { reading.tables.len(Records::InitDeclarators) } else { 0 };
         // `which` is below `body_count`; the lens are the host's.
         let lens = core::slice::from_raw_parts_mut(p.lens.add(which as usize * RECORDS), RECORDS);
         lens.copy_from_slice(&reading.tables.lens);
@@ -1000,5 +1008,22 @@ impl sema::Context for Reading<'_> {
     fn set_initializer_types(&mut self, initializer: u32, args: expr::Args) {
         let (records, _) = self.tables.unit_part::<Initializer>(Records::Initializers);
         self.tables.set(Records::InitializerTypes, initializer - records, args);
+    }
+
+    fn initializer_types(&self, initializer: u32) -> expr::Args {
+        let unit = self.tables.unit_part::<expr::Args>(Records::Initializers).0;
+        self.tables.get(Records::InitializerTypes, initializer - unit)
+    }
+
+    fn set_declarator_type(&mut self, at: u32, ty: hearth_abi::types::TypeId) {
+        // The table holds the body's own init-declarators' types: the unit's precede them
+        // in the index space and hold none here.
+        let unit = self.tables.unit_part::<hearth_abi::types::TypeId>(Records::InitDeclarators).0;
+        self.tables.set(Records::DeclaratorTypes, at - unit, ty);
+    }
+
+    fn declarator_type(&self, at: u32) -> hearth_abi::types::TypeId {
+        let unit = self.tables.unit_part::<hearth_abi::types::TypeId>(Records::InitDeclarators).0;
+        self.tables.get(Records::DeclaratorTypes, at - unit)
     }
 }
