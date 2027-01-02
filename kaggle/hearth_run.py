@@ -463,6 +463,14 @@ def main() -> int:
                         summary["body_memcheck"] = True
                     if gpu_step("body-sqlite-memcheck", command, timeout=1800):
                         summary["body-sqlite-memcheck"] = json.loads(body_json.read_text())
+                    # The declaration bench's path, the clock's warm-up before its
+                    # readings, under the memory checker.
+                    warm_json = WORKING / "declare-warm-memcheck.json"
+                    command = [bench, "--device", "0", "--trace", "--json", str(warm_json), "declare", "--input", str(sqlite), "--iterations", "3", "--clock", "warm"]
+                    if sanitizer is not None:
+                        command = [sanitizer, "--tool", "memcheck", "--error-exitcode", "99", *command]
+                    if gpu_step("declare-warm-memcheck", command, timeout=1800):
+                        summary["declare-warm-memcheck"] = json.loads(warm_json.read_text())
                     # The same bodies read and typed by the kernel, every typed node
                     # compared with the host pass's.
                     typed_json = WORKING / "type-sqlite-memcheck.json"

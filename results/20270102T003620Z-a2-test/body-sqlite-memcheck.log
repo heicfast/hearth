@@ -1,0 +1,14 @@
+========= COMPUTE-SANITIZER
+========= Program hit CUDA_ERROR_INVALID_VALUE (error 1) due to "invalid argument" on CUDA API call to cuCtxSetLimit.
+=========     Saved host backtrace up to driver entry point at error
+=========         Host Frame: _RNvMse_CscJVCaRBfu9p_10hearth_gpuNtB5_7Context14set_stack_size [0x128c1c1] in hearth-bench
+=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend8body_gpuNtB5_13GpuBodyReader3new [0x11f0dfe] in hearth-bench
+=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x1196fd7] in hearth-bench
+=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x11dd122] in hearth-bench
+=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.8447931911497140922 [0x11d5308] in hearth-bench
+=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x130f737] in hearth-bench
+=========         Host Frame: main [0x11b3254] in hearth-bench
+========= 
+hearth-bench: cuCtxSetLimit failed: CUDA_ERROR_INVALID_VALUE (1)
+========= Target application returned an error
+========= ERROR SUMMARY: 1 error

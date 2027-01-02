@@ -1,0 +1,102 @@
+[{"stream_name":"stdout","time":10.041539537,"data":"[hearth 00:50:54] nvidia-smi: nvidia-smi --query-gpu=name,memory.total,compute_cap,driver_version --format=csv\n"}
+,{"stream_name":"stdout","time":10.079416561,"data":"[hearth 00:50:54] nvidia-smi: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":10.07943381,"data":"[hearth 00:50:54] nvidia-smi-clock-query: nvidia-smi --query-gpu=timestamp,index,clocks.sm,clocks.mem,power.draw,temperature.gpu,utilization.gpu,clocks_throttle_reasons.active --format=csv\n"}
+,{"stream_name":"stdout","time":10.198183902,"data":"[hearth 00:50:54] nvidia-smi-clock-query: exit 0 in 0.1s\n"}
+,{"stream_name":"stdout","time":10.198357555,"data":"[hearth 00:50:54] rustup-init: sh /tmp/hearth/tools/bootstrap-rustup.sh\n"}
+,{"stream_name":"stdout","time":10.733587378,"data":"[hearth 00:50:55] rustup-init: exit 0 in 0.5s\n"}
+,{"stream_name":"stdout","time":10.733634016,"data":"[hearth 00:50:55] rust-stable: rustup toolchain install 1.101.0 --profile minimal -c rustfmt -c clippy\n"}
+,{"stream_name":"stdout","time":23.924041307,"data":"[hearth 00:51:08] rust-stable: exit 0 in 13.2s\n"}
+,{"stream_name":"stdout","time":23.924066896,"data":"[hearth 00:51:08] rust-nightly: rustup toolchain install nightly-2026-12-29 --profile minimal -c rust-src -c llvm-tools -c llvm-bitcode-linker\n"}
+,{"stream_name":"stdout","time":43.040215261,"data":"[hearth 00:51:27] rust-nightly: exit 0 in 19.1s\n"}
+,{"stream_name":"stdout","time":43.040240775,"data":"[hearth 00:51:27] rustc-stable-version: rustc +1.101.0 --version\n"}
+,{"stream_name":"stdout","time":43.05583801,"data":"[hearth 00:51:27] rustc-stable-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":43.055858486,"data":"[hearth 00:51:27] rustc-nightly-version: rustc +nightly-2026-12-29 --version\n"}
+,{"stream_name":"stdout","time":43.071213029,"data":"[hearth 00:51:27] rustc-nightly-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":43.071232284,"data":"[hearth 00:51:27] cuda-fetch: /usr/bin/python3 tools/cuda/fetch_cuda.py --prefix /root/.cache/hearth/cuda\n"}
+,{"stream_name":"stdout","time":62.07474306,"data":"[hearth 00:51:46] cuda-fetch: exit 0 in 19.0s\n"}
+,{"stream_name":"stdout","time":62.432719779,"data":"[hearth 00:51:46] host-tests: cargo test --workspace --release\n"}
+,{"stream_name":"stdout","time":259.781618901,"data":"[hearth 00:55:04] host-tests: exit 0 in 197.3s\n"}
+,{"stream_name":"stdout","time":259.781669513,"data":"[hearth 00:55:04] build: cargo build --workspace --release\n"}
+,{"stream_name":"stdout","time":353.392746767,"data":"[hearth 00:56:37] build: exit 0 in 93.6s\n"}
+,{"stream_name":"stdout","time":353.407965097,"data":"[hearth 00:56:37] bench: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/bench.json --label type-t4-bench-1 lex --input tests/data/boundary.c --input tests/data/boundary_offsets.c --input tests/data/comments_literals.c --input tests/data/whitespace_runs.c --input tests/data/realistic.c:1 --input tests/data/realistic.c:4 --input tests/data/realistic.c:16 --input tests/data/realistic.c:64 --input tests/data/realistic.c:256 --tile 1 --iterations 20 --verify\n"}
+,{"stream_name":"stdout","time":365.927915181,"data":"[hearth 00:56:50] bench: exit 0 in 12.5s\n"}
+,{"stream_name":"stdout","time":366.013364183,"data":"[hearth 00:56:50] probe: /tmp/hearth/target/release/hearth-bench --device 0 probe --input /kaggle/working/sqlite-amalgamation-3470200/sqlite3.c --input tests/data/realistic.c:128 --iterations 20\n"}
+,{"stream_name":"stdout","time":368.874527381,"data":"[hearth 00:56:53] probe: exit 0 in 2.9s\n"}
+,{"stream_name":"stdout","time":368.907130657,"data":"[hearth 00:56:53] probe-clock: /tmp/hearth/target/release/hearth-bench --device 0 probe-clock\n"}
+,{"stream_name":"stdout","time":369.662047714,"data":"[hearth 00:56:54] probe-clock: exit 0 in 0.8s\n"}
+,{"stream_name":"stdout","time":369.776808097,"data":"[hearth 00:56:54] transfer: /tmp/hearth/target/release/hearth-bench --device 0 --json /kaggle/working/transfer.json transfer\n"}
+,{"stream_name":"stdout","time":370.786763492,"data":"[hearth 00:56:55] transfer: exit 0 in 1.0s\n"}
+,{"stream_name":"stdout","time":370.901889516,"data":"[hearth 00:56:55] expand-counter: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/expand-counter.json pp-expand --input tests/data/counter.c --range 8\n"}
+,{"stream_name":"stdout","time":374.63765630299997,"data":"[hearth 00:56:58] expand-counter: exit 0 in 3.7s\n"}
+,{"stream_name":"stdout","time":374.702541461,"data":"[hearth 00:56:59] index-sqlite: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/index-sqlite.json index --input /kaggle/working/sqlite-amalgamation-3470200/sqlite3.c --iterations 20 --clock warm\n"}
+,{"stream_name":"stdout","time":381.589185507,"data":"[hearth 00:57:05] index-sqlite: exit 0 in 6.9s\n"}
+,{"stream_name":"stdout","time":381.704334212,"data":"[hearth 00:57:06] declare-sqlite: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/declare-sqlite.json declare --input /kaggle/working/sqlite-amalgamation-3470200/sqlite3.c --iterations 20 --clock warm\n"}
+,{"stream_name":"stdout","time":389.075898023,"data":"[hearth 00:57:13] declare-sqlite: exit 1 in 7.4s\n"}
+,{"stream_name":"stdout","time":389.109339408,"data":"[hearth 00:57:13] Traceback (most recent call last):\n"}
+,{"stream_name":"stdout","time":389.109380197,"data":"  File \"/kaggle/src/script.py\", line 502, in main\n"}
+,{"stream_name":"stdout","time":389.109398769,"data":"    if gpu_step(\"declare-sqlite\", [bench, \"--device\", \"0\", \"--trace\", \"--json\", str(declare_json), \"declare\", \"--input\", str(sqlite), \"--iterations\", \"20\", \"--clock\", \"warm\"], timeout=1800):\n"}
+,{"stream_name":"stdout","time":389.109416187,"data":"       ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":389.109421846,"data":"  File \"/kaggle/src/script.py\", line 357, in gpu_step\n"}
+,{"stream_name":"stdout","time":389.109426172,"data":"    run(name, command, SOURCE, build_env, timeout=timeout)\n"}
+,{"stream_name":"stdout","time":389.10943044,"data":"    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":389.109434701,"data":"  File \"/kaggle/src/script.py\", line 137, in run\n"}
+,{"stream_name":"stdout","time":389.109438918,"data":"    raise RuntimeError(f\"{name} failed:\\n{output[-8000:]}\")\n"}
+,{"stream_name":"stdout","time":389.109445031,"data":"RuntimeError: declare-sqlite failed:\n"}
+,{"stream_name":"stdout","time":389.10945195,"data":"{\n"}
+,{"stream_name":"stdout","time":389.109454845,"data":"  \"schema\": 1,\n"}
+,{"stream_name":"stdout","time":389.109457785,"data":"  \"path\": \"/kaggle/working/sqlite-amalgamation-3470200/sqlite3.c\",\n"}
+,{"stream_name":"stdout","time":389.109460803,"data":"  \"tokens\": 688156,\n"}
+,{"stream_name":"stdout","time":389.109463665,"data":"  \"declarations\": 7072,\n"}
+,{"stream_name":"stdout","time":389.109466642,"data":"  \"records\": 118498,\n"}
+,{"stream_name":"stdout","time":389.109469477,"data":"  \"host_ns\": 48269091,\n"}
+,{"stream_name":"stdout","time":389.109472289,"data":"  \"typedef_launches\": 0,\n"}
+,{"stream_name":"stdout","time":389.109475118,"data":"  \"typedef_names\": 0,\n"}
+,{"stream_name":"stdout","time":389.109477977,"data":"  \"kernels\": [\n"}
+,{"stream_name":"stdout","time":389.109503447,"data":"    \"hearth_declare_typedefs\",\n"}
+,{"stream_name":"stdout","time":389.109508321,"data":"    \"hearth_declare_count\",\n"}
+,{"stream_name":"stdout","time":389.109512287,"data":"    \"hearth_declare_write\"\n"}
+,{"stream_name":"stdout","time":389.109516175,"data":"  ],\n"}
+,{"stream_name":"stdout","time":389.109519438,"data":"  \"clock\": {\n"}
+,{"stream_name":"stdout","time":389.109522701,"data":"    \"policy\": \"warm\",\n"}
+,{"stream_name":"stdout","time":389.109525973,"data":"    \"settled_mhz\": 1590,\n"}
+,{"stream_name":"stdout","time":389.109529223,"data":"    \"waited_ms\": 2512,\n"}
+,{"stream_name":"stdout","time":389.109532442,"data":"    \"first\": [\n"}
+,{"stream_name":"stdout","time":389.109535669,"data":"      1590,\n"}
+,{"stream_name":"stdout","time":389.109538797,"data":"      1590\n"}
+,{"stream_name":"stdout","time":389.109541988,"data":"    ],\n"}
+,{"stream_name":"stdout","time":389.10954512,"data":"    \"steady\": [\n"}
+,{"stream_name":"stdout","time":389.109548378,"data":"      1590,\n"}
+,{"stream_name":"stdout","time":389.109551542,"data":"      1590\n"}
+,{"stream_name":"stdout","time":389.109554687,"data":"    ]\n"}
+,{"stream_name":"stdout","time":389.109557833,"data":"  },\n"}
+,{"stream_name":"stdout","time":389.109562684,"data":"  \"ok\": false,\n"}
+,{"stream_name":"stdout","time":389.109569377,"data":"  \"differences\": [\n"}
+,{"stream_name":"stdout","time":389.109571943,"data":"    \"reading 0: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384\",\n"}
+,{"stream_name":"stdout","time":389.10957445,"data":"    \"reading 1: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384\",\n"}
+,{"stream_name":"stdout","time":389.109576857,"data":"    \"reading 2: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384\",\n"}
+,{"stream_name":"stdout","time":389.10957924,"data":"    \"reading 3: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384\",\n"}
+,{"stream_name":"stdout","time":389.109594876,"data":"    \"reading 4: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384\",\n"}
+,{"stream_name":"stdout","time":389.109600142,"data":"    \"reading 5: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384\",\n"}
+,{"stream_name":"stdout","time":389.109604457,"data":"    \"reading 6: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384\",\n"}
+,{"stream_name":"stdout","time":389.109608707,"data":"    \"reading 7: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384\",\n"}
+,{"stream_name":"stdout","time":389.109612903,"data":"    \"reading 8: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384\",\n"}
+,{"stream_name":"stdout","time":389.109616614,"data":"    \"reading 9: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384\",\n"}
+,{"stream_name":"stdout","time":389.109620294,"data":"    \"reading 10: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384\",\n"}
+,{"stream_name":"stdout","time":389.109627595,"data":"    \"reading 11: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384\",\n"}
+,{"stream_name":"stdout","time":389.109631278,"data":"    \"reading 12: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384\",\n"}
+,{"stream_name":"stdout","time":389.109634874,"data":"    \"reading 13: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384\",\n"}
+,{"stream_name":"stdout","time":389.109638471,"data":"    \"reading 14: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384\",\n"}
+,{"stream_name":"stdout","time":389.109642078,"data":"    \"reading 15: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384\"\n"}
+,{"stream_name":"stdout","time":389.109645707,"data":"  ],\n"}
+,{"stream_name":"stdout","time":389.109648785,"data":"  \"calls\": []\n"}
+,{"stream_name":"stdout","time":389.109652013,"data":"}\n"}
+,{"stream_name":"stdout","time":389.109655074,"data":"\n"}
+,{"stream_name":"stdout","time":389.10965817,"data":"\n"}
+,{"stream_name":"stdout","time":389.110595947,"data":"[hearth 00:57:13] done: ok=False in 387.8s\n"}
+,{"stream_name":"stderr","time":391.412415713,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":391.41244064,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":391.651965392,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":391.651988472,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":393.057344948,"data":"[NbConvertApp] Converting notebook __script__.ipynb to html\n"}
+,{"stream_name":"stderr","time":394.118830263,"data":"[NbConvertApp] Writing 419703 bytes to __results__.html\n"}
+]

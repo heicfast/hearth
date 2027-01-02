@@ -35,9 +35,10 @@ pub const PACK_KERNEL: &CStr = c"hearth_body_pack";
 /// limit of 256, with frames of at most 720 bytes as `ptxas -v` reports for sm_75. The
 /// semantic pass recurses over statements and expressions nested to [`TYPE_DEPTH`],
 /// where a level takes at most as much as a block declaration's binding does, 7.9 KB:
-/// a megabyte holds the pass's depth with the initializer writer's 7.5 KB of frames and
-/// a margin. The driver's default is a sixty-fourth of that.
-pub const BODY_STACK: usize = 1024 * 1024;
+/// half a megabyte, the most a T4's driver takes (`cuCtxSetLimit` refuses more), holds
+/// the pass's depth with the initializer writer's 7.5 KB of frames and a margin. The
+/// driver's default is a thirty-second of that.
+pub const BODY_STACK: usize = 512 * 1024;
 
 /// The most statements and expressions nested in one another a thread types on the
 /// device ([`hearth_abi::sema::Context::depth_limit`]): the per-thread stack less
@@ -45,7 +46,8 @@ pub const BODY_STACK: usize = 1024 * 1024;
 /// margin, over the 10 KB a level takes at most as `ptxas -v` reports the kernel's
 /// frames for sm_75: a block declaration's binding (7.9 KB) within a statement's
 /// (432 bytes) and an expression's (720 bytes). A body nested deeper is reported
-/// `TooDeep` on the device, and the host types it again.
+/// `TooDeep` on the device, and the host types it again; the amalgamation's bodies
+/// nest at most 24.
 pub const TYPE_DEPTH: u32 = ((BODY_STACK - 32 * 1024) / 10_240) as u32;
 
 /// What went wrong reading the bodies on the device.

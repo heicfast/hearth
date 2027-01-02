@@ -206,8 +206,10 @@ walk is the reference for the GPU passes.
       binds, the 104 static objects with their numbers (`tests/body_gpu.rs`; 202 ms
       against the host's 86 ms). A body the typing fails is reported with the kind and
       the token, and the host names the error by typing it again; a body nested deeper
-      than a thread's stack holds (`hearth_frontend::body_gpu::TYPE_DEPTH`, 101 levels
-      under a megabyte of stack) is reported `TooDeep`. The pass's reading of a
+      than a thread's stack holds (`hearth_frontend::body_gpu::TYPE_DEPTH`, 48 levels
+      under the half a megabyte a T4's driver takes) is reported `TooDeep`; the
+      amalgamation's bodies nest at most 24. A first run asked for a megabyte of stack
+      and the T4's driver refused it (`20270102T003620Z-a2-test`). The pass's reading of a
       statement expression's value was corrected on the way: it was typed again outside
       the block's scope, so a declaration inside the expression was unbound. The T4 run
       of the typing kernel is in the notebook's test and bench modes.

@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "path": "/kaggle/working/sqlite-amalgamation-3470200/sqlite3.c",
+  "tokens": 688156,
+  "declarations": 7072,
+  "records": 118498,
+  "host_ns": 48269091,
+  "typedef_launches": 0,
+  "typedef_names": 0,
+  "kernels": [
+    "hearth_declare_typedefs",
+    "hearth_declare_count",
+    "hearth_declare_write"
+  ],
+  "clock": {
+    "policy": "warm",
+    "settled_mhz": 1590,
+    "waited_ms": 2512,
+    "first": [
+      1590,
+      1590
+    ],
+    "steady": [
+      1590,
+      1590
+    ]
+  },
+  "ok": false,
+  "differences": [
+    "reading 0: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384",
+    "reading 1: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384",
+    "reading 2: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384",
+    "reading 3: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384",
+    "reading 4: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384",
+    "reading 5: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384",
+    "reading 6: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384",
+    "reading 7: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384",
+    "reading 8: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384",
+    "reading 9: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384",
+    "reading 10: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384",
+    "reading 11: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384",
+    "reading 12: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384",
+    "reading 13: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384",
+    "reading 14: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384",
+    "reading 15: declaration 1310's typedef names did not enter the table: DeclareError { kind: OutOfStorage, at: 24395 }; the table holds 476 of 16384"
+  ],
+  "calls": []
+}

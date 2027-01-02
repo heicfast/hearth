@@ -55,8 +55,9 @@ The pass recurses over nested statements and expressions, and a device thread's 
 is what the host gives it. As `ptxas -v` reports the kernel's frames for sm_75, a
 level takes at most 10 KB (a block declaration's binding is 7.9 KB), so the depth a
 thread may type is a quotient of the stack (`hearth_frontend::body_gpu::TYPE_DEPTH`,
-101 under the megabyte the host now sets); the pass takes the limit from its context
-(`hearth_abi::sema::Context::depth_limit`), the host's remaining 1,024. A body nested
+101 under the megabyte the host sets, half a megabyte: the most a T4's driver takes, as its refusal of a
+megabyte in `20270102T003620Z-a2-test` showed); the pass takes the limit from its
+context (`hearth_abi::sema::Context::depth_limit`), the host's remaining 1,024. A body nested
 beyond the limit is reported `TooDeep` at the token where the pass stopped, and the
 host types it; `a_body_nested_beyond_a_thread_s_depth_is_reported_as_too_deep` holds
 both sides of the limit. A typing error is reported with its kind's number and token;
