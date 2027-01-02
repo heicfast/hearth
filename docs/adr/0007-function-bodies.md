@@ -4,7 +4,10 @@
 
 Accepted on 2027-01-02 and implemented on the host: the statement grammar
 (`hearth_abi::body`), the typed tree (`hearth_abi::sema`) and the `typeof` oracle, all
-over the SQLite amalgamation. The device pass, one thread a body, is not started.
+over the SQLite amalgamation. The device pass, one thread a body, followed the same
+day (`hearth_device::body`): its thread body run over host arrays reads and types all
+2,544 bodies of the amalgamation exactly as the host does, and on a T4 the kernel reads
+them under the memory checker without an error (`results/20270101T224013Z-a1-test`).
 
 ## Context
 

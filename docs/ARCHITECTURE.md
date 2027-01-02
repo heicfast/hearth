@@ -10,8 +10,8 @@ kernel code is Rust compiled to PTX by rustc; all host code is stable Rust.
 host (stable Rust 1.101)                         device (nightly Rust → PTX)
 ┌─────────────────────────────┐   bytes    ┌─────────────────────────────────────┐
 │ hearthc        CLI          │───────────▶│ scan · tokenize · preprocess ·      │
-│ hearth-frontend stages      │            │ index · declare · parse · regalloc ·│
-│ hearth-bench   measurement  │            │ lower · emit ELF                    │
+│ hearth-frontend stages      │            │ index · declare · type bodies       │
+│ hearth-bench   measurement  │            │ (each verified against the host's)  │
 └──────────────┬──────────────┘            └─────────────────────────────────────┘
                │ launch, copy, time
        ┌───────▼──────────────┐
@@ -39,13 +39,17 @@ host (stable Rust 1.101)                         device (nightly Rust → PTX)
 | 1. Scan and tokenize | source bytes → tokens | prefix scan over per-chunk state functions, then one thread per region |
 | 2. Preprocess | tokens → preprocessed tokens | directive decode in parallel, one sequential walk per translation unit, expansion in parallel over token ranges (`docs/adr/0005-preprocessor-structure.md`) |
 | 3. Structural index | tokens → nesting, brace partners, declarations | prefix sums of the brace depth over blocks, one thread a declaration |
-| 4. Declaration pass | tokens → types, layouts, symbol tables | one warp per translation unit |
-| 5. Parse to IR | tokens + declarations → IR per function | work stealing, one warp per function, giant functions split |
-| 6. Optimize and allocate registers | IR → IR with assignments | one warp per function |
-| 7. Lower to x86-64 | IR → machine code bytes, relocations | one warp per function |
-| 8. Emit ELF64 | machine code, symbols, relocations → object image | one block per translation unit |
+| 4. Declaration pass | tokens → types, layouts, symbol tables | one thread a declaration, the typedefs bound before each known to it; the binding of the declarations in order on the host |
+| 5. Parse and type to IR | tokens + declarations → typed tree, IR per function | one thread a body taken from a counter (`hearth_device::body`); the lowering to IR on the host |
+| 6. Optimize and allocate registers | IR → IR with assignments | one function at a time on the host |
+| 7. Lower to x86-64 | IR → machine code bytes, relocations | one function at a time on the host, through `hearth-x86` |
+| 8. Emit ELF64 | machine code, symbols, relocations → object image | one object a unit, through `hearth-elf` |
 
-Stages 1, 2 and the structural index of stage 3 are implemented; see `docs/ROADMAP.md`.
+Stages 1 to 5 have device kernels, each driven and compared with its host model by
+`hearth-bench` on a T4; stages 6 to 8 run on the host, and `hearthc -c` runs the host's
+passes of every stage. The device's kernels do not yet chain inside the driver: the
+lowering over the device's typed records and the resident mode are the open items of
+M6 in `docs/ROADMAP.md`.
 
 ## Device memory and error model
 
