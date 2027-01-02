@@ -147,6 +147,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-x86"
+version = "0.1.0"
+
+[[package]]
 name = "hearthc"
 version = "0.1.0"
 dependencies = [

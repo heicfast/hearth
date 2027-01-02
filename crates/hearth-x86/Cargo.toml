@@ -1,0 +1,11 @@
+[package]
+name = "hearth-x86"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "The x86-64 instruction encoder of Hearth: an instruction's bytes from its operands"
+
+[dependencies]

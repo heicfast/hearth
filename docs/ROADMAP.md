@@ -295,8 +295,11 @@ every call by the System V AMD64 ABI. The IR is the optimizer's input (M7).
 - [ ] Register allocation: liveness by a backward walk, a linear scan in instruction
       order, nothing live in a caller-saved register across a call, spill slots in
       the frame.
-- [ ] x86-64 emission (AT&T assembly first, assembled by GNU `as`; machine bytes in
-      M6): the frame aligned to 16 bytes, the integer operations of 8, 16, 32 and 64
+- [x] The x86-64 encoder (`hearth-x86`, ADR 0008): the bytes of the integer and the
+      scalar floating instructions from their operands, with the fields a branch, a
+      rip-relative operand or a symbol's address leaves to the emitter; 2,838
+      spellings checked byte for byte against GNU `as` in its oracle tests.
+- [ ] x86-64 emission, machine bytes through `hearth-x86`: the frame aligned to 16 bytes, the integer operations of 8, 16, 32 and 64
       bits and the SSE2 operations of `float` and `double`, the conversions among
       them, calls with the variadic `%al` and the stack arguments, the returns in
       `%rax`/`%rdx` or `%xmm0`/`%xmm1` or by memory, a frame pointer for storage

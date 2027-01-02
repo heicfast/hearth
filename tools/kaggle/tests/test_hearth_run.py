@@ -369,3 +369,18 @@ class SnapshotAmalgamation(unittest.TestCase):
             status, count = self.runner.wait_for_kernel(Kaggle(), kernel_dir, now[0] + 3600, clock=lambda: now[0], pause=pause)
         self.assertEqual((status, count), ("COMPLETE", 2))
         self.assertEqual(pushes, ["push"])
+
+
+class ProgramVersion(unittest.TestCase):
+    def test_reads_the_first_line_of_a_programs_version(self):
+        with tempfile.TemporaryDirectory(prefix="hearth-version-") as tmp:
+            path = Path(tmp) / "fake-as"
+            path.write_text("#!/bin/sh\nprintf 'GNU assembler (GNU Binutils) 2.44\\nCopyright (C) 2024\n'\n")
+            path.chmod(0o755)
+            session = load_session(Path(tmp))
+            self.assertEqual(session.program_version(str(path)), "GNU assembler (GNU Binutils) 2.44")
+
+    def test_a_program_that_is_not_installed_has_no_version(self):
+        with tempfile.TemporaryDirectory(prefix="hearth-version-") as tmp:
+            session = load_session(Path(tmp))
+            self.assertIsNone(session.program_version(str(Path(tmp) / "not-installed")))

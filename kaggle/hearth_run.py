@@ -218,6 +218,16 @@ def find_baseline() -> Path | None:
     return None
 
 
+def program_version(name: str) -> str | None:
+    """The first line of `name --version`, as a program's version; None when it is not installed."""
+    try:
+        result = subprocess.run([name, "--version"], capture_output=True, text=True, timeout=60)
+    except OSError:
+        return None
+    line = result.stdout.splitlines()[0] if result.stdout else ""
+    return line or None
+
+
 def sm_clock() -> int | None:
     """The SM clock of GPU 0 in MHz, as `nvidia-smi` reports it; None without an answer."""
     result = subprocess.run(["nvidia-smi", "--query-gpu=clocks.sm", "--format=csv,noheader,nounits", "--id", "0"], capture_output=True, text=True, timeout=60)
@@ -336,6 +346,8 @@ def main() -> int:
         summary["clocks"] = {}
         toolchains = install_toolchains()
         summary.update({k: v for k, v in toolchains.items() if k in ("stable", "nightly")})
+        # The assembler and objcopy the x86-64 encoder's oracle tests assemble with.
+        summary["binutils"] = {name: program_version(name) for name in ("as", "objcopy")}
         env = {key: toolchains[key] for key in ("CARGO_HOME", "RUSTUP_HOME", "PATH")}
 
         def timed_step(name: str, command: list[str], extra: dict | None = None, timeout: float | None = None) -> None:

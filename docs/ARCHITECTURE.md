@@ -24,6 +24,7 @@ host (stable Rust 1.101)                         device (nightly Rust → PTX)
 | `hearth-device` | GPU | SIMT primitives (warp operations, barriers, shared memory, scoped atomics) and every kernel. `no_std`, allocation-free. |
 | `hearth-gpu` | host | Checked bindings to the CUDA driver API: context, module, function, device memory, streams, events. |
 | `hearth-frontend` | host | Stage orchestration and the reference implementations used as oracles in differential tests. |
+| `hearth-x86` | host | The x86-64 instruction encoder: an instruction's bytes from its operands, every instruction checked against GNU `as` (ADR 0008). |
 | `hearth-bench` | host | Benchmark harness; writes machine-readable results. |
 | `hearthc` | host | Command-line interface. |
 | `xtask` | host | Build orchestration: PTX build, PTX validation with `ptxas`, gates. |

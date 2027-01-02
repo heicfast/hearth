@@ -4,6 +4,7 @@ members = [
     "crates/hearth-abi",
     "crates/hearth-gpu",
     "crates/hearth-frontend",
+    "crates/hearth-x86",
     "crates/hearth-bench",
     "crates/hearthc",
     "xtask",
