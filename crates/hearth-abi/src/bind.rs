@@ -20,6 +20,7 @@
 //! x86-64 model's integers of 64 bits at most.
 
 use crate::TokenKind;
+use crate::declare::Span;
 use crate::declare::{
     self, Base, DeclarationKind, DeclareErrorKind, InitDeclarator, Layer, MemberDecl, NO_NAME, NO_NODE, ParamDecl,
     Suffix, SuffixKind,
@@ -158,9 +159,9 @@ pub enum BindErrorKind {
 
 /// What went wrong, at a token, before the declaration is known.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Fault {
-    pub(crate) kind: BindErrorKind,
-    pub(crate) at: u32,
+pub struct Fault {
+    pub kind: BindErrorKind,
+    pub at: u32,
 }
 
 type Resolved<T> = core::result::Result<T, Fault>;
@@ -169,7 +170,6 @@ type Resolved<T> = core::result::Result<T, Fault>;
 /// the types, members, parameters and names the pass builds.
 pub trait Tables: declare::Context + expr::Context + expr::Resolver {
     fn declaration(&self, index: u32) -> declare::Declaration;
-    fn declaration_count(&self) -> u32;
     fn specifier(&self, index: u32) -> declare::Specifiers;
     fn attribute(&self, index: u32) -> declare::Attribute;
     fn declarator(&self, index: u32) -> declare::Declarator;
@@ -188,8 +188,9 @@ pub trait Tables: declare::Context + expr::Context + expr::Resolver {
     /// Rewrites a type the pass completes: a structure's, union's or enumeration's
     /// record, size and alignment.
     fn complete(&mut self, id: TypeId, ty: Type);
-    /// Appends a section's name and returns its index; [`None`] without room.
-    fn add_section(&mut self, name: &[u8]) -> Option<u32>;
+    /// Appends the section the attribute `section("...")` names, whose string literals
+    /// are the tokens `tokens`, and returns its index; [`None`] without room.
+    fn add_section(&mut self, name: &[u8], tokens: declare::Span) -> Option<u32>;
     /// Appends `count` members without a type: a structure reserves its range in the
     /// table before its members resolve, as a member's type may be a structure defined
     /// inline, whose members would else stand among them. [`None`] without room.
@@ -216,11 +217,66 @@ pub trait Tables: declare::Context + expr::Context + expr::Resolver {
     fn tag(&self, name: u64) -> Option<TypeId>;
     fn bind_tag(&mut self, name: u64, ty: TypeId);
     fn symbol(&self, name: u64) -> Option<Symbol>;
+}
+
+/// The tables a unit's binding writes beyond a body's: a body's declarations bind no
+/// symbol of the unit, so a body's tables need not write them.
+pub trait FileTables: Tables {
+    fn declaration_count(&self) -> u32;
     /// Binds `symbol`, or merges it with the symbol of the same name bound before:
     /// the name keeps its first declaration and gains the later's definition, and an
     /// object of an array of unknown size gains the complete type a later declaration
     /// gives it.
     fn bind_symbol(&mut self, symbol: Symbol);
+}
+
+/// The offset in bytes of the member the designator `designator` names in the type its
+/// specifier list and abstract declarator name, for an `offsetof`; [`None`] where the
+/// type or the member does not resolve.
+pub fn member_offset<T: Tables>(tables: &mut T, specs: u32, declarator: u32, designator: Span) -> Option<u64> {
+    let mut ty = named_type(tables, specs, declarator)?;
+    // The designator: a member's name, then `.name` and `[expression]` in turn.
+    let member = |tables: &mut T, ty: TypeId, at: u32| -> Option<Member> {
+        let name = tables.name(at);
+        crate::sema::member(tables, unqualified(tables, ty), name)
+    };
+    let mut found = member(tables, ty, designator.start)?;
+    let mut offset = u64::from(found.offset);
+    let mut at = designator.start + 1;
+    while at < designator.end {
+        let kind = tables.kind(at);
+        match kind {
+            TokenKind::Period => {
+                ty = unqualified(tables, found.ty);
+                found = member(tables, ty, at + 1)?;
+                offset += u64::from(found.offset);
+                at += 2;
+            }
+            TokenKind::LBracket => {
+                // The index expression, to the `]` that closes the `[`.
+                let (mut depth, mut close) = (1u32, at + 1);
+                while close < designator.end && depth != 0 {
+                    match tables.kind(close) {
+                        TokenKind::LBracket => depth += 1,
+                        TokenKind::RBracket => depth -= 1,
+                        _ => {}
+                    }
+                    if depth != 0 {
+                        close += 1;
+                    }
+                }
+                let span = Span { start: at + 1, end: close };
+                let root = expr::ExprParser::new(tables, span).expression().ok()?;
+                let index = expr::evaluate(tables, root).ok()?;
+                ty = unqualified(tables, found.ty);
+                let array = tables.ty(ty);
+                offset += index.as_i128() as u64 * tables.ty(unqualified(tables, array.target)).size;
+                at = close + 1;
+            }
+            _ => return None,
+        }
+    }
+    Some(offset)
 }
 
 /// A slot of [`Names`]: a name and what it maps to; a name of zero is a free slot.
@@ -235,6 +291,8 @@ pub struct Slot<V> {
 /// maps: a power-of-two capacity, a name at the first free slot from its hash. A name
 /// of zero is a free slot: only the empty spelling hashes to zero, and no name is
 /// empty.
+#[derive(Debug, Clone, Copy)]
+#[repr(C)]
 pub struct Names<V> {
     pub slots: *mut Slot<V>,
     pub capacity: u32,
@@ -306,6 +364,26 @@ impl<V: Copy> Names<V> {
     }
 }
 
+/// The integer type a cast names, as the `TypeKind` of its unqualified type when it is
+/// an integer one; the type is unknown when the result is [`None`].
+pub fn integer_type<T: Tables>(tables: &mut T, specs: u32, declarator: u32) -> Option<Option<u8>> {
+    let named = named_type(tables, specs, declarator)?;
+    let ty = tables.ty(named);
+    Some(match ty.kind {
+        TypeKind::Enum => Some(if ty.size == 4 { crate::expr::INT } else { crate::expr::LONG }),
+        kind if ty.is_integer() => Some(kind as u8),
+        _ => None,
+    })
+}
+
+/// The size in bytes of the type a `sizeof` names, and its alignment for an `_Alignof`;
+/// [`None`] where the type does not resolve or is incomplete.
+pub fn type_layout<T: Tables>(tables: &mut T, specs: u32, declarator: u32) -> Option<(u64, u32)> {
+    let named = named_type(tables, specs, declarator)?;
+    let ty = tables.ty(named);
+    (ty.size != 0).then_some((ty.size, ty.align))
+}
+
 /// The type a cast, a `sizeof` or a `typeof` names by its records, when it resolves.
 pub fn named_type<T: Tables>(tables: &mut T, specs: u32, declarator: u32) -> Option<TypeId> {
     let base = resolve_specifiers(tables, specs).ok()?;
@@ -315,13 +393,20 @@ pub fn named_type<T: Tables>(tables: &mut T, specs: u32, declarator: u32) -> Opt
 /// Binds the declaration `which` of the unit with the names the declarations before
 /// it bound, and binds its own. Each declarator's type is given to `declared` as it
 /// resolves; the declarators after one that fails are given none.
-pub fn bind_declaration<T: Tables>(
+pub fn bind_declaration<T: FileTables>(
     tables: &mut T,
     which: u32,
     declared: &mut impl FnMut(TypeId),
 ) -> Result<(), BindError> {
     let declaration = tables.declaration(which);
-    bind_record(tables, declaration, which, Scope::File, &mut |_, _, ty| declared(ty))
+    bind_record(
+        tables,
+        declaration,
+        which,
+        Scope::File,
+        &mut |tables, symbol, at| bind_name(tables, symbol, at),
+        &mut |_, _, ty| declared(ty),
+    )
 }
 
 /// The scope a declaration is bound in: the unit's, where its names are the unit's
@@ -329,18 +414,25 @@ pub fn bind_declaration<T: Tables>(
 /// typedefs and tags go to the block's scope through the tables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
+    /// The unit's: the functions and objects it declares are its symbols, which `bind`
+    /// binds as each declarator resolves.
     File,
+    /// A block's: its functions and objects are its own, bound by the caller as the
+    /// semantic pass reaches the declarator.
     Block,
 }
 
 /// Binds the declaration record `declaration`, by number of position `which`, with the
-/// names bound before it. Each init-declarator's type is given to `declared` with the
-/// tables and its index as it resolves; the declarators after one that fails are given none.
+/// names bound before it. In the unit's scope, each function and object is given to
+/// `bind` with the tables and the token its declarator begins at, as it resolves. Each
+/// init-declarator's type is given to `declared` with the tables and its index as it
+/// resolves; the declarators after one that fails are given none.
 pub fn bind_record<T: Tables>(
     tables: &mut T,
     declaration: declare::Declaration,
     which: u32,
     scope: Scope,
+    bind: &mut impl FnMut(&mut T, Symbol, u32) -> Resolved<()>,
     declared: &mut impl FnMut(&mut T, u32, TypeId),
 ) -> Result<(), BindError> {
     let fault = |Fault { kind, at }| BindError { kind, declaration: which, at };
@@ -381,7 +473,7 @@ pub fn bind_record<T: Tables>(
             section: NO_SECTION,
         };
         if scope == Scope::File {
-            bind_name(tables, symbol, specs.span.start).map_err(fault)?;
+            bind(tables, symbol, specs.span.start).map_err(fault)?;
         }
     }
     let is_typedef = specs.storage & declare::TYPEDEF != 0;
@@ -468,7 +560,7 @@ pub fn bind_record<T: Tables>(
             section: layout.section,
         };
         if scope == Scope::File {
-            bind_name(tables, symbol, declarator.span.start).map_err(fault)?;
+            bind(tables, symbol, declarator.span.start).map_err(fault)?;
         }
         if is_typedef {
             tables.bind_typedef(declarator.name, ty);
@@ -483,7 +575,7 @@ pub fn bind_record<T: Tables>(
 /// defines. Called for every name once the unit is bound, as the later declarations an
 /// alias's target or an array's bound may come in are then all bound. [`Err`] names the
 /// target of an alias the unit does not define, or that the type table has no room.
-pub fn complete_definition<T: Tables>(tables: &mut T, name: u64) -> Result<(), BindErrorKind> {
+pub fn complete_definition<T: FileTables>(tables: &mut T, name: u64) -> Result<(), BindErrorKind> {
     let Some(symbol) = tables.symbol(name) else { return Ok(()) };
     if symbol.alias != NO_NAME && symbol.flags & WEAK_REF == 0 {
         let defined = tables.symbol(symbol.alias).is_some_and(|target| target.definition);
@@ -515,7 +607,7 @@ pub fn complete_definition<T: Tables>(tables: &mut T, name: u64) -> Result<(), B
 /// greatest alignment, the first assembler name and the body stand; an object of an
 /// array of unknown size gains the bound a later declaration gives it; and `static`
 /// follows no external linkage. A second body or initializer is a redefinition.
-fn bind_name<T: Tables>(tables: &mut T, symbol: Symbol, at: u32) -> Resolved<()> {
+fn bind_name<T: FileTables>(tables: &mut T, symbol: Symbol, at: u32) -> Resolved<()> {
     let conflict = |kind: BindErrorKind| Err(Fault { kind, at });
     if let Some(previous) = tables.symbol(symbol.name) {
         match (previous.kind, symbol.kind) {
@@ -788,6 +880,7 @@ const SECTION_GNU: u64 = name_hash(b"__section__");
 /// The string literal an attribute's parentheses hold, `alias("...")`'s or
 /// `section("...")`'s: the bytes of its literals concatenated, 256 at most, in a buffer
 /// of that size and the bytes' count.
+#[cfg_attr(feature = "device", inline(never))]
 fn string_operand<T: Tables>(tables: &mut T, tokens: declare::Span, at: u32) -> Resolved<([u8; 256], usize)> {
     let mut name = [0u8; 256];
     let mut length = 0usize;
@@ -964,6 +1057,7 @@ impl Layout {
 }
 
 /// Reads the attributes in the chain from `head`, in the attribute table.
+#[cfg_attr(feature = "device", inline(never))]
 fn attribute_layout<T: Tables>(tables: &mut T, head: u32) -> Resolved<Layout> {
     let mut found = Layout::EMPTY;
     let mut next = head;
@@ -1014,7 +1108,7 @@ fn attribute_layout<T: Tables>(tables: &mut T, head: u32) -> Resolved<Layout> {
                     let end = closing(tables, token + 1, attribute.tokens.end)?;
                     let (section, len) = string_operand(tables, declare::Span { start: token + 2, end }, token)?;
                     found.section = tables
-                        .add_section(&section[..len])
+                        .add_section(&section[..len], declare::Span { start: token + 2, end })
                         .ok_or(Fault { kind: BindErrorKind::OutOfStorage, at: token })?;
                     token = end + 1;
                     continue;

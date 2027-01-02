@@ -193,11 +193,24 @@ walk is the reference for the GPU passes.
       (`hearth_abi::body::Layout`), its indices the body's own. The kernel's thread
       body run over host arrays reads all 2,544 bodies of the amalgamation exactly as
       the host's grammar does — every statement, link, expression, token span,
-      argument and declaration record (`tests/body_gpu.rs`, 47 ms against the host's
-      25 ms; 198 MiB of regions).
-- [ ] The bodies typed on the device: the semantic pass over the device's records with
-      the unit's tables, the typed trees compared with the host's; the T4 run of the
-      reading kernel (`hearth-bench body`) is in the notebook's test mode.
+      argument and declaration record (`tests/body_gpu.rs`; 389 MiB of regions). On a
+      T4 the kernel reads them in 5 ms under the memory checker, and the download of
+      the regions takes 340 ms: the tables are to be compacted before the download.
+- [x] The bodies typed on the device: the semantic pass (`hearth_abi::sema`) over the
+      records the thread read, with the unit's bound tables uploaded whole
+      (`hearth_abi::sema::UnitTables`) — their records come before each body's own in
+      every index, so a type or a declarator is one number on the device whatever table
+      holds it. The kernel's thread body, run over host arrays, types all 2,544 bodies
+      of the amalgamation exactly as the host does: 374,186 typed nodes, their
+      arguments and operands, every type, member, parameter and enumerator the typing
+      binds, the 104 static objects with their numbers (`tests/body_gpu.rs`; 202 ms
+      against the host's 86 ms). A body the typing fails is reported with the kind and
+      the token, and the host names the error by typing it again; a body nested deeper
+      than a thread's stack holds (`hearth_frontend::body_gpu::TYPE_DEPTH`, 101 levels
+      under a megabyte of stack) is reported `TooDeep`. The pass's reading of a
+      statement expression's value was corrected on the way: it was typed again outside
+      the block's scope, so a declaration inside the expression was unbound. The T4 run
+      of the typing kernel is in the notebook's test and bench modes.
 - [ ] Inline assembly operands read and typed (statements are kept as token ranges);
       compound literals typed with their initializer lists; `va_arg` beyond its type;
       VLAs.

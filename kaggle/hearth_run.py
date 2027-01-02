@@ -463,6 +463,14 @@ def main() -> int:
                         summary["body_memcheck"] = True
                     if gpu_step("body-sqlite-memcheck", command, timeout=1800):
                         summary["body-sqlite-memcheck"] = json.loads(body_json.read_text())
+                    # The same bodies read and typed by the kernel, every typed node
+                    # compared with the host pass's.
+                    typed_json = WORKING / "type-sqlite-memcheck.json"
+                    command = [bench, "--device", "0", "--trace", "--json", str(typed_json), "body", "--input", str(sqlite), "--iterations", "2", "--typing"]
+                    if sanitizer is not None:
+                        command = [sanitizer, "--tool", "memcheck", "--error-exitcode", "99", *command]
+                    if gpu_step("type-sqlite-memcheck", command, timeout=1800):
+                        summary["type-sqlite-memcheck"] = json.loads(typed_json.read_text())
 
         if mode == "bench":
             probes = ["--input", str(sqlite), "--input", "tests/data/realistic.c:128", "--iterations", "20"]
@@ -498,6 +506,11 @@ def main() -> int:
             body_json = WORKING / "body-sqlite.json"
             if gpu_step("body-sqlite", [bench, "--device", "0", "--trace", "--json", str(body_json), "body", "--input", str(sqlite), "--iterations", "20", "--clock", "warm"], timeout=1800):
                 summary["body-sqlite"] = json.loads(body_json.read_text())
+            # The same bodies read and typed on the GPU, twenty times under load,
+            # every typed node compared with the host pass's.
+            typed_json = WORKING / "type-sqlite.json"
+            if gpu_step("type-sqlite", [bench, "--device", "0", "--trace", "--json", str(typed_json), "body", "--input", str(sqlite), "--iterations", "20", "--clock", "warm", "--typing"], timeout=1800):
+                summary["type-sqlite"] = json.loads(typed_json.read_text())
             # The whole of stage 2 on the amalgamation: the host walk, then the
             # expansion workers over the walk's segments, at three task ranges. At
             # the middle one, with waves of two sizes: the wave sets how many

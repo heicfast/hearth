@@ -91,7 +91,7 @@ pub fn initialize(unit: &mut Unit<'_>, bound: &Bound) -> Initializers {
     // the bodies append as they are typed.
     unit.static_data = Data::new();
     let mut declarator_at = 0usize;
-    for which in 0..unit.declaration_count() {
+    for which in 0..unit.records.declarations.len() as u32 {
         let declaration = unit.declaration(which);
         for at in declaration.declarators.start..declaration.declarators.end {
             let init_declarator = unit.init_declarator(at);
@@ -161,6 +161,8 @@ pub struct BlockStatic {
     pub declarator: u32,
     /// Its initializer's record, [`NO_NODE`] for none.
     pub initializer: u32,
+    /// Its type in the unit's tables.
+    pub ty: hearth_abi::types::TypeId,
     /// Its index in [`Unit::static_order`], [`UNUSED`] when no expression reads it.
     pub used: u32,
 }

@@ -2,7 +2,7 @@
 //! table a vector and every name a map; the pass over a unit; and the types of GCC's
 //! predefined typedefs that Hearth has kinds for.
 
-use hearth_abi::bind::{BindError, Symbol, Tables, unqualified};
+use hearth_abi::bind::{BindError, FileTables, Symbol, Tables};
 use hearth_abi::declare::{self, NO_NAME, Span};
 use hearth_abi::expr::Value;
 use hearth_abi::pp::expand::name_hash;
@@ -43,10 +43,6 @@ impl Unit<'_> {
 impl Tables for Unit<'_> {
     fn declaration(&self, index: u32) -> declare::Declaration {
         self.records.declarations[index as usize]
-    }
-
-    fn declaration_count(&self) -> u32 {
-        self.records.declarations.len() as u32
     }
 
     fn specifier(&self, index: u32) -> declare::Specifiers {
@@ -105,7 +101,7 @@ impl Tables for Unit<'_> {
         self.types[id as usize] = ty;
     }
 
-    fn add_section(&mut self, name: &[u8]) -> Option<u32> {
+    fn add_section(&mut self, name: &[u8], _: Span) -> Option<u32> {
         let index = self.sections.len() as u32;
         self.sections.push(name.to_vec());
         Some(index)
@@ -129,7 +125,13 @@ impl Tables for Unit<'_> {
     }
 
     fn lay_out(&mut self, start: u32, count: u32, union: bool, packed: bool) -> (u64, u32) {
-        types::layout(&mut self.members[start as usize..(start + count) as usize], &self.types, union, packed)
+        let types = &self.types;
+        types::layout(
+            &mut self.members[start as usize..(start + count) as usize],
+            |ty| types[ty as usize],
+            union,
+            packed,
+        )
     }
 
     fn reserve_params(&mut self, count: u32) -> Option<u32> {
@@ -213,18 +215,6 @@ impl Tables for Unit<'_> {
     fn symbol(&self, name: u64) -> Option<Symbol> {
         self.symbol_at.get(&name).map(|&at| self.symbols[at as usize])
     }
-
-    fn bind_symbol(&mut self, symbol: Symbol) {
-        // What the declarations of a name say together, `hearth_abi::bind::bind_name`
-        // composes before it comes here.
-        match self.symbol_at.get(&symbol.name) {
-            Some(&at) => self.symbols[at as usize] = symbol,
-            None => {
-                self.symbol_at.insert(symbol.name, self.symbols.len() as u32);
-                self.symbols.push(symbol);
-            }
-        }
-    }
 }
 
 /// The evaluator's resolution of names and types through the unit: the enumerators
@@ -236,70 +226,37 @@ impl hearth_abi::expr::Resolver for Unit<'_> {
     }
 
     fn integer_type(&mut self, specs: u32, declarator: u32) -> Option<Option<u8>> {
-        let named = hearth_abi::bind::named_type(self, specs, declarator)?;
-        let ty = self.ty(named);
-        Some(match ty.kind {
-            TypeKind::Enum => Some(if ty.size == 4 { hearth_abi::expr::INT } else { hearth_abi::expr::LONG }),
-            kind if ty.is_integer() => Some(kind as u8),
-            _ => None,
-        })
+        hearth_abi::bind::integer_type(self, specs, declarator)
     }
 
     fn type_layout(&mut self, specs: u32, declarator: u32) -> Option<(u64, u32)> {
-        let named = hearth_abi::bind::named_type(self, specs, declarator)?;
-        let ty = self.ty(named);
-        (ty.size != 0).then_some((ty.size, ty.align))
+        hearth_abi::bind::type_layout(self, specs, declarator)
     }
 
     fn expression_size(&mut self, root: u32) -> Option<(u64, u32)> {
-        let typed = hearth_abi::sema::type_expression(self, root).ok()?;
-        let ty = self.ty(typed);
-        (ty.size != 0).then_some((ty.size, ty.align))
+        hearth_abi::sema::expression_size(self, root)
     }
 
     fn member_offset(&mut self, specs: u32, declarator: u32, designator: Span) -> Option<u64> {
-        let mut ty = hearth_abi::bind::named_type(self, specs, declarator)?;
-        // The designator: a member's name, then `.name` and `[expression]` in turn.
-        let member = |unit: &Self, ty: TypeId, at: u32| {
-            hearth_abi::sema::member(unit, unqualified(unit, ty), unit.names[at as usize])
-        };
-        let mut found = member(self, ty, designator.start)?;
-        let mut offset = u64::from(found.offset);
-        let mut at = designator.start + 1;
-        while at < designator.end {
-            let kind = hearth_abi::TokenKind::from_raw(self.tokens[at as usize].kind);
-            match kind {
-                Some(hearth_abi::TokenKind::Period) => {
-                    ty = unqualified(self, found.ty);
-                    found = member(self, ty, at + 1)?;
-                    offset += u64::from(found.offset);
-                    at += 2;
-                }
-                Some(hearth_abi::TokenKind::LBracket) => {
-                    // The index expression, to the `]` that closes the `[`.
-                    let (mut depth, mut close) = (1u32, at + 1);
-                    while close < designator.end && depth != 0 {
-                        match hearth_abi::TokenKind::from_raw(self.tokens[close as usize].kind) {
-                            Some(hearth_abi::TokenKind::LBracket) => depth += 1,
-                            Some(hearth_abi::TokenKind::RBracket) => depth -= 1,
-                            _ => {}
-                        }
-                        if depth != 0 {
-                            close += 1;
-                        }
-                    }
-                    let span = Span { start: at + 1, end: close };
-                    let root = hearth_abi::expr::ExprParser::new(self, span).expression().ok()?;
-                    let index = hearth_abi::expr::evaluate(self, root).ok()?;
-                    ty = unqualified(self, found.ty);
-                    let array = self.ty(ty);
-                    offset += index.as_i128() as u64 * self.ty(unqualified(self, array.target)).size;
-                    at = close + 1;
-                }
-                _ => return None,
+        hearth_abi::bind::member_offset(self, specs, declarator, designator)
+    }
+}
+
+impl FileTables for Unit<'_> {
+    fn declaration_count(&self) -> u32 {
+        self.records.declarations.len() as u32
+    }
+
+    fn bind_symbol(&mut self, symbol: Symbol) {
+        // What the declarations of a name say together, `hearth_abi::bind::bind_name`
+        // composes before it comes here.
+        match self.symbol_at.get(&symbol.name) {
+            Some(&at) => self.symbols[at as usize] = symbol,
+            None => {
+                self.symbol_at.insert(symbol.name, self.symbols.len() as u32);
+                self.symbols.push(symbol);
             }
         }
-        Some(offset)
     }
 }
 
@@ -467,7 +424,8 @@ fn bind_predefined(unit: &mut Unit<'_>) {
     for (name, ty) in words {
         unit.members.push(Member::new(name_hash(name), ty));
     }
-    let (size, align) = types::layout(&mut unit.members[start as usize..], &unit.types, false, false);
+    let types = &unit.types;
+    let (size, align) = types::layout(&mut unit.members[start as usize..], |ty| types[ty as usize], false, false);
     let record = Type {
         kind: TypeKind::Struct,
         qualifiers: 0,

@@ -157,6 +157,9 @@ struct Writer<'a, T: Tables> {
     tables: &'a mut T,
     data: Option<&'a mut dyn Data>,
     image: Option<&'a mut [u8]>,
+    /// The size of the object written, which bounds every write as the image does;
+    /// unbounded, as zero, for an array whose bound the initializer gives.
+    limit: u64,
     frames: [Frame; MAX_DEPTH],
     depth: usize,
 }
@@ -170,14 +173,26 @@ pub fn initialize<T: Tables, D: Data>(
     init: Initializer,
     image: &mut [u8],
 ) -> Result<(), InitError> {
-    let mut writer = Writer::new(tables, Some(data as &mut dyn Data), Some(image));
+    let limit = tables.ty(ty).size;
+    let mut writer = Writer::new(tables, Some(data as &mut dyn Data), Some(image), limit);
+    writer.object(ty, 0, init)
+}
+
+/// Whether the initializer `init` initializes an object of the type `ty` without an
+/// error, read as [`initialize`] writes it and writing nothing: the bounds are the
+/// type's, the strings and relocations are not collected, and the expressions are
+/// evaluated as the writer evaluates them.
+#[cfg_attr(feature = "device", inline(never))]
+pub fn check<T: Tables>(tables: &mut T, ty: TypeId, init: Initializer) -> Result<(), InitError> {
+    let limit = tables.ty(ty).size;
+    let mut writer = Writer::new(tables, None, None, limit);
     writer.object(ty, 0, init)
 }
 
 /// The number of elements the initializer `init` gives an array of `element` of unknown
 /// size, read as [`initialize`] reads without writing.
 pub fn element_count<T: Tables>(tables: &mut T, element: TypeId, init: Initializer) -> Result<u32, InitError> {
-    let mut writer = Writer::new(tables, None, None);
+    let mut writer = Writer::new(tables, None, None, 0);
     let array = Frame { ty: element, array: true, offset: 0, cursor: 0, limit: INCOMPLETE, braced: true, member: None };
     if !init.braced {
         if writer.is_string(init.span) && writer.is_character(element) {
@@ -192,9 +207,9 @@ pub fn element_count<T: Tables>(tables: &mut T, element: TypeId, init: Initializ
 }
 
 impl<'a, T: Tables> Writer<'a, T> {
-    fn new(tables: &'a mut T, data: Option<&'a mut dyn Data>, image: Option<&'a mut [u8]>) -> Self {
+    fn new(tables: &'a mut T, data: Option<&'a mut dyn Data>, image: Option<&'a mut [u8]>, limit: u64) -> Self {
         let empty = Frame { ty: NO_TYPE, array: false, offset: 0, cursor: 0, limit: 0, braced: false, member: None };
-        Writer { tables, data, image, frames: [empty; MAX_DEPTH], depth: 0 }
+        Writer { tables, data, image, limit, frames: [empty; MAX_DEPTH], depth: 0 }
     }
 
     fn error(&self, kind: InitErrorKind, at: u32) -> InitError {
@@ -890,6 +905,9 @@ impl<'a, T: Tables> Writer<'a, T> {
     /// The bits of `value` into the bit-field at `bit_offset` bits into the byte at
     /// `offset`, `width` bits wide, the bits around it kept.
     fn write_bits(&mut self, offset: u64, bit_offset: u32, width: u32, value: u64, at: u32) -> Resolved<()> {
+        if self.beyond(offset, 1) {
+            return Err(self.error(InitErrorKind::ExcessInitializer, at));
+        }
         let Some(image) = self.image.as_deref_mut() else { return Ok(()) };
         let mut bit = offset * 8 + u64::from(bit_offset);
         let mut remaining = width;
@@ -921,9 +939,18 @@ impl<'a, T: Tables> Writer<'a, T> {
         Ok(())
     }
 
+    /// Whether the `len` bytes at `offset` lie beyond the object: past its size, where
+    /// the initializer names one.
+    fn beyond(&self, offset: u64, len: u64) -> bool {
+        self.limit != 0 && offset.checked_add(len).is_none_or(|end| end > self.limit)
+    }
+
     /// The bytes into the image at `offset`: beyond the object is an error.
     fn put(&mut self, offset: u64, bytes: &[u8], at: u32) -> Resolved<()> {
         let too_far = InitError { kind: InitErrorKind::ExcessInitializer, at };
+        if self.beyond(offset, bytes.len() as u64) {
+            return Err(too_far);
+        }
         let Some(image) = self.image.as_deref_mut() else { return Ok(()) };
         let end = offset.checked_add(bytes.len() as u64).and_then(|end| usize::try_from(end).ok()).ok_or(too_far)?;
         let start = usize::try_from(offset).map_err(|_| too_far)?;

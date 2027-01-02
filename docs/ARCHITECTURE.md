@@ -363,8 +363,20 @@ declarations and the declaration grammar's eleven tables — holds at most as ma
 as the body has tokens, and a thread that needs more reports `OutOfStorage` for the body
 rather than writing past it. A thread takes a body from one counter and reads it whole;
 what a name is bound to is decided as on the host, the body's own declarations innermost,
-then the unit's typedef names. A body's indices are its own, from zero: the host brings
-its records to the body's indices when it compares (`hearth_frontend::body_gpu`).
+then the unit's typedef names. The unit's bound tables are uploaded whole
+(`hearth_abi::sema::UnitTables`), with the host's maps as open-addressed tables
+(`hearth_abi::bind::Names`); their records come before the body's own in every index
+of a table the two share — the declaration grammar's, the types, the members, the
+parameters and the enumerators — so that an index means the same record to the body's
+grammar, to the semantic pass and to the host. The region holds the typed tree beside
+the parse tree, the log of the body's bindings and the types the typing binds; a
+table's capacity follows from the tokens, two parse nodes per token where the pass
+parses an initializer's expression again. After reading a body the thread types it
+with the host's pass (`hearth_abi::sema::type_body`), bound in depth by the stack the
+host gives the thread (`hearth_frontend::body_gpu::TYPE_DEPTH`); a static object of
+the body is recorded for the host to write, its initializer checked by the writer as
+the host writes it. The host brings its records to the body's indices when it
+compares (`hearth_frontend::body_gpu`).
 
 ## Toolchain constraints
 

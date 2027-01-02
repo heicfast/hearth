@@ -415,7 +415,8 @@ the bound tables and compiled with `gcc -std=gnu99 -fsyntax-only`.
 | Function bodies typed (`hearth_abi::sema`), the bodies' static objects written as they are bound | 2,544 bodies, 374,186 typed nodes, 104 static objects in 57 ms (53 ms without the objects), 0 errors |
 | Expression types judged by GCC's `typeof` (`tests/sema_gcc.rs`) | 163,847 static assertions over 2,527 bodies, 0 rejected |
 | Declarations read by the device's kernels on a T4 (`hearth-bench declare`, `tests/data/macros.c`, under the memory checker; `results/20270101T221522Z-a2-test`) | 23 declarations: counting 1.4 ms, writing 2.2 ms per reading; 20 readings, 0 records differ |
-| Function bodies read by the device's thread body over host arrays (`hearth_device::body`, `tests/body_gpu.rs`) | 2,544 bodies in 47 ms (the host's grammar: 25 ms); 198 MiB of regions; 0 records differ from the host's |
+| Function bodies read by the device's thread body over host arrays (`hearth_device::body`, `tests/body_gpu.rs`) | 2,544 bodies in 55 ms (the host's grammar: 25 ms); 389 MiB of regions; 0 records differ from the host's |
+| Function bodies typed by the device's thread body over host arrays (`hearth_device::body`, `tests/body_gpu.rs`) | 2,544 bodies, 374,186 typed nodes, 104 static objects in 202 ms (the host's pass: 86 ms); 0 typed nodes, types or static objects differ from the host's |
 | Function bodies read by the device's kernel on a T4 (`hearth-bench body`, `results/20270101T224013Z-a1-test`, under the memory checker) | 2,544 bodies, 303,964 records: the kernel 5.0 ms a reading, the download of the 391 MiB of regions 340 ms; 0 errors, 0 records differ from the host's |
 
 The assertions cover the `sizeof` of every complete structure, union and enumeration by

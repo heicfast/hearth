@@ -1,15 +1,22 @@
-//! Function bodies read on the device by `hearth_device::body`'s kernel, and the
-//! comparison of what it read with what the host's grammar read. The rules are in
-//! `hearth_abi::body`; the device's typedef names are given to the kernel, the unit's.
+//! Function bodies read and typed on the device by `hearth_device::body`'s kernel, and
+//! the comparison of what it wrote with what the host's grammar and semantic pass wrote.
+//! The rules are in `hearth_abi::body` and `hearth_abi::sema`; the unit's bound tables
+//! are given to the kernel whole.
 
 use std::ffi::CStr;
 use std::fmt;
 use std::sync::Arc;
 use std::time::Instant;
 
-use hearth_abi::body::{Body, BodyParams, Layout, READ, RECORDS, Records, Status};
-use hearth_abi::declare::{Slab, Table};
+use hearth_abi::bind::Slot;
+use hearth_abi::body::{
+    Body, BodyParams, Layout, READ, READ_ERROR, RECORDS, Records, Static, Status, TYPE_ERROR, TYPED,
+};
+use hearth_abi::declare::{Slab, Span, Table};
+use hearth_abi::expr::{self, Arg, Value};
 use hearth_abi::pp::expand::PpToken;
+use hearth_abi::sema::{Operands, Typed, UnitTables};
+use hearth_abi::types::TypeId;
 use hearth_gpu::{Context, DeviceBuffer, Function, Module};
 
 use crate::declare::{Declarations, Unit};
@@ -21,12 +28,23 @@ pub const BLOCK: u32 = 64;
 /// The kernel of the body pass.
 pub const KERNEL: &CStr = c"hearth_body_read";
 
-/// The per-thread stack the kernel needs: the body grammar recurses over statements
+/// The per-thread stack the kernel needs. The body grammar recurses over statements
 /// nested to its limit of 256 and the expression grammar over operands nested to its
-/// limit of 256, with frames of at most 720 bytes as `ptxas -v` reports for sm_75; a
-/// quarter of a megabyte holds the limits one within the other with margin. The
-/// driver's default is a sixteenth of that.
-pub const BODY_STACK: usize = 256 * 1024;
+/// limit of 256, with frames of at most 720 bytes as `ptxas -v` reports for sm_75. The
+/// semantic pass recurses over statements and expressions nested to [`TYPE_DEPTH`],
+/// where a level takes at most as much as a block declaration's binding does, 7.9 KB:
+/// a megabyte holds the pass's depth with the initializer writer's 7.5 KB of frames and
+/// a margin. The driver's default is a sixty-fourth of that.
+pub const BODY_STACK: usize = 1024 * 1024;
+
+/// The most statements and expressions nested in one another a thread types on the
+/// device ([`hearth_abi::sema::Context::depth_limit`]): the per-thread stack less
+/// 32 KB for the initializer writer's frames, the reading's frames at the root and a
+/// margin, over the 10 KB a level takes at most as `ptxas -v` reports the kernel's
+/// frames for sm_75: a block declaration's binding (7.9 KB) within a statement's
+/// (432 bytes) and an expression's (720 bytes). A body nested deeper is reported
+/// `TooDeep` on the device, and the host types it again.
+pub const TYPE_DEPTH: u32 = ((BODY_STACK - 32 * 1024) / 10_240) as u32;
 
 /// What went wrong reading the bodies on the device.
 #[derive(Debug)]
@@ -67,6 +85,274 @@ pub struct Ranges {
     pub arguments: (u32, u32),
     pub blocks: (u32, u32),
     pub records: [(u32, u32); RECORDS],
+}
+
+/// The type of each body's function, in the order of the bodies ([`host_bodies`]'s).
+pub fn function_types(unit: &Unit<'_>, index: &Index) -> Vec<TypeId> {
+    let mut found = Vec::new();
+    for (which, declaration) in index.declarations.iter().enumerate() {
+        if declaration.body == hearth_abi::index::NO_TOKEN {
+            continue;
+        }
+        let record = unit.records.declarations[which];
+        let init = unit.records.init_declarators[record.declarators.start as usize];
+        let name = unit.records.declarators[init.declarator as usize].name;
+        let ty = hearth_abi::bind::Tables::symbol(unit, name)
+            .map(|symbol| symbol.ty)
+            .expect("a function definition is bound");
+        found.push(ty);
+    }
+    found
+}
+
+/// What a body's reading or typing came to on the host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TypedError {
+    Read(hearth_abi::body::BodyError),
+    Typed(hearth_abi::sema::SemaError),
+}
+
+/// A body as the host read and typed it: its tokens, its records' ranges in the unit's
+/// tables after the typing, the typed tables the typing wrote for this body alone, the
+/// static objects it declares with their numbers, and what typing it came to.
+///
+/// The typed tables are copied as each body is typed, for the host's typing of the next
+/// body writes over them; their indices are the body's own from zero, as the device's
+/// are. A type, a member, a parameter or an enumerator the typing added is one of the
+/// `types`, `members`, `parameters` or `enumerators`, after the unit's own in the index
+/// space, as on the device.
+#[derive(Debug)]
+pub struct TypedBody {
+    pub span: Span,
+    pub ranges: Ranges,
+    pub typed: Vec<Typed>,
+    pub typed_from: Vec<u32>,
+    pub typed_args: Vec<Arg>,
+    /// The typed operands of each of the body's statements, by statement.
+    pub operands: Vec<Operands>,
+    /// The typed arguments of the body's initializers, by the initializer's index from
+    /// the body's first; the arguments of one not typed are none.
+    pub initializer_types: Vec<expr::Args>,
+    pub types: Vec<hearth_abi::types::Type>,
+    pub members: Vec<hearth_abi::types::Member>,
+    pub params: Vec<hearth_abi::types::Param>,
+    pub enumerators: Vec<hearth_abi::types::Enumerator>,
+    /// The `static` objects the body declares, in order of declaration, each with its
+    /// place among the body's in the order of first use; the unit's numbering restarts
+    /// at each body here, as the device's does.
+    pub statics: Vec<crate::init::BlockStatic>,
+    pub error: Option<TypedError>,
+}
+
+/// The bodies of the unit as the host reads and types them, one at a time, each from
+/// the unit's own tables (`counts`): the types, members, parameters and enumerators a
+/// body's typing adds are dropped before the next body's, as each body on the device
+/// starts from the unit's.
+pub fn host_typed_bodies(unit: &mut Unit<'_>, index: &Index, counts: &UnitCounts) -> Vec<TypedBody> {
+    let (types, members, params, enumerators) =
+        (counts.types as usize, counts.members as usize, counts.params as usize, counts.enumerators as usize);
+    let mut bodies = Vec::new();
+    for which in 0..index.declarations.len() {
+        let open = index.declarations[which].body;
+        if open == hearth_abi::index::NO_TOKEN {
+            continue;
+        }
+        let record = unit.records.declarations[which];
+        let init = unit.records.init_declarators[record.declarators.start as usize];
+        let name = unit.records.declarators[init.declarator as usize].name;
+        let function =
+            hearth_abi::bind::Tables::symbol(&*unit, name).map(|symbol| symbol.ty).expect("the function is bound");
+        let before = opened(unit);
+        let statics_before = unit.block_statics.len();
+        unit.typing = which as u32;
+        let span = Span { start: open, end: index.partner[open as usize] + 1 };
+        let error = match unit.read_body(open, index.partner[open as usize]) {
+            Err(found) => Some(TypedError::Read(found)),
+            Ok(body) => unit.type_body(function, body).err().map(TypedError::Typed),
+        };
+        let ranges = closed(before, unit);
+        // The typed arguments of the initializers, from the body's first initializer.
+        let none = expr::Args { first: expr::NO_ARG, count: 0 };
+        let initializer_types = (0..ranges.records[Records::Initializers as usize].1
+            - before.records[Records::Initializers as usize].0)
+            .map(|at| {
+                unit.initializer_types
+                    .get(before.records[Records::Initializers as usize].0 as usize + at as usize)
+                    .copied()
+                    .unwrap_or(none)
+            })
+            .collect();
+        let body = TypedBody {
+            span,
+            ranges,
+            typed: unit.typed.clone(),
+            typed_from: unit.typed_from.clone(),
+            typed_args: unit.typed_args.clone(),
+            operands: unit.operands[ranges.statements.0 as usize..ranges.statements.1 as usize].to_vec(),
+            initializer_types,
+            types: unit.types[types..].to_vec(),
+            members: unit.members[members..].to_vec(),
+            params: unit.params[params..].to_vec(),
+            enumerators: unit.enumerators[enumerators..].to_vec(),
+            statics: unit.block_statics.split_off(statics_before),
+            error,
+        };
+        unit.static_order.clear();
+        unit.types.truncate(types);
+        unit.type_ids.retain(|_, id| (*id as usize) < types);
+        unit.members.truncate(members);
+        unit.params.truncate(params);
+        unit.enumerators.truncate(enumerators);
+        bodies.push(body);
+    }
+    bodies
+}
+
+/// The unit's names in the device's form: its maps as open-addressed tables
+/// ([`hearth_abi::bind::Names`]), which the device probes as the host's maps answer.
+#[derive(Debug, Default)]
+pub struct Names {
+    pub typedef_types: Vec<Slot<TypeId>>,
+    pub tags: Vec<Slot<TypeId>>,
+    pub constants: Vec<Slot<Value>>,
+    pub symbol_at: Vec<Slot<u32>>,
+}
+
+impl Names {
+    /// The unit's names, each table with room for twice the names it holds.
+    pub fn of(unit: &Unit<'_>) -> Self {
+        let mut names = Names {
+            typedef_types: vec![Slot { name: 0, value: 0 }; Names::capacity_of(unit.typedef_types.len())],
+            tags: vec![Slot { name: 0, value: 0 }; Names::capacity_of(unit.tags.len())],
+            constants: vec![
+                Slot { name: 0, value: Value { bits: 0, kind: 0 } };
+                Names::capacity_of(unit.constants.len())
+            ],
+            symbol_at: vec![Slot { name: 0, value: 0 }; Names::capacity_of(unit.symbol_at.len())],
+        };
+        let filled = [
+            hearth_abi::bind::Names::fill(
+                &mut names.typedef_types,
+                unit.typedef_types.iter().map(|(name, ty)| (*name, *ty)),
+            ),
+            hearth_abi::bind::Names::fill(&mut names.tags, unit.tags.iter().map(|(name, ty)| (*name, *ty))),
+            hearth_abi::bind::Names::fill(
+                &mut names.constants,
+                unit.constants.iter().map(|(name, value)| (*name, *value)),
+            ),
+            hearth_abi::bind::Names::fill(&mut names.symbol_at, unit.symbol_at.iter().map(|(name, at)| (*name, *at))),
+        ];
+        assert!(filled.iter().all(|&filled| filled), "a name of the unit has no slot");
+        names
+    }
+
+    fn capacity_of(count: usize) -> usize {
+        hearth_abi::bind::Names::<u32>::capacity_for(count) as usize
+    }
+}
+
+/// The unit's own records, before any body's join its tables: a body's records follow
+/// them in every index on the host as on the device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnitCounts {
+    pub declarations: u32,
+    pub specifiers: u32,
+    pub layers: u32,
+    pub pointers: u32,
+    pub suffixes: u32,
+    pub declarators: u32,
+    pub member_decls: u32,
+    pub enumerator_decls: u32,
+    pub param_decls: u32,
+    pub initializers: u32,
+    pub init_declarators: u32,
+    pub attributes: u32,
+    pub types: u32,
+    pub members: u32,
+    pub params: u32,
+    pub enumerators: u32,
+}
+
+/// The unit's counts, to be taken before its bodies are read or typed into it.
+pub fn unit_counts(unit: &Unit<'_>) -> UnitCounts {
+    let r = &unit.records;
+    UnitCounts {
+        declarations: r.declarations.len() as u32,
+        specifiers: r.specifiers.len() as u32,
+        layers: r.layers.len() as u32,
+        pointers: r.pointers.len() as u32,
+        suffixes: r.suffixes.len() as u32,
+        declarators: r.declarators.len() as u32,
+        member_decls: r.members.len() as u32,
+        enumerator_decls: r.enumerators.len() as u32,
+        param_decls: r.params.len() as u32,
+        initializers: r.initializers.len() as u32,
+        init_declarators: r.init_declarators.len() as u32,
+        attributes: r.attributes.len() as u32,
+        types: unit.types.len() as u32,
+        members: unit.members.len() as u32,
+        params: unit.params.len() as u32,
+        enumerators: unit.enumerators.len() as u32,
+    }
+}
+
+/// The unit's bound tables as the device reads them over the host's own arrays and the
+/// names `names`: the arrays are the device's to read for as long as the tables are,
+/// and their first `counts` records are the unit's.
+pub fn unit_tables(unit: &Unit<'_>, counts: &UnitCounts, names: &Names) -> UnitTables {
+    let (r, t) = (&unit.records, &unit);
+    let table = |slots: &[Slot<u32>]| hearth_abi::bind::Names::<u32> {
+        slots: slots.as_ptr() as *mut Slot<u32>,
+        capacity: slots.len() as u32,
+    };
+    UnitTables {
+        declarations: r.declarations.as_ptr(),
+        declaration_count: counts.declarations,
+        specifiers: r.specifiers.as_ptr(),
+        specifier_count: counts.specifiers,
+        layers: r.layers.as_ptr(),
+        layer_count: counts.layers,
+        pointers: r.pointers.as_ptr(),
+        pointer_count: counts.pointers,
+        suffixes: r.suffixes.as_ptr(),
+        suffix_count: counts.suffixes,
+        declarators: r.declarators.as_ptr(),
+        declarator_count: counts.declarators,
+        member_decls: r.members.as_ptr(),
+        member_decl_count: counts.member_decls,
+        enumerator_decls: r.enumerators.as_ptr(),
+        enumerator_decl_count: counts.enumerator_decls,
+        param_decls: r.params.as_ptr(),
+        param_decl_count: counts.param_decls,
+        initializers: r.initializers.as_ptr(),
+        initializer_count: counts.initializers,
+        init_declarators: r.init_declarators.as_ptr(),
+        init_declarator_count: counts.init_declarators,
+        attributes: r.attributes.as_ptr(),
+        attribute_count: counts.attributes,
+        types: t.types.as_ptr(),
+        type_count: counts.types,
+        members: t.members.as_ptr(),
+        member_count: counts.members,
+        params: t.params.as_ptr(),
+        param_count: counts.params,
+        enumerators: t.enumerators.as_ptr(),
+        enumerator_count: counts.enumerators,
+        symbols: t.symbols.as_ptr(),
+        typedef_types: hearth_abi::bind::Names::<TypeId> {
+            slots: names.typedef_types.as_ptr() as *mut _,
+            capacity: names.typedef_types.len() as u32,
+        },
+        tags: hearth_abi::bind::Names::<TypeId> {
+            slots: names.tags.as_ptr() as *mut _,
+            capacity: names.tags.len() as u32,
+        },
+        constants: hearth_abi::bind::Names::<Value> {
+            slots: names.constants.as_ptr() as *mut _,
+            capacity: names.constants.len() as u32,
+        },
+        symbol_at: table(&names.symbol_at),
+    }
 }
 
 /// The lengths of the unit's tables.
@@ -168,16 +454,127 @@ impl Bodies {
     }
 
     /// The bodies that did not read, with their errors.
-    pub fn errors(&self) -> Vec<(usize, hearth_abi::body::BodyError)> {
+    pub fn reading_errors(&self) -> Vec<(usize, hearth_abi::body::BodyError)> {
         self.statuses
             .iter()
             .enumerate()
-            .filter(|(_, status)| status.read != READ)
+            .filter(|(_, status)| status.state == READ_ERROR)
             .filter_map(|(which, status)| {
                 hearth_abi::body::BodyError::from_code(status.kind, status.nested, status.at)
                     .map(|error| (which, error))
             })
             .collect()
+    }
+
+    /// The bodies the typing of which failed, with the token each failed at.
+    pub fn typing_errors(&self) -> Vec<(usize, u32)> {
+        self.statuses
+            .iter()
+            .enumerate()
+            .filter(|(_, status)| status.state == TYPE_ERROR)
+            .map(|(which, status)| (which, status.at))
+            .collect()
+    }
+}
+
+/// A table of a body's region, as the device wrote it.
+pub fn table<T: Copy>(region: &[u8], layout: &Layout, records: Records, len: u32) -> Vec<T> {
+    let at = layout.offsets[records as usize] as usize;
+    let size = core::mem::size_of::<T>();
+    (0..len as usize).map(|index| unsafe { (region.as_ptr().add(at + index * size) as *const T).read() }).collect()
+}
+
+/// Copies `records` to the device; an empty table is one record's room, for a pointer.
+fn copied<T: Copy>(context: &Arc<Context>, records: &[T]) -> hearth_gpu::Result<DeviceBuffer<T>> {
+    let buffer = context.alloc(records.len().max(1))?;
+    buffer.upload_prefix(records)?;
+    Ok(buffer)
+}
+
+/// The unit's bound tables on the device, as [`UnitTables`] names them.
+pub struct GpuUnit {
+    declarations: DeviceBuffer<hearth_abi::declare::Declaration>,
+    specifiers: DeviceBuffer<hearth_abi::declare::Specifiers>,
+    layers: DeviceBuffer<hearth_abi::declare::Layer>,
+    pointers: DeviceBuffer<u32>,
+    suffixes: DeviceBuffer<hearth_abi::declare::Suffix>,
+    declarators: DeviceBuffer<hearth_abi::declare::Declarator>,
+    member_decls: DeviceBuffer<hearth_abi::declare::MemberDecl>,
+    enumerator_decls: DeviceBuffer<hearth_abi::declare::EnumeratorDecl>,
+    param_decls: DeviceBuffer<hearth_abi::declare::ParamDecl>,
+    initializers: DeviceBuffer<hearth_abi::declare::Initializer>,
+    init_declarators: DeviceBuffer<hearth_abi::declare::InitDeclarator>,
+    attributes: DeviceBuffer<hearth_abi::declare::Attribute>,
+    types: DeviceBuffer<hearth_abi::types::Type>,
+    members: DeviceBuffer<hearth_abi::types::Member>,
+    params: DeviceBuffer<hearth_abi::types::Param>,
+    enumerators: DeviceBuffer<hearth_abi::types::Enumerator>,
+    symbols: DeviceBuffer<hearth_abi::bind::Symbol>,
+    typedef_types: DeviceBuffer<Slot<TypeId>>,
+    tags: DeviceBuffer<Slot<TypeId>>,
+    constants: DeviceBuffer<Slot<Value>>,
+    symbol_at: DeviceBuffer<Slot<u32>>,
+    tables: UnitTables,
+}
+
+impl GpuUnit {
+    /// Uploads the unit's tables and names, its own `counts` records of each; a reading
+    /// then names them.
+    pub fn upload(context: &Arc<Context>, unit: &Unit<'_>, counts: &UnitCounts) -> hearth_gpu::Result<Self> {
+        let names = Names::of(unit);
+        let (r, t) = (&unit.records, &unit);
+        let mut tables = unit_tables(unit, counts, &names);
+        let found = Self {
+            declarations: copied(context, &r.declarations[..counts.declarations as usize])?,
+            specifiers: copied(context, &r.specifiers[..counts.specifiers as usize])?,
+            layers: copied(context, &r.layers[..counts.layers as usize])?,
+            pointers: copied(context, &r.pointers[..counts.pointers as usize])?,
+            suffixes: copied(context, &r.suffixes[..counts.suffixes as usize])?,
+            declarators: copied(context, &r.declarators[..counts.declarators as usize])?,
+            member_decls: copied(context, &r.members[..counts.member_decls as usize])?,
+            enumerator_decls: copied(context, &r.enumerators[..counts.enumerator_decls as usize])?,
+            param_decls: copied(context, &r.params[..counts.param_decls as usize])?,
+            initializers: copied(context, &r.initializers[..counts.initializers as usize])?,
+            init_declarators: copied(context, &r.init_declarators[..counts.init_declarators as usize])?,
+            attributes: copied(context, &r.attributes[..counts.attributes as usize])?,
+            types: copied(context, &t.types[..counts.types as usize])?,
+            members: copied(context, &t.members[..counts.members as usize])?,
+            params: copied(context, &t.params[..counts.params as usize])?,
+            enumerators: copied(context, &t.enumerators[..counts.enumerators as usize])?,
+            symbols: copied(context, &t.symbols)?,
+            typedef_types: copied(context, &names.typedef_types)?,
+            tags: copied(context, &names.tags)?,
+            constants: copied(context, &names.constants)?,
+            symbol_at: copied(context, &names.symbol_at)?,
+            tables: unit_tables(unit, counts, &names),
+        };
+        tables.declarations = found.declarations.as_ptr();
+        tables.specifiers = found.specifiers.as_ptr();
+        tables.layers = found.layers.as_ptr();
+        tables.pointers = found.pointers.as_ptr();
+        tables.suffixes = found.suffixes.as_ptr();
+        tables.declarators = found.declarators.as_ptr();
+        tables.member_decls = found.member_decls.as_ptr();
+        tables.enumerator_decls = found.enumerator_decls.as_ptr();
+        tables.param_decls = found.param_decls.as_ptr();
+        tables.initializers = found.initializers.as_ptr();
+        tables.init_declarators = found.init_declarators.as_ptr();
+        tables.attributes = found.attributes.as_ptr();
+        tables.types = found.types.as_ptr();
+        tables.members = found.members.as_ptr();
+        tables.params = found.params.as_ptr();
+        tables.enumerators = found.enumerators.as_ptr();
+        tables.symbols = found.symbols.as_ptr();
+        tables.typedef_types.slots = found.typedef_types.as_ptr();
+        tables.tags.slots = found.tags.as_ptr();
+        tables.constants.slots = found.constants.as_ptr();
+        tables.symbol_at.slots = found.symbol_at.as_ptr();
+        Ok(Self { tables, ..found })
+    }
+
+    /// The tables as the kernel's parameters name them.
+    pub fn tables(&self) -> UnitTables {
+        self.tables
     }
 }
 
@@ -189,6 +586,20 @@ fn grow<T>(context: &Arc<Context>, buffer: &mut DeviceBuffer<T>, count: usize) -
     Ok(())
 }
 
+/// What a run of the body kernel reads: the unit's tokens with their spellings, the
+/// unit's tables on the device, the type of each body's function when the threads type
+/// the bodies, and whether they do (`hearth_abi::body::TYPE` or
+/// `hearth_abi::body::READ_ONLY`).
+pub struct UnitInput<'a> {
+    pub tokens: &'a [PpToken],
+    pub sources: &'a [&'a [u8]],
+    pub arena: &'a [u8],
+    pub unit: &'a GpuUnit,
+    /// The type of each body's function, in the order of the bodies ([`function_types`]).
+    pub functions: &'a [TypeId],
+    pub typing: u32,
+}
+
 /// Reads the bodies of a unit on the device.
 pub struct GpuBodyReader {
     context: Arc<Context>,
@@ -197,8 +608,8 @@ pub struct GpuBodyReader {
     slab: DeviceBuffer<u8>,
     starts: DeviceBuffer<u32>,
     arena: DeviceBuffer<u8>,
-    typedefs: DeviceBuffer<u64>,
     bodies: DeviceBuffer<Body>,
+    functions: DeviceBuffer<TypeId>,
     regions: DeviceBuffer<u8>,
     lens: DeviceBuffer<u32>,
     statuses: DeviceBuffer<Status>,
@@ -216,8 +627,8 @@ impl GpuBodyReader {
             slab: context.alloc::<u8>(1)?,
             starts: context.alloc::<u32>(1)?,
             arena: context.alloc::<u8>(1)?,
-            typedefs: context.alloc::<u64>(1)?,
             bodies: context.alloc::<Body>(1)?,
+            functions: context.alloc::<TypeId>(1)?,
             regions: context.alloc::<u8>(1)?,
             lens: context.alloc::<u32>(1)?,
             statuses: context.alloc::<Status>(1)?,
@@ -225,16 +636,12 @@ impl GpuBodyReader {
         })
     }
 
-    /// Reads the bodies `bodies` of the unit in `tokens`, whose spellings lie in
-    /// `sources` by file and in `arena`, with the typedef names `typedefs`, and returns
-    /// what was read with its timing.
+    /// Reads the bodies `bodies` of the unit `input` names and returns what was
+    /// written with its timing.
     pub fn read(
         &mut self,
-        tokens: &[PpToken],
-        sources: &[&[u8]],
-        arena: &[u8],
-        typedefs: &[u64],
-        bodies: &[(hearth_abi::declare::Span, Ranges)],
+        UnitInput { tokens, sources, arena, unit, functions, typing }: UnitInput<'_>,
+        bodies: &[(Span, Ranges)],
     ) -> Result<(Bodies, Timing), BodyGpuError> {
         let started = Instant::now();
         let gpu = BodyGpuError::Gpu;
@@ -262,9 +669,8 @@ impl GpuBodyReader {
         grow(&self.context, &mut self.slab, bytes).map_err(gpu)?;
         grow(&self.context, &mut self.starts, starts.len()).map_err(gpu)?;
         grow(&self.context, &mut self.arena, arena.len()).map_err(gpu)?;
-        let capacity = (2 * typedefs.len() + 64).next_power_of_two();
-        grow(&self.context, &mut self.typedefs, capacity).map_err(gpu)?;
         grow(&self.context, &mut self.bodies, spans.len()).map_err(gpu)?;
+        grow(&self.context, &mut self.functions, functions.len()).map_err(gpu)?;
         grow(&self.context, &mut self.regions, regions_bytes).map_err(gpu)?;
         grow(&self.context, &mut self.lens, spans.len() * RECORDS).map_err(gpu)?;
         grow(&self.context, &mut self.statuses, spans.len().max(1)).map_err(gpu)?;
@@ -276,19 +682,8 @@ impl GpuBodyReader {
         self.slab.upload_prefix(&slab).map_err(gpu)?;
         self.starts.upload_prefix(&starts).map_err(gpu)?;
         self.arena.upload_prefix(arena).map_err(gpu)?;
-        // The typedef names, placed as the device places them: at the first free slot
-        // from their hash.
-        let mut names = vec![0u64; capacity];
-        let mask = capacity as u64 - 1;
-        for &name in typedefs {
-            let mut slot = name & mask;
-            while names[slot as usize] != 0 && names[slot as usize] != name {
-                slot = (slot + 1) & mask;
-            }
-            names[slot as usize] = name;
-        }
-        self.typedefs.upload(&names).map_err(gpu)?;
         self.bodies.upload_prefix(&spans).map_err(gpu)?;
+        self.functions.upload_prefix(functions).map_err(gpu)?;
         self.taken.upload(&[0u32]).map_err(gpu)?;
         let params = BodyParams {
             tokens: self.tokens.as_ptr(),
@@ -297,8 +692,10 @@ impl GpuBodyReader {
             arena: self.arena.as_ptr(),
             bodies: self.bodies.as_ptr(),
             body_count: spans.len() as u32,
-            typedefs: self.typedefs.as_ptr(),
-            typedef_capacity: capacity as u32,
+            unit: &unit.tables(),
+            functions: self.functions.as_ptr(),
+            max_depth: TYPE_DEPTH,
+            typing,
             regions: self.regions.as_ptr(),
             lens: self.lens.as_ptr(),
             statuses: self.statuses.as_ptr(),
@@ -317,7 +714,7 @@ impl GpuBodyReader {
             spans: bodies.iter().map(|(span, _)| *span).collect(),
             regions: vec![0u8; regions_bytes],
             lens: vec![0u32; spans.len() * RECORDS],
-            statuses: vec![Status { read: 0, kind: 0, nested: 0, at: 0 }; spans.len().max(1)],
+            statuses: vec![Status { state: 0, kind: 0, nested: 0, at: 0 }; spans.len().max(1)],
         };
         self.lens.download_prefix(&mut found.lens).map_err(gpu)?;
         self.statuses.download_prefix(&mut found.statuses).map_err(gpu)?;
@@ -333,32 +730,86 @@ impl GpuBodyReader {
     }
 }
 
-/// A body's table from its region.
-pub fn table<T: Copy>(region: &[u8], layout: &Layout, records: Records, len: u32) -> Vec<T> {
-    let at = layout.offsets[records as usize] as usize;
-    let size = core::mem::size_of::<T>();
-    (0..len as usize).map(|index| unsafe { (region.as_ptr().add(at + index * size) as *const T).read() }).collect()
-}
-
 /// Where the host's tables of a body begin in the unit's: the device's tables are the
 /// body's own, so the host's records are brought to the body before they are compared.
 #[derive(Debug, Clone, Copy)]
 struct Base {
+    /// Per table, where the host's records of the body begin in the unit's tables.
     records: [u32; RECORDS],
+    /// Per table with a unit's part, how many records of the unit's come before the
+    /// body's on the device.
+    unit: [u32; RECORDS],
 }
 
 impl Base {
-    fn of(ranges: &Ranges) -> Self {
+    fn of(ranges: &Ranges, counts: &UnitCounts) -> Self {
         let mut records = ranges.records.map(|range| range.0);
         records[Records::Statements as usize] = ranges.statements.0;
         records[Records::Expressions as usize] = ranges.expressions.0;
         records[Records::Arguments as usize] = ranges.arguments.0;
         records[Records::Blocks as usize] = ranges.blocks.0;
-        Base { records }
+        let mut unit = [0; RECORDS];
+        for table in TABLES {
+            let at = Layout::table(table) as usize;
+            unit[at] = match table {
+                Table::Specifiers => counts.specifiers,
+                Table::Layers => counts.layers,
+                Table::Pointers => counts.pointers,
+                Table::Suffixes => counts.suffixes,
+                Table::Declarators => counts.declarators,
+                Table::Members => counts.member_decls,
+                Table::Enumerators => counts.enumerator_decls,
+                Table::Params => counts.param_decls,
+                Table::Initializers => counts.initializers,
+                Table::InitDeclarators => counts.init_declarators,
+                Table::Attributes => counts.attributes,
+            };
+        }
+        Base { records, unit }
     }
 
+    /// A typed node brought to the device's indices: its kind's operands are typed
+    /// nodes, which both number from zero; its casts' records are the declaration
+    /// grammar's and a statement expression's block the statement table's.
+    fn typed_record(&self, found: Typed) -> Typed {
+        use hearth_abi::expr::Expr;
+        let node = match found.node {
+            Expr::Cast(specs, declarator, operand) => Expr::Cast(
+                self.index(Records::Specifiers, specs),
+                self.index(Records::Declarators, declarator),
+                operand,
+            ),
+            Expr::SizeofType(specs, declarator) => {
+                Expr::SizeofType(self.index(Records::Specifiers, specs), self.index(Records::Declarators, declarator))
+            }
+            Expr::AlignofType(specs, declarator) => {
+                Expr::AlignofType(self.index(Records::Specifiers, specs), self.index(Records::Declarators, declarator))
+            }
+            Expr::Offsetof(specs, declarator, designator) => Expr::Offsetof(
+                self.index(Records::Specifiers, specs),
+                self.index(Records::Declarators, declarator),
+                designator,
+            ),
+            Expr::Compound(first, last, tokens) => Expr::Compound(self.stmt(first), self.stmt(last), tokens),
+            Expr::VaArg(ap, specs, declarator) => {
+                Expr::VaArg(ap, self.index(Records::Specifiers, specs), self.index(Records::Declarators, declarator))
+            }
+            found => found,
+        };
+        Typed { node, block: self.stmt(found.block), ..found }
+    }
+
+    /// The index as the device numbers it: the unit's records, then the body's own.
     fn index(&self, table: Records, index: u32) -> u32 {
-        if index == u32::MAX { index } else { index - self.records[table as usize] }
+        if index == u32::MAX {
+            return index;
+        }
+        assert!(
+            index >= self.records[table as usize],
+            "{table:?}: {index} below the body's {}",
+            self.records[table as usize]
+        );
+        index - self.records[table as usize] + self.unit[table as usize]
     }
 
     fn span(&self, table: Records, span: hearth_abi::declare::Span) -> hearth_abi::declare::Span {
@@ -474,12 +925,13 @@ fn body_differences(
     tokens: u32,
     unit: &Unit<'_>,
     ranges: Ranges,
+    counts: &UnitCounts,
 ) -> Vec<String> {
     let layout = Layout::of(tokens);
     let mut found = Vec::new();
     let len = |records: Records| lens[records as usize];
     let between = |range: (u32, u32)| range.0 as usize..range.1 as usize;
-    let base = Base::of(&ranges);
+    let base = Base::of(&ranges, counts);
     let statements: Vec<hearth_abi::body::Stmt> = table(region, &layout, Records::Statements, len(Records::Statements));
     let host: Vec<hearth_abi::body::Stmt> =
         unit.stmts[between(ranges.statements)].iter().map(|found| base.stmt_record(*found)).collect();
@@ -598,8 +1050,13 @@ fn body_differences(
         declarator: base.index(Records::Declarators, found.declarator),
         ..found
     };
+    // A record's span is in the members table or, of an enumeration's, the enumerators'.
     let specs = |base: &Base, found: d::Specifiers| d::Specifiers {
-        record: base.span(Records::Members, found.record),
+        record: if found.kind == d::SpecKind::Enum {
+            base.span(Records::Enumerators, found.record)
+        } else {
+            base.span(Records::Members, found.record)
+        },
         attributes: base.index(Records::Attributes, found.attributes),
         ..found
     };
@@ -619,10 +1076,15 @@ fn body_differences(
 
 /// What differs between the device's reading of every body and the host's: each
 /// body's records are brought to the body's own indices, as the device's are.
-pub fn differences(found: &Bodies, unit: &Unit<'_>, host: &[(hearth_abi::declare::Span, Ranges)]) -> Vec<String> {
+pub fn differences(
+    found: &Bodies,
+    unit: &Unit<'_>,
+    host: &[(hearth_abi::declare::Span, Ranges)],
+    counts: &UnitCounts,
+) -> Vec<String> {
     let mut all = Vec::new();
     for (which, ((span, ranges), status)) in host.iter().zip(&found.statuses).enumerate() {
-        if status.read != READ {
+        if status.state != READ && status.state != TYPED {
             let error = hearth_abi::body::BodyError::from_code(status.kind, status.nested, status.at);
             all.push(format!("body {which} did not read on the device: {error:?}"));
             continue;
@@ -635,7 +1097,124 @@ pub fn differences(found: &Bodies, unit: &Unit<'_>, host: &[(hearth_abi::declare
             tokens,
             unit,
             *ranges,
+            counts,
         ));
+    }
+    all
+}
+
+/// What differs between the device's typing of every body and the host's: the typed
+/// trees, their arguments, the statements' operands, the types and records the typing
+/// bound, the static objects and their numbers, and what typing each body came to.
+pub fn typed_differences(found: &Bodies, unit: &Unit<'_>, host: &[TypedBody], counts: &UnitCounts) -> Vec<String> {
+    let mut all = Vec::new();
+    for (which, (body, status)) in host.iter().zip(&found.statuses).enumerate() {
+        let tokens = body.span.end - body.span.start;
+        let region = found.region(which);
+        let lens = &found.lens[which * RECORDS..(which + 1) * RECORDS];
+        let device_error = match status.state {
+            TYPE_ERROR => Some((status.at, String::from_utf8_lossy(unit.spelling(status.at)).into_owned())),
+            READ_ERROR => hearth_abi::body::BodyError::from_code(status.kind, status.nested, status.at)
+                .map(|error| (error.at, format!("{error:?}"))),
+            _ => None,
+        };
+        let host_error = body.error.as_ref().map(|error| match error {
+            TypedError::Typed(error) => (error.at, format!("{error:?}")),
+            TypedError::Read(error) => (error.at, format!("{error:?}")),
+        });
+        // A body nested deeper than the device's limit is the host's to type.
+        let too_deep = status.state == TYPE_ERROR && status.kind == hearth_abi::sema::SemaErrorKind::TooDeep.code();
+        let agrees = match (&body.error, status.state) {
+            (None, TYPED) => true,
+            (None, TYPE_ERROR) if too_deep => true,
+            (Some(TypedError::Typed(error)), TYPE_ERROR) => error.at == status.at,
+            (Some(TypedError::Read(error)), READ_ERROR) => {
+                hearth_abi::body::BodyError::from_code(status.kind, status.nested, status.at) == Some(*error)
+            }
+            _ => false,
+        };
+        if !agrees {
+            all.push(format!(
+                "body {which}: the device's typing came to {device_error:?} against the host's {host_error:?}"
+            ));
+            continue;
+        }
+        if body.error.is_some() || too_deep {
+            continue;
+        }
+        let layout = Layout::of(tokens);
+        let len = |records: Records| lens[records as usize];
+        let base = Base::of(&body.ranges, counts);
+        macro_rules! same {
+            ($records:ident, $record:ty, $host:expr, $lower:expr, $what:expr) => {{
+                let device: Vec<$record> = table(region, &layout, Records::$records, len(Records::$records));
+                let host: Vec<$record> = $host.iter().map(|found| $lower(&base, *found)).collect();
+                if device != host {
+                    let common = device.len().min(host.len());
+                    let first = device.iter().zip(&host).position(|(a, b)| a != b).unwrap_or(common);
+                    let until = (first + 4).min(common);
+                    all.push(format!(
+                        "body {which}: {} {:?} ({} of them) differ from the host's {:?} ({} of them) from {first}",
+                        $what,
+                        &device[first..until],
+                        device.len(),
+                        &host[first..until],
+                        host.len()
+                    ));
+                }
+            }};
+        }
+        same!(Typed, Typed, body.typed, Base::typed_record, "the typed nodes");
+        // The parse nodes the typed nodes were read from: the device's from the body's
+        // first, the host's in the unit's table.
+        let from = |base: &Base, found: u32| base.index(Records::Expressions, found);
+        same!(TypedFrom, u32, body.typed_from, from, "the typed nodes' parse nodes");
+        macro_rules! as_written {
+            ($records:ident, $record:ty, $host:expr, $what:expr) => {
+                same!($records, $record, $host, |_: &Base, found: $record| found, $what);
+            };
+        }
+        as_written!(TypedArgs, Arg, body.typed_args, "the typed arguments");
+        as_written!(Operands, Operands, body.operands, "the statements' operands");
+        as_written!(Types, hearth_abi::types::Type, body.types, "the types");
+        as_written!(TypeMembers, hearth_abi::types::Member, body.members, "the members");
+        as_written!(TypeParams, hearth_abi::types::Param, body.params, "the parameters");
+        as_written!(TypeEnumerators, hearth_abi::types::Enumerator, body.enumerators, "the enumerators");
+        // The typed arguments of the initializers, by the initializer's index in the body.
+        let initializer_types: Vec<expr::Args> =
+            table(region, &layout, Records::InitializerTypes, len(Records::Initializers));
+        if initializer_types != body.initializer_types {
+            let common = initializer_types.len().min(body.initializer_types.len());
+            let first =
+                initializer_types.iter().zip(&body.initializer_types).position(|(a, b)| a != b).unwrap_or(common);
+            all.push(format!(
+                "body {which}: the initializers' typed arguments {initializer_types:?} ({} of them) differ from the host's {:?} ({} of them) from {first}",
+                initializer_types.len(),
+                body.initializer_types,
+                body.initializer_types.len()
+            ));
+        }
+        // The static objects: the host's records in the device's indices.
+        let statics: Vec<Static> = table(region, &layout, Records::Statics, len(Records::Statics));
+        let host: Vec<Static> = body
+            .statics
+            .iter()
+            .map(|found| Static {
+                name: found.name,
+                declarator: base.index(Records::InitDeclarators, found.declarator),
+                ty: found.ty,
+                initializer: base.index(Records::Initializers, found.initializer),
+                used: found.used,
+                block: 0,
+            })
+            .collect();
+        let device: Vec<Static> = statics.iter().copied().map(|found| Static { block: 0, ..found }).collect();
+        if device != host {
+            all.push(format!("body {which}: the static objects {device:?} differ from the host's {host:?}"));
+        }
+        // The parse tables as the typing left them, with the statements a statement
+        // expression added.
+        all.extend(body_differences(which, region, lens, tokens, unit, body.ranges, counts));
     }
     all
 }

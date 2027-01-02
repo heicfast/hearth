@@ -292,10 +292,10 @@ impl Type {
 /// `packed` lays them out with no padding: every member at the next free bit, and a
 /// bit-field of width zero still ends its storage unit.
 #[must_use]
-pub fn layout(members: &mut [Member], types: &[Type], union: bool, packed: bool) -> (u64, u32) {
-    // Every member's type is in the table: the binding pass resolved it before it
-    // laid the member out.
-    let of = |ty: TypeId| types[ty as usize];
+pub fn layout(members: &mut [Member], type_of: impl Fn(TypeId) -> Type, union: bool, packed: bool) -> (u64, u32) {
+    // Every member's type is the table's: the binding pass resolved it before it laid
+    // the member out.
+    let of = type_of;
     let round_up = |value: u64, to: u64| value.div_ceil(to) * to;
     let (mut bit, mut align) = (0u64, 8u64);
     let mut size = 0u64;
@@ -387,7 +387,7 @@ mod tests {
     /// Lays out `members` over the basic types and returns the offsets, the size and
     /// the alignment.
     fn offsets(members: &mut [Member], union: bool) -> (Vec<u32>, u64, u32) {
-        let (size, align) = layout(members, &Type::BASICS, union, false);
+        let (size, align) = layout(members, |ty| Type::BASICS[ty as usize], union, false);
         (members.iter().map(|member| member.offset).collect(), size, align)
     }
 
@@ -410,7 +410,7 @@ mod tests {
             Member { bit_offset: BIT_FIELD, ..field(NO_NAME, basic(TypeKind::Int), 0) },
             field(2, basic(TypeKind::Int), 5),
         ];
-        assert_eq!(layout(&mut d, &Type::BASICS, false, false), (8, 4));
+        assert_eq!(layout(&mut d, |ty| Type::BASICS[ty as usize], false, false), (8, 4));
         assert_eq!((d[0].offset, d[2].offset, d[2].bit_offset), (0, 4, 0));
         // struct E { char a; int :3; }: an unnamed bit-field raises no alignment.
         let mut e = [Member::new(1, basic(TypeKind::Char)), field(NO_NAME, basic(TypeKind::Int), 3)];
@@ -437,7 +437,7 @@ mod tests {
         let mut types = Type::BASICS.to_vec();
         types.push(Type::basic(TypeKind::Enum, 4, 4));
         let mut n = [field(1, types.len() as TypeId - 1, 3), Member::new(2, basic(TypeKind::Char))];
-        let (size, align) = layout(&mut n, &types, false, false);
+        let (size, align) = layout(&mut n, |ty| types[ty as usize], false, false);
         assert_eq!((n[1].offset, size, align), (1, 4, 4));
     }
 
@@ -460,7 +460,7 @@ mod tests {
             Member::new(2, basic(TypeKind::Int)),
             Member::new(3, basic(TypeKind::Double)),
         ];
-        assert_eq!(layout(&mut um, &types, true, false), (8, 8));
+        assert_eq!(layout(&mut um, |ty| types[ty as usize], true, false), (8, 8));
         // struct Q { int a; struct K k; char b; }: 40 bytes, k at 8, b at 32.
         types.push(Type {
             kind: TypeKind::Struct,
@@ -477,7 +477,7 @@ mod tests {
             Member::new(2, types.len() as TypeId - 1),
             Member::new(3, basic(TypeKind::Char)),
         ];
-        assert_eq!(layout(&mut q, &types, false, false), (40, 8));
+        assert_eq!(layout(&mut q, |ty| types[ty as usize], false, false), (40, 8));
         assert_eq!(q.iter().map(|member| member.offset).collect::<Vec<_>>(), [0, 8, 32]);
         // struct O { _Bool a:1; _Bool b:1; char c; }: 2 bytes.
         let mut o = [
@@ -495,7 +495,7 @@ mod tests {
             Member::new(2, basic(TypeKind::Int)),
             Member::new(3, types.len() as TypeId - 1),
         ];
-        assert_eq!(layout(&mut l, &types, false, false), (12, 4));
+        assert_eq!(layout(&mut l, |ty| types[ty as usize], false, false), (12, 4));
         assert_eq!(l.iter().map(|member| member.offset).collect::<Vec<_>>(), [0, 4, 8]);
     }
 
@@ -507,7 +507,7 @@ mod tests {
             Member::new(2, basic(TypeKind::Int)),
             Member::new(3, basic(TypeKind::Short)),
         ];
-        assert_eq!(layout(&mut packed, &Type::BASICS, false, true), (7, 1));
+        assert_eq!(layout(&mut packed, |ty| Type::BASICS[ty as usize], false, true), (7, 1));
         assert_eq!(packed.iter().map(|member| member.offset).collect::<Vec<_>>(), [0, 1, 5]);
     }
 }

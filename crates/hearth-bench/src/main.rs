@@ -177,15 +177,18 @@ enum Command {
         #[arg(long, default_value = "any")]
         clock: ClockArg,
     },
-    /// Read a preprocessed translation unit's function bodies on the GPU, compare
-    /// every record with the host grammar's, and time repeated readings.
+    /// Read a preprocessed translation unit's function bodies on the GPU, type them
+    /// with `--typing`, compare every record with the host's, and time repeated runs.
     Body {
         /// The main file of the unit; its headers are found beside it.
         #[arg(long = "input", required = true)]
         inputs: PathBuf,
-        /// Timed readings, each compared with the host's.
+        /// Timed runs, each compared with the host's.
         #[arg(long, default_value_t = 20)]
         iterations: u32,
+        /// Type each body on the device after reading it, against the host's typing.
+        #[arg(long)]
+        typing: bool,
         /// The clock state the readings are timed in; see `PpExpand::clock`.
         #[arg(long, default_value = "any")]
         clock: ClockArg,
@@ -2033,8 +2036,15 @@ struct BodyReport {
     bodies: usize,
     /// The statements and expressions the host grammar read into every body.
     records: usize,
-    /// The host grammar's reading of every body, in nanoseconds.
+    /// Whether the device typed each body after reading it.
+    typing: bool,
+    /// The typed nodes of every body, when typed.
+    typed_nodes: usize,
+    /// The host grammar's reading of every body, with its typing when `typing`, in
+    /// nanoseconds.
     host_ns: u128,
+    /// The upload of the unit's bound tables, once a unit, in nanoseconds.
+    unit_ns: u128,
     /// The bytes of the bodies' regions on the device.
     regions: usize,
     kernels: [&'static str; 1],
@@ -2065,10 +2075,16 @@ impl From<hearth_frontend::body_gpu::Timing> for BodyCall {
     }
 }
 
-/// Reads a unit's function bodies on the device, `iterations` times, comparing every
-/// reading with the host grammar's.
+/// The host's bodies as read, or as read and typed.
+enum Either {
+    Read(Vec<(hearth_abi::declare::Span, hearth_frontend::body_gpu::Ranges)>),
+    Typed(Vec<hearth_frontend::body_gpu::TypedBody>),
+}
+
+/// Reads a unit's function bodies on the device, `iterations` times, typing them when
+/// asked to, and comparing every run's records with the host's.
 fn body(cli: &Cli) -> Result<BodyReport, Box<dyn std::error::Error>> {
-    let Command::Body { inputs, iterations, clock } = &cli.command else {
+    let Command::Body { inputs, iterations, typing, clock } = &cli.command else {
         return Err("not a body command".into());
     };
     let main = inputs.canonicalize()?;
@@ -2093,33 +2109,70 @@ fn body(cli: &Cli) -> Result<BodyReport, Box<dyn std::error::Error>> {
     if let Some(error) = bound.errors.first() {
         return Err(format!("the host's binding pass: {error:?}").into());
     }
-    let typedefs: Vec<u64> = unit.bound.keys().copied().collect();
-    let reading = Instant::now();
-    let host = hearth_frontend::body_gpu::host_bodies(&mut unit, &index);
-    let host_ns = nanos(reading.elapsed());
-    let records: usize = host
-        .iter()
-        .map(|(_, ranges)| {
-            (ranges.statements.1 - ranges.statements.0 + ranges.expressions.1 - ranges.expressions.0) as usize
-        })
-        .sum();
-
+    let counts = hearth_frontend::body_gpu::unit_counts(&unit);
+    let (host, spans, records, typed_nodes, host_ns, differences) = if *typing {
+        let reading = Instant::now();
+        let host = hearth_frontend::body_gpu::host_typed_bodies(&mut unit, &index, &counts);
+        let host_ns = nanos(reading.elapsed());
+        let records: usize = host
+            .iter()
+            .map(|body| {
+                (body.ranges.statements.1 - body.ranges.statements.0 + body.ranges.expressions.1
+                    - body.ranges.expressions.0) as usize
+            })
+            .sum();
+        let typed_nodes: usize = host.iter().map(|body| body.typed.len()).sum();
+        let spans = host.iter().map(|body| (body.span, body.ranges)).collect::<Vec<_>>();
+        let differences = host
+            .iter()
+            .enumerate()
+            .filter_map(|(which, body)| {
+                body.error.as_ref().map(|error| format!("the host's typing of body {which}: {error:?}"))
+            })
+            .collect();
+        (Either::Typed(host), spans, records, typed_nodes, host_ns, differences)
+    } else {
+        let reading = Instant::now();
+        let host = hearth_frontend::body_gpu::host_bodies(&mut unit, &index);
+        let host_ns = nanos(reading.elapsed());
+        let records: usize = host
+            .iter()
+            .map(|(_, ranges)| {
+                (ranges.statements.1 - ranges.statements.0 + ranges.expressions.1 - ranges.expressions.0) as usize
+            })
+            .sum();
+        let spans = host.clone();
+        (Either::Read(host), spans, records, 0, host_ns, Vec::new())
+    };
     let (context, module) = hearth_gpu::open_device(cli.device)?;
     let mut reader = hearth_frontend::body_gpu::GpuBodyReader::new(&context, &module)?;
     let bus_id = context.device().pci_bus_id()?;
-    // The load that raises the GPU's clock: the readings themselves, run after run.
+    let uploading = Instant::now();
+    let gpu_unit = hearth_frontend::body_gpu::GpuUnit::upload(&context, &unit, &counts)?;
+    let unit_ns = nanos(uploading.elapsed());
+    let functions = if *typing { hearth_frontend::body_gpu::function_types(&unit, &index) } else { Vec::new() };
+    let typing_flag = if *typing { hearth_abi::body::TYPE } else { hearth_abi::body::READ_ONLY };
+    // The load that raises the GPU's clock: the runs themselves, run after run.
+    let input = hearth_frontend::body_gpu::UnitInput {
+        tokens,
+        sources: &sources,
+        arena,
+        unit: &gpu_unit,
+        functions: &functions,
+        typing: typing_flag,
+    };
     let (settled_mhz, waited_ms) = settle_clock(&bus_id, *clock, &mut || {
-        let _ = reader.read(tokens, &sources, arena, &typedefs, &host);
+        let _ = reader.read(hearth_frontend::body_gpu::UnitInput { ..input }, &spans);
     });
     let kernels = [hearth_frontend::body_gpu::KERNEL.to_str().expect("the kernel's name is UTF-8")];
-    let (mut differences, mut calls) = (Vec::new(), Vec::with_capacity(*iterations as usize));
+    let (mut differences, mut calls) = (differences, Vec::with_capacity(*iterations as usize));
     let mut regions = 0usize;
     let mut clocks = [None; 4];
     for iteration in 0..*iterations {
         if iteration == 0 {
             clocks[0] = sm_clock(&bus_id);
         }
-        let found = reader.read(tokens, &sources, arena, &typedefs, &host);
+        let found = reader.read(hearth_frontend::body_gpu::UnitInput { ..input }, &spans);
         if iteration == 0 {
             clocks[1] = sm_clock(&bus_id);
         }
@@ -2129,14 +2182,19 @@ fn body(cli: &Cli) -> Result<BodyReport, Box<dyn std::error::Error>> {
         match found {
             Ok((found, timing)) => {
                 differences.extend(
-                    hearth_frontend::body_gpu::differences(&found, &unit, &host)
-                        .into_iter()
-                        .map(|difference| format!("reading {iteration}: {difference}")),
+                    match &host {
+                        Either::Read(host) => hearth_frontend::body_gpu::differences(&found, &unit, host, &counts),
+                        Either::Typed(host) => {
+                            hearth_frontend::body_gpu::typed_differences(&found, &unit, host, &counts)
+                        }
+                    }
+                    .into_iter()
+                    .map(|difference| format!("run {iteration}: {difference}")),
                 );
                 regions = found.regions.len();
                 calls.push(timing.into());
             }
-            Err(error) => differences.extend(std::iter::once(format!("reading {iteration}: {error}"))),
+            Err(error) => differences.extend(std::iter::once(format!("run {iteration}: {error}"))),
         }
         if iteration + 1 == *iterations {
             clocks[3] = sm_clock(&bus_id);
@@ -2147,9 +2205,12 @@ fn body(cli: &Cli) -> Result<BodyReport, Box<dyn std::error::Error>> {
         schema: 1,
         path: main.display().to_string(),
         tokens: tokens.len(),
-        bodies: host.len(),
+        bodies: spans.len(),
         records,
+        typing: *typing,
+        typed_nodes,
         host_ns,
+        unit_ns,
         regions,
         kernels,
         clock: ClockReport {

@@ -163,10 +163,44 @@ pub enum SemaErrorKind {
 
 type Typed_<T> = Result<T, SemaError>;
 
+impl SemaErrorKind {
+    /// The kind's number, as a device reports it in a body's status; the payload of
+    /// a kind that has one is not reported, the host naming the error by typing the
+    /// body again.
+    pub const fn code(self) -> u32 {
+        match self {
+            SemaErrorKind::Unbound(_) => 1,
+            SemaErrorKind::TypeNameAsValue(_) => 2,
+            SemaErrorKind::NotAnLvalue => 3,
+            SemaErrorKind::AddressOfRegister => 4,
+            SemaErrorKind::NotModifiable => 5,
+            SemaErrorKind::NotScalar => 6,
+            SemaErrorKind::NotInteger => 7,
+            SemaErrorKind::WrongOperand(_) => 8,
+            SemaErrorKind::IncompatibleOperands => 9,
+            SemaErrorKind::BadConversion => 10,
+            SemaErrorKind::BadCall(_) => 11,
+            SemaErrorKind::BadReturn => 12,
+            SemaErrorKind::UnknownLabel(_) => 13,
+            SemaErrorKind::BadCase => 14,
+            SemaErrorKind::MalformedConstant => 15,
+            SemaErrorKind::Declaration(_) => 16,
+            SemaErrorKind::Statement(_) => 17,
+            SemaErrorKind::String(_) => 18,
+            SemaErrorKind::Expression(_) => 19,
+            SemaErrorKind::Initializer(_) => 20,
+            SemaErrorKind::Unsupported(_) => 21,
+            SemaErrorKind::TooDeep => 22,
+            SemaErrorKind::OutOfStorage => 23,
+        }
+    }
+}
+
 /// The unit's bound tables as the device reads them: the host's, uploaded. The records
 /// of the declarations the body's grammar reads are the body's own, in its region, and
 /// come after these in the index space: an index below a count names the unit's record,
 /// above it the body's.
+#[derive(Debug, Clone, Copy)]
 #[repr(C)]
 pub struct UnitTables {
     pub declarations: *const Declaration,
@@ -229,6 +263,15 @@ pub trait Context: Tables + body::Context {
     fn link_typed_arg(&mut self, after: u32, next: u32);
     /// Sets the typed operands of the statement `at`.
     fn set_operands(&mut self, at: u32, operands: Operands);
+    /// The typed operands of the statement `at`, as set or [`Operands::NONE`].
+    fn operands(&self, at: u32) -> Operands;
+    /// The most statements and expressions nested in one another the pass types over
+    /// these tables, beyond which it stops with [`SemaErrorKind::TooDeep`]: the host's
+    /// tables take [`MAX_DEPTH`]; a device thread's stack is bounded, and its tables
+    /// take the depth that stack holds.
+    fn depth_limit(&self) -> u32 {
+        MAX_DEPTH
+    }
     /// The tokens the parse node `index` was read from.
     fn expr_tokens(&self, index: u32) -> Span;
     /// The record of the block declaration `index`, as [`body::Context::push_declaration`]
@@ -274,8 +317,15 @@ pub trait Context: Tables + body::Context {
 /// declares them, which is open while the body is typed and closed after it.
 pub fn type_body<T: Context>(tables: &mut T, function: TypeId, body: u32) -> Result<(), SemaError> {
     let function = tables.ty(function);
-    let mut pass =
-        Pass { returns: function.target, switch: NO_TYPE, root: body, depth: 0, discarded: 0, unevaluated: 0 };
+    let mut pass = Pass {
+        returns: function.target,
+        switch: NO_TYPE,
+        root: body,
+        depth: 0,
+        limit: tables.depth_limit(),
+        discarded: 0,
+        unevaluated: 0,
+    };
     tables.clear_scopes();
     for index in function.record..function.record + function.record_len {
         let param = tables.param(index);
@@ -307,11 +357,21 @@ pub fn type_expression<T: Context>(tables: &mut T, root: u32) -> Result<TypeId, 
         switch: NO_TYPE,
         root: body::NO_STMT,
         depth: 0,
+        limit: tables.depth_limit(),
         discarded: 0,
         unevaluated: 0,
     };
     let value = expression(&mut pass, tables, root)?;
     Ok(value.ty)
+}
+
+/// The size in bytes of the type of the expression `root`, and its alignment, for a
+/// `sizeof` or an `_Alignof` of an expression; [`None`] where the expression has no type
+/// the pass finds.
+pub fn expression_size<T: Context>(tables: &mut T, root: u32) -> Option<(u64, u32)> {
+    let typed = type_expression(tables, root).ok()?;
+    let ty = tables.ty(typed);
+    (ty.size != 0).then_some((ty.size, ty.align))
 }
 
 /// An expression as typed so far: its typed node, the parse node it was read from, its
@@ -333,6 +393,8 @@ struct Pass {
     /// The body's compound statement, where a label is looked for.
     root: u32,
     depth: u32,
+    /// The most statements and expressions nested in one another ([`Context::depth_limit`]).
+    limit: u32,
     /// How many expressions whose value is discarded the pass is within: a statement's
     /// expression or the left operand of a comma. Their reads are no use of an object,
     /// as the statement is dropped when nothing in it has a side effect.
@@ -360,7 +422,7 @@ fn block<T: Context>(pass: &mut Pass, tables: &mut T, first: u32) -> Typed_<()> 
 
 /// Types the statement `at`; its nesting is bounded.
 fn statement<T: Context>(pass: &mut Pass, tables: &mut T, at: u32) -> Typed_<()> {
-    if pass.depth == MAX_DEPTH {
+    if pass.depth == pass.limit {
         return Err(pass.error(SemaErrorKind::TooDeep, tables.stmt_tokens(at).start));
     }
     pass.depth += 1;
@@ -478,6 +540,7 @@ fn statement_inner<T: Context>(pass: &mut Pass, tables: &mut T, at: u32) -> Type
 
 /// Binds the block declaration `declaration`: its enumerators, typedefs and tags to the
 /// scope's log, its objects with their types and initializers, and its assertions.
+#[cfg_attr(feature = "device", inline(never))]
 fn bind_declaration<T: Context>(pass: &mut Pass, tables: &mut T, declaration: u32) -> Typed_<()> {
     let record = tables.body_declaration(declaration);
     let is_typedef = record.specs != NO_NODE && tables.specifier(record.specs).storage & declare::TYPEDEF != 0;
@@ -488,7 +551,7 @@ fn bind_declaration<T: Context>(pass: &mut Pass, tables: &mut T, declaration: u3
     // An initializer the pass cannot type is kept, and reported once the record is
     // bound: the callback cannot stop the binding.
     let mut fault = None;
-    bind::bind_record(tables, record, declaration, Scope::Block, &mut |tables, at, ty| {
+    bind::bind_record(tables, record, declaration, Scope::Block, &mut |_, _, _| Ok(()), &mut |tables, at, ty| {
         let init = tables.init_declarator(at);
         let name = tables.declarator(init.declarator).name;
         if !is_typedef && name != NO_NAME {
@@ -529,6 +592,7 @@ fn bind_declaration<T: Context>(pass: &mut Pass, tables: &mut T, declaration: u3
 /// literal that initializes an array of its element type, which fills it; the items of
 /// a braced one are typed as the values they are, their conversion to their element's
 /// type being the initializer writer's.
+#[cfg_attr(feature = "device", inline(never))]
 fn initializer<T: Context>(pass: &mut Pass, tables: &mut T, which: u32, ty: TypeId) -> Typed_<()> {
     let record = tables.initializer(which);
     let first = if !record.braced {
@@ -962,7 +1026,7 @@ fn modifiable<T: Context>(pass: &mut Pass, tables: &mut T, from: u32) -> Typed_<
 /// over it; this node is the expression's own.
 fn expression<T: Context>(pass: &mut Pass, tables: &mut T, from: u32) -> Typed_<Val> {
     let at = tables.expr_tokens(from).start;
-    if pass.depth == MAX_DEPTH {
+    if pass.depth == pass.limit {
         return Err(pass.error(SemaErrorKind::TooDeep, at));
     }
     pass.depth += 1;
@@ -1107,23 +1171,23 @@ fn expression_inner<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, at: 
             let found = block(pass, tables, first);
             tables.close_scope();
             found?;
-            // The value of the last statement, when it is an expression statement's.
+            // The value of the last statement, when it is an expression statement's, is
+            // the one the block's typing gave it: within the block's scope, where what
+            // the block declares is bound.
             let mut last = first;
             while tables.next_stmt(last) != body::NO_STMT {
                 last = tables.next_stmt(last);
             }
-            let (ty, lvalue) = match tables.stmt(last) {
-                Stmt::Expr { root, .. } => {
-                    let value = rvalue(pass, tables, root)?;
-                    tables.set_operands(compound, Operands::one(value.node));
-                    (value.ty, false)
-                }
-                _ => (TypeKind::Void as TypeId, false),
+            let node = match tables.stmt(last) {
+                Stmt::Expr { .. } => tables.operands(last).first,
+                _ => NO_NODE,
             };
+            let ty = if node == NO_NODE { TypeKind::Void as TypeId } else { tables.typed(node).ty };
+            tables.set_operands(compound, Operands::one(node));
             let index = tables
-                .push_typed(from, Typed { ty, lvalue, node: parsed, block: compound })
+                .push_typed(from, Typed { ty, lvalue: false, node: parsed, block: compound })
                 .ok_or_else(|| pass.error(SemaErrorKind::OutOfStorage, at))?;
-            Ok(Val { node: index, from, ty, lvalue })
+            Ok(Val { node: index, from, ty, lvalue: false })
         }
         Expr::VaArg(list, specs, declarator) => {
             let value = rvalue(pass, tables, list)?;

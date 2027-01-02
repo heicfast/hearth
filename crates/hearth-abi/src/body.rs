@@ -160,22 +160,12 @@ pub enum BodyErrorKind {
     OutOfStorage,
 }
 
-/// What a name is bound to in a body's scope log as the statements are read: the
-/// kinds that decide whether a name begins a type. The semantic pass binds the types.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum Bound {
-    Typedef,
-    Object,
-    Tag,
-}
-
-/// An entry of a body's scope log as the statements are read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ScopeEntry {
-    pub name: u64,
-    pub bound: Bound,
-}
+/// An entry of a body's scope log: a name and what the block open where it was
+/// appended binds it to. As the statements are read, a typedef's name is bound to
+/// [`Scoped::Typedef`] without a type and an object's to [`Scoped::Object`] without
+/// one, which decides whether a name begins a type; the semantic pass binds the types
+/// after them, and the last entry of a name is the one in force.
+pub type Binding = (u64, Scoped);
 
 /// The tables a body's records are read and typed into, in the order a body's region
 /// of memory holds them: the statements with their links, the expressions with their
@@ -194,7 +184,7 @@ pub enum Records {
     Expressions,
     Spans,
     Arguments,
-    Scopes,
+    Bindings,
     Marks,
     Blocks,
     Specifiers,
@@ -212,7 +202,6 @@ pub enum Records {
     TypedFrom,
     TypedArgs,
     Operands,
-    Bindings,
     Types,
     TypeMembers,
     TypeParams,
@@ -233,7 +222,7 @@ impl Records {
         Records::Expressions,
         Records::Spans,
         Records::Arguments,
-        Records::Scopes,
+        Records::Bindings,
         Records::Marks,
         Records::Blocks,
         Records::Specifiers,
@@ -251,7 +240,6 @@ impl Records {
         Records::TypedFrom,
         Records::TypedArgs,
         Records::Operands,
-        Records::Bindings,
         Records::Types,
         Records::TypeMembers,
         Records::TypeParams,
@@ -270,11 +258,12 @@ impl Records {
         };
         (match self {
             Records::Statements => core::mem::size_of::<Stmt>(),
-            Records::Next | Records::Marks | Records::Pointers | Records::TypedFrom | Records::Sections => 4,
+            Records::Next | Records::Marks | Records::Pointers | Records::TypedFrom => 4,
+            Records::Sections => core::mem::size_of::<declare::Span>(),
             Records::Expressions => core::mem::size_of::<expr::Expr>(),
             Records::Spans => core::mem::size_of::<declare::Span>(),
             Records::Arguments | Records::TypedArgs | Records::InitializerTypes => core::mem::size_of::<expr::Arg>(),
-            Records::Scopes => core::mem::size_of::<ScopeEntry>(),
+            Records::Bindings => core::mem::size_of::<Binding>(),
             Records::Blocks => core::mem::size_of::<declare::Declaration>(),
             Records::Specifiers => core::mem::size_of::<declare::Specifiers>(),
             Records::Layers => core::mem::size_of::<Layer>(),
@@ -288,7 +277,6 @@ impl Records {
             Records::Attributes => core::mem::size_of::<Attribute>(),
             Records::Typed => core::mem::size_of::<Typed>(),
             Records::Operands => core::mem::size_of::<Operands>(),
-            Records::Bindings => core::mem::size_of::<(u64, Scoped)>(),
             Records::Types => core::mem::size_of::<Type>(),
             Records::TypeMembers => core::mem::size_of::<Member>(),
             Records::TypeParams => core::mem::size_of::<Param>(),
@@ -306,13 +294,12 @@ impl Records {
         };
         (match self {
             Records::Statements => core::mem::align_of::<Stmt>(),
-            Records::Next | Records::Marks | Records::Pointers | Records::TypedFrom | Records::Sections => {
-                core::mem::align_of::<u32>()
-            }
+            Records::Next | Records::Marks | Records::Pointers | Records::TypedFrom => core::mem::align_of::<u32>(),
+            Records::Sections => core::mem::align_of::<declare::Span>(),
             Records::Expressions => core::mem::align_of::<expr::Expr>(),
             Records::Spans => core::mem::align_of::<declare::Span>(),
             Records::Arguments | Records::TypedArgs | Records::InitializerTypes => core::mem::align_of::<expr::Arg>(),
-            Records::Scopes => core::mem::align_of::<ScopeEntry>(),
+            Records::Bindings => core::mem::align_of::<Binding>(),
             Records::Blocks => core::mem::align_of::<declare::Declaration>(),
             Records::Specifiers => core::mem::align_of::<declare::Specifiers>(),
             Records::Layers => core::mem::align_of::<Layer>(),
@@ -326,7 +313,6 @@ impl Records {
             Records::Attributes => core::mem::align_of::<Attribute>(),
             Records::Typed => core::mem::align_of::<Typed>(),
             Records::Operands => core::mem::align_of::<Operands>(),
-            Records::Bindings => core::mem::align_of::<(u64, Scoped)>(),
             Records::Types => core::mem::align_of::<Type>(),
             Records::TypeMembers => core::mem::align_of::<Member>(),
             Records::TypeParams => core::mem::align_of::<Param>(),
@@ -336,12 +322,17 @@ impl Records {
     }
 
     /// How many records the table holds for a body of `tokens` tokens: one per token,
-    /// except the typed nodes and the parse nodes they were read from, four per token —
-    /// a parse node is typed by one node and at most three conversions (a read, a
-    /// promotion and an arithmetic conversion), and no node is typed twice.
+    /// with two exceptions. The typed nodes and the parse nodes they were read from
+    /// take four per token: a parse node is typed by one node and at most three
+    /// conversions (a read, a promotion and an arithmetic conversion), and no node is
+    /// typed twice. The parse nodes and their tokens take two per token: the grammar
+    /// parses an expression once, and the semantic pass parses an initializer's
+    /// expression or a statement expression's block into the tree again as it types
+    /// it, no token being in both.
     pub fn per_token(self) -> u32 {
         match self {
             Records::Typed | Records::TypedFrom => 4,
+            Records::Expressions | Records::Spans => 2,
             _ => 1,
         }
     }
@@ -357,9 +348,20 @@ pub struct Static {
     pub declarator: u32,
     /// Its type in the body's tables, as [`crate::sema::Local::ty`] gives it.
     pub ty: crate::types::TypeId,
-    /// Its initializer's record, [`declare::NO_NODE`] for none.
+    /// Its initializer's record in the body's tables, [`declare::NO_NODE`] for none.
     pub initializer: u32,
+    /// Its place among the body's static objects in the order of their first use, as
+    /// the host's [`crate::sema::Context::uses`] numbers them; [`UNUSED`] when no
+    /// expression of the body has read it while the body's scopes were open.
+    pub used: u32,
+    /// The block that declares it, by order of opening among the body's blocks: the
+    /// objects a block declares but no expression reads are numbered after those of
+    /// the blocks nested in it, which tells them apart.
+    pub block: u32,
 }
+
+/// A static object no expression has read.
+pub const UNUSED: u32 = u32::MAX;
 
 /// Where each table of a body's region begins, and the region's size. A region is laid
 /// out by a body's token count alone, before anything is read: every record is read
@@ -429,24 +431,47 @@ pub struct Body {
     pub region: u32,
 }
 
-/// What reading a body on the device came to: [`READ`] when it was read whole;
-/// otherwise the error's words as [`BodyError::code`] numbers them.
+/// What the device's reading and typing of a body came to. [`READ`] when it was read
+/// whole and not typed; [`TYPED`] when it was typed without an error; otherwise the
+/// error's words: a reading error's as [`BodyError::code`] numbers them, and a typing
+/// error's its token alone in `at`, the error itself being the host's to name by typing
+/// the body again ([`TYPE_ERROR`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
 pub struct Status {
-    pub read: u32,
+    pub state: u32,
     pub kind: u32,
     pub nested: u32,
     pub at: u32,
 }
 
 impl Status {
-    /// The reading a body that was read whole reports.
-    pub const READ: Status = Status { read: READ, kind: 0, nested: 0, at: 0 };
+    /// A body that was read whole and not typed.
+    pub const READ: Status = Status { state: READ, kind: 0, nested: 0, at: 0 };
+    /// A body that was typed without an error.
+    pub const TYPED: Status = Status { state: TYPED, kind: 0, nested: 0, at: 0 };
+
+    /// A body the typing of which failed with an error of the kind `kind`
+    /// ([`crate::sema::SemaErrorKind::code`]) at the token `at`.
+    pub const fn type_error(kind: u32, at: u32) -> Status {
+        Status { state: TYPE_ERROR, kind, nested: 0, at }
+    }
+
+    /// A body the reading of which failed as `error` says.
+    pub fn read_error(error: BodyError) -> Status {
+        let (kind, nested, at) = error.code();
+        Status { state: READ_ERROR, kind, nested, at }
+    }
 }
 
-/// `Status::read` of a body that was read whole.
+/// [`Status::state`] of a body that was read whole.
 pub const READ: u32 = 1;
+/// [`Status::state`] of a body that was typed without an error.
+pub const TYPED: u32 = 2;
+/// [`Status::state`] of a body the typing of which failed.
+pub const TYPE_ERROR: u32 = 3;
+/// [`Status::state`] of a body the reading of which failed.
+pub const READ_ERROR: u32 = 0;
 
 /// The arrays the body kernel reads and writes.
 #[derive(Clone, Copy)]
@@ -460,9 +485,18 @@ pub struct BodyParams {
     pub arena: *const u8,
     pub bodies: *const Body,
     pub body_count: u32,
-    /// The unit's typedef names, an open-addressed table with zero for a free slot.
-    pub typedefs: *const u64,
-    pub typedef_capacity: u32,
+    /// The unit's bound tables: the records of its declarations, which come before a
+    /// body's own in every index, its types and its names.
+    pub unit: *const crate::sema::UnitTables,
+    /// Per body, the type of its function ([`crate::sema::type_body`]'s `function`),
+    /// read when `typing` is set.
+    pub functions: *const crate::types::TypeId,
+    /// The most statements and expressions nested in one another a thread types
+    /// ([`crate::sema::Context::depth_limit`]): the host sets it by the stack it gives
+    /// a thread.
+    pub max_depth: u32,
+    /// Whether the threads type each body after reading it: [`TYPE`] or [`READ_ONLY`].
+    pub typing: u32,
     /// The regions of the bodies, each at its [`Body::region`].
     pub regions: *mut u8,
     /// Per body, [`RECORDS`] lengths: how many records each of its tables holds.
@@ -471,6 +505,11 @@ pub struct BodyParams {
     /// The counter the threads take bodies from.
     pub taken: *mut u32,
 }
+
+/// [`BodyParams::typing`]: the threads read each body and type it.
+pub const TYPE: u32 = 1;
+/// [`BodyParams::typing`]: the threads read each body and do not type it.
+pub const READ_ONLY: u32 = 0;
 
 /// An expression kind's number in a body error's code: [`BodyErrorKind::Expression`]'s
 /// kind, plus [`EXPRESSION_KINDS`] when it is a declaration's kind.

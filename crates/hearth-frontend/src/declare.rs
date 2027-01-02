@@ -397,6 +397,10 @@ impl hearth_abi::sema::Context for Unit<'_> {
         self.operands[at as usize] = operands;
     }
 
+    fn operands(&self, at: u32) -> Operands {
+        self.operands[at as usize]
+    }
+
     fn expr_tokens(&self, index: u32) -> Span {
         self.expr_spans[index as usize]
     }
@@ -439,6 +443,7 @@ impl hearth_abi::sema::Context for Unit<'_> {
             name,
             declarator: local.declarator,
             initializer,
+            ty: local.ty,
             used: crate::init::UNUSED,
         });
         // The object's block is the innermost open one; a body's own objects are
