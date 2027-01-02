@@ -217,9 +217,15 @@ walk is the reference for the GPU passes.
       statement expression's value was corrected on the way: it was typed again outside
       the block's scope, so a declaration inside the expression was unbound. The T4 run
       of the typing kernel is in the notebook's test and bench modes.
-- [ ] Inline assembly operands read and typed (statements are kept as token ranges);
-      `va_arg` beyond its type; VLAs. Compound literals are typed with their initializer
+- [ ] `va_arg` beyond its type; VLAs. Compound literals are typed with their initializer
       lists, as GCC's `typeof` agrees (`tests/sema_gcc.rs`).
+- [x] The operands of `asm` statements read and typed: the statement's template, output
+      and input operands with their names and constraints, clobbers, labels and
+      qualifiers are read by the body grammar where its tokens were kept, and the
+      semantic pass types each operand by GCC's rules, measured on 46 units it compiles
+      or rejects and Hearth types or reports the same way (`tests/asm_gcc.rs`;
+      `docs/review/2027-01-02-asm-operands.md`). A string literal reader's resume
+      past an escape was corrected on the way (`tests/init.rs`).
 - [x] The typedef names of a declaration found whatever it declares: the grammar pushes
       a declaration's specifier list after the records of a structure it defines, and
       the kernel that finds the typedef names looked for it among the first 64 records,
