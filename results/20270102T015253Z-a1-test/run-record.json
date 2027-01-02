@@ -1,0 +1,23 @@
+{
+ "run_id": "20270102T015253Z-a1-test",
+ "account": 1,
+ "username": "umar0x",
+ "commit": "cde723e",
+ "snapshot_match": true,
+ "config": {
+  "mode": "test",
+  "inputs": [
+   "tests/data/boundary.c",
+   "tests/data/boundary_offsets.c",
+   "tests/data/comments_literals.c",
+   "tests/data/whitespace_runs.c"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "type-t4-3",
+  "commit": "cde723e"
+ },
+ "status": "ERROR",
+ "wall_seconds": 464.4,
+ "runner_seconds": 1823.6
+}

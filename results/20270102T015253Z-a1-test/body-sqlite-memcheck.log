@@ -1,0 +1,4 @@
+========= COMPUTE-SANITIZER
+hearth-bench: cuCtxSetLimit failed: CUDA_ERROR_OUT_OF_MEMORY (2)
+========= Target application returned an error
+========= ERROR SUMMARY: 0 errors
