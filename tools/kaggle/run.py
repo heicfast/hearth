@@ -153,8 +153,9 @@ def wait_for_dataset(kaggle: "Kaggle", reference: str) -> None:
         if result.returncode == 0 and state == "ready":
             return
         if time.time() > deadline:
-            fail(f"dataset {reference} is not ready: {state or result.stderr.strip()}")
-        print(f"dataset {reference}: {state or result.stderr.strip().splitlines()[0] if result.stderr.strip() else 'pending'}", flush=True)
+            fail(f"dataset {reference} is not ready: {state or result.stderr.strip() or 'pending'}")
+        first_error = result.stderr.strip().splitlines()[0] if result.stderr.strip() else "pending"
+        print(f"dataset {reference}: {state or first_error}", flush=True)
         time.sleep(5)
 
 
@@ -324,12 +325,13 @@ def complete(kaggle: "Kaggle", kernel: str, status: str, record: dict, record_pa
     run_json = output / "run.json"
     run_summary = json.loads(run_json.read_text()) if run_json.exists() else {}
     snapshot_used = run_summary.get("snapshot")
-    record.update({"status": status, "snapshot_match": snapshot_used == record["identity"], "wall_seconds": run_summary.get("wall_seconds"), "runner_seconds": round(time.time() - record["started"], 1)})
+    matched = snapshot_used == record["identity"]
+    record.update({"status": status if matched else "MISMATCH", "kaggle_status": status, "snapshot_match": matched, "wall_seconds": run_summary.get("wall_seconds"), "runner_seconds": round(time.time() - record["started"], 1)})
     record_path.write_text(json.dumps(record, indent=1))
     with (ROOT / "results" / "quota-log.jsonl").open("a") as handle:
         handle.write(json.dumps(record) + "\n")
     print(json.dumps(record, indent=1))
-    if not record["snapshot_match"]:
+    if not matched:
         fail(f"the kernel did not run the uploaded snapshot (used {snapshot_used}, uploaded {record['identity']})")
     if status != "COMPLETE":
         sys.exit(2)

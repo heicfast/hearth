@@ -37,7 +37,7 @@ CUDA toolkit components fetched by `python3 tools/cuda/fetch_cuda.py` (only `nvc
 
 ```sh
 python3 tools/kaggle/run.py --account 2 --mode test
-python3 tools/kaggle/run.py --account 2 --mode bench --corpus sqlite
+python3 tools/kaggle/run.py --account 2 --mode bench
 ```
 
 The runner snapshots the working tree, uploads it as a private Kaggle dataset, pushes a
@@ -47,6 +47,9 @@ validates as much as possible. A kernel queued for more than ten minutes is push
 as Kaggle has no cancel for a queued kernel and a push supersedes it; the run record
 counts the pushes (`pushes`), and a session that finds every account queued for an hour
 records the wait in the benchmark entry rather than spending more of the day on it.
+The bench mode measures the SQLite amalgamation among its inputs: it fetches the pinned
+release, or takes the copy a `HEARTH_SQLITE` environment variable names, whose `sqlite3.c`
+must have the digest the notebook pins.
 
 ## 5. Analyse
 

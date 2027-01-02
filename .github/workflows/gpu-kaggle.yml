@@ -67,8 +67,10 @@ jobs:
           if-no-files-found: warn
       - name: Fail when verification found mismatches
         if: inputs.mode == 'test'
+        # A run's directory is named by its UTC stamp; `results/baseline/` sorts
+        # after every one of them and holds no record.
         run: |
-          latest=$(ls -d results/*/ | sort | tail -1)
+          latest=$(ls -d results/20*/ | sort | tail -1)
           python3 - "$latest/run.json" <<'PY'
           import json, sys
           record = json.load(open(sys.argv[1]))

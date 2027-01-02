@@ -460,10 +460,13 @@ class RunRecords(unittest.TestCase):
         self.assertEqual(json.loads((self.runner.ROOT / "results" / "quota-log.jsonl").read_text()), final)
 
     def test_a_run_whose_kernel_ran_another_snapshot_is_recorded_and_fails(self):
+        # Its GPU time is spent all the same, so the quota log holds it; its status
+        # says no result of it may be cited, and the service's own status is kept.
         with self.assertRaises(SystemExit):
             self.completed({"run_id": "other", "commit": "abc", "sha256": "e"})
         final = json.loads(self.path.read_text())
-        self.assertEqual((final["status"], final["snapshot_match"]), ("COMPLETE", False))
+        self.assertEqual((final["status"], final["kaggle_status"], final["snapshot_match"]), ("MISMATCH", "COMPLETE", False))
+        self.assertEqual(json.loads((self.runner.ROOT / "results" / "quota-log.jsonl").read_text()), final)
 
     def test_a_collected_run_is_one_waiting_for_its_kernel(self):
         self.record["status"] = "COMPLETE"
