@@ -498,8 +498,9 @@ pub fn text(pieces: &[Piece], function: &str, global: bool, symbol: Symbols<'_>,
     }
     out.push_str("\t.text\n");
     if global {
-        out.push_str(&format!("\t.globl {function}\n\t.type {function}, @function\n"));
+        out.push_str(&format!("\t.globl {function}\n"));
     }
+    out.push_str(&format!("\t.type {function}, @function\n"));
     out.push_str(&format!("{function}:\n"));
     for piece in pieces {
         match piece {

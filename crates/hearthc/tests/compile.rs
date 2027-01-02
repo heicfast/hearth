@@ -174,6 +174,49 @@ fn a_call_to_a_small_function_takes_its_records() {
 }
 
 #[test]
+fn a_static_function_is_the_unit_s_own_and_an_unused_inline_one_is_not_written() {
+    let source = "static __inline int unused(void) { return 1; }\n\
+                  static __inline int rec(int n) { return n <= 0 ? 0 : rec(n - 1) + 1; }\n\
+                  static __inline int used(int n) { return n * 2; }\n\
+                  static int plain(void) { return 3; }\n\
+                  int g(int n) { return used(n); }\n";
+    for emission in ["allocated", "slotted", "assembly"] {
+        let dir = directory("linkage");
+        let c = dir.join("unit.c");
+        let object = dir.join("unit.o");
+        std::fs::write(&c, source).unwrap();
+        let compiled =
+            run(&hearthc(), &["-c", c.to_str().unwrap(), "--emit", emission, "-o", object.to_str().unwrap()]);
+        assert!(compiled.status.success(), "{}", String::from_utf8_lossy(&compiled.stderr));
+        let text = if emission == "assembly" {
+            std::fs::read_to_string(&object).unwrap()
+        } else {
+            let shown = run(Path::new("nm"), &[object.to_str().unwrap()]);
+            assert!(shown.status.success(), "{}", String::from_utf8_lossy(&shown.stderr));
+            String::from_utf8_lossy(&shown.stdout).into_owned()
+        };
+        // As GCC's object has them: `used`, which a body calls, and `plain`, which is
+        // no inline, are the unit's own (`t`, no `.globl`); `unused` and the recursive
+        // `rec`, which nothing calls, have no code; `g` is the one with a global name.
+        for (name, there) in [("used", true), ("plain", true), ("unused", false), ("rec", false)] {
+            let own = if emission == "assembly" {
+                text.contains(&format!("\n{name}:\n")) && !text.contains(&format!(".globl {name}\n"))
+            } else {
+                text.lines().any(|line| line.ends_with(&format!(" t {name}")))
+            };
+            assert_eq!(own, there, "{name} in {emission}:\n{text}");
+        }
+        let global = if emission == "assembly" {
+            text.contains(".globl g\n")
+        } else {
+            text.lines().any(|line| line.ends_with(" T g"))
+        };
+        assert!(global, "g in {emission}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
 fn a_faulty_unit_is_refused_at_its_position() {
     let dir = directory("fault");
     let c = dir.join("unit.c");

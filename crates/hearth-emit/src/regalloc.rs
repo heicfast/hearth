@@ -179,8 +179,16 @@ pub fn allocate(
         }
         if let Some(defined) = defines(ir[at]) {
             // The address of an object is an integer whatever the object's type.
-            let (class, size, align) =
-                if addresses(ir[at].op) { (Class::Integer, 8, 8) } else { class_of(type_of(ir[at].ty))? };
+            let (class, size, align) = if addresses(ir[at].op) {
+                (Class::Integer, 8, 8)
+            } else {
+                // A qualified type is classified as the type it qualifies.
+                let mut ty = type_of(ir[at].ty);
+                while ty.kind == TypeKind::Qualified {
+                    ty = type_of(ty.target);
+                }
+                class_of(ty)?
+            };
             (classes[defined as usize], slots[defined as usize]) = (class, (size, align));
             first[defined as usize] = (first[defined as usize]).min(at);
         }
@@ -318,7 +326,17 @@ pub fn allocate(
             }
         };
         let register = match taken {
-            Some(register) => Some(register),
+            Some(register) => {
+                // A value whose register this is ends here — the callee of the call,
+                // in `%rax`, which the result takes — and gives its register up, so
+                // that retiring it later does not offer the register a second time.
+                active.retain(|&(u, until)| !(places[u as usize].register == register && until <= start));
+                debug_assert!(
+                    !active.iter().any(|&(u, until)| places[u as usize].register == register && until > start),
+                    "the register {register} is live through the definition of {v}"
+                );
+                Some(register)
+            }
             None => {
                 // The live value read furthest after this one gives up its register, when
                 // that is further than this one's last read; else this one is spilled.
@@ -531,9 +549,66 @@ pub fn by_register(allocation: &Allocation) -> HashMap<VReg, Place> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hearth_abi::types::NO_TYPE;
 
     fn ty(kind: TypeKind) -> Type {
         Type { kind, qualifiers: 0, target: 0, count: 0, record: 0, record_len: 0, size: 4, align: 4 }
+    }
+
+    /// `if (c) { p = f(); } else { p = g(); } to->a = p->a;`: the callee of each call
+    /// is in `%rax` when the call's result takes `%rax` by the ABI, and a register
+    /// retired once is offered once: the values read together hold distinct registers.
+    #[test]
+    fn the_register_a_call_s_result_takes_is_retired_once() {
+        let pointer = |ty: &Type| Type { kind: TypeKind::Pointer, size: 8, align: 8, ..*ty };
+        let int = ty(TypeKind::Int);
+        let mut ir: Vec<Ir> = Vec::new();
+        let arm = |ir: &mut Vec<Ir>, callee: u64, callee_at: VReg| {
+            // The local `p`, the callee's address, the call, the converted result
+            // stored into `p`.
+            let local = callee_at - 3;
+            ir.push(Ir::new(Op::Local, 109).into(local).with(5));
+            ir.push(Ir::new(Op::Symbol, 110).into(callee_at - 2).with(callee));
+            ir.push(Ir::new(Op::Copy, 114).into(callee_at - 1).over(callee_at - 2, NO_REG));
+            ir.push(Ir::new(Op::Call, 109).into(callee_at).over(callee_at - 1, NO_REG));
+            ir.push(Ir::new(Op::Convert, 113).into(callee_at + 1).over(callee_at, NO_REG).with(1));
+            ir.push(Ir::new(Op::Store, 113).into(callee_at + 1).over(local, NO_REG));
+        };
+        // `if (c) { p = f(); } else { p = g(); }`: the first arm's registers 3..7, the
+        // second's 10..14.
+        ir.push(Ir::new(Op::Local, 7).into(0).with(5));
+        ir.push(Ir::new(Op::Load, 7).into(1).over(0, NO_REG));
+        ir.push(Ir::new(Op::Br, 7).into(1).over(NO_REG, 2).with(1));
+        ir.push(Ir::new(Op::Label, NO_TYPE).with(1));
+        arm(&mut ir, 11, 6);
+        ir.push(Ir::new(Op::Jmp, NO_TYPE).with(3));
+        ir.push(Ir::new(Op::Label, NO_TYPE).with(2));
+        arm(&mut ir, 12, 13);
+        ir.push(Ir::new(Op::Jmp, NO_TYPE).with(3));
+        ir.push(Ir::new(Op::Label, NO_TYPE).with(3));
+        // `to->a = p->a;`: the two pointers loaded, the member read, the store.
+        ir.push(Ir::new(Op::Local, 109).into(15).with(6));
+        ir.push(Ir::new(Op::Load, 109).into(16).over(15, NO_REG));
+        ir.push(Ir::new(Op::Local, 113).into(17).with(5));
+        ir.push(Ir::new(Op::Load, 113).into(18).over(17, NO_REG));
+        ir.push(Ir::new(Op::Load, 21).into(19).over(18, NO_REG));
+        ir.push(Ir::new(Op::Store, 21).into(19).over(16, NO_REG));
+        ir.push(Ir::new(Op::Ret, 7).into(20));
+        let type_of = |ty: TypeId| if (self::addresses(Op::Load) && ty == 7) || ty == 7 { int } else { pointer(&int) };
+        let allocation = allocate(&ir, &[], &[], &type_of).expect("the registers are allocated");
+        let places = &allocation.places;
+        let live = live_in(&ir, &[], &[], &type_of).expect("the live registers");
+        assert!(live.iter().any(|live| live.contains(&16) && live.contains(&19)), "the store reads both");
+        for (at, live) in live.iter().enumerate() {
+            for (index, one) in live.iter().enumerate() {
+                for other in &live[index + 1..] {
+                    assert_ne!(
+                        places[*one as usize].register, places[*other as usize].register,
+                        "at {at}: {one} and {other}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

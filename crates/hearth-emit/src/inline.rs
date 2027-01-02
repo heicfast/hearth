@@ -244,6 +244,9 @@ fn body_in_place(
                 }
                 break;
             }
+            // A symbol's record names its body's static object by the declarator in
+            // `c`, which is no register and keeps its number.
+            Op::Symbol => records.push(Ir { a: rename(record.a), ..*record }),
             _ => records.push(Ir { a: rename(record.a), b: rename(record.b), c: rename(record.c), ..*record }),
         }
     }

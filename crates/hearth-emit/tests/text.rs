@@ -27,6 +27,9 @@ mod corpus {
 /// A program: the C of its function, and the statement `main` prints its result with.
 const PROGRAMS: &[(&str, &str)] = &[
     ("int f(int a, int b) { int c = a + b * 2; return c - a; }", "f(7, 3)"),
+    // A `volatile` floating local: its type is qualified, and is classified as the
+    // type it qualifies.
+    ("double f(double y) { volatile double tx = y, p = tx * 2.0; return p + tx; }", "f(1.5)"),
     // A call's floating result, in the ABI's register, handed to a call directly.
     (
         "double mean(double a, double b) { return (a + b) / 2; } double f(void) { return mean(1.0, 2.0) + mean(3.0, 4.5); }",
@@ -55,6 +58,59 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("int g = 9; int f(void) { static int *p = &g; return *p; }", "f()"),
     ("short s = -2; unsigned u = 4000000000u; int f(void) { return (int)(s + (int)u); }", "f()"),
     ("long l = 1234567890123L; int f(void) { return (int)(l >> 20); }", "f()"),
+    // A small object copied into one whose address is in a register of its own: the
+    // words move through `%rax` after both addresses are in the scratches.
+    (
+        "struct Item { long a, b, c; }; struct Item zero = { 11, 22, 33 }; \
+         struct List { int n; long pad; struct Item a[2]; }; struct List store; \
+         struct List *fresh(int n) { store.n = n % 2; return &store; } \
+         int f(void) { struct List *list = fresh(24); struct Item *p = &list->a[list->n++]; \
+         *p = zero; return (int)(p->a + p->b + p->c) * 10 + store.n; }",
+        "f()",
+    ),
+    // A structure copied into a member at a displacement, from one a pointer names:
+    // the copy's two addresses are in the two scratches before a word moves.
+    (
+        "struct Token { const char *z; int n; }; struct Parse { int x; struct Token name; }; \
+         struct Parse holder; struct Parse *open(void) { return &holder; } struct Token source = { \"abc\", 3 }; \
+         int f(void) { struct Parse *p = open(); struct Token *t = &source; p->name = *t; \
+         return p->name.n + (int)(p->name.z[0]); }",
+        "f()",
+    ),
+    // A value both arms of `||` define: the constant of the short arm does not fold
+    // into the readers of the comparison's result, which is the same register.
+    (
+        "int g = 1; void *h(int n, void **p) { *p = (void *)(long)n; return 0; } void *x(int n) { return (void *)(long)n; } \
+         void *f(unsigned long long n) { void *p; \
+         if (n == 0 || n > 2147337904) { p = 0; } else if (g) { h((int)n, &p); } else { p = x((int)n); } \
+         return p; }",
+        "(long)(f(0) == 0) + (long)(f(2147337905) == 0) + (long)(f(100) == 0) + !g",
+    ),
+    // Members through pointers loaded from their objects, one of them set in either
+    // arm of a branch: the loaded pointer is a value in its slot, which a displacement
+    // does not fold into — the member's address is the pointer's own, plus the offset.
+    (
+        "struct M { long a, b, c; }; struct G { int x; struct M mutex; } g; int core = 1; \
+         struct M source = { 11, 22, 33 }; \
+         struct M *def(void) { return &source; } struct M *noop(void) { return &g.mutex; } \
+         int f(void) { struct M const *pFrom; struct M *pTo = &g.mutex; \
+         if (core) { pFrom = def(); } else { pFrom = noop(); } \
+         pTo->a = pFrom->a; pTo->b = pFrom->b; pTo->c = pFrom->c; \
+         return (int)(g.mutex.a + g.mutex.b + g.mutex.c); }",
+        "f()",
+    ),
+    // A call's arguments in memory, more of them than the registers hold: the ones
+    // spilled are read through a register on their way to the stack.
+    (
+        "long many(long a, long b, long c, long d, long e, long f, long g, long h, long i, long j, long k, long l, \
+         long m, long n, long o, long p) { return a + 2*b + 3*c + 4*d + 5*e + 6*f + 7*g + 8*h + 9*i + 10*j + 11*k + \
+         12*l + 13*m + 14*n + 15*o + 16*p; } \
+         long f(long x) { long a = x + 1, b = x + 2, c = x + 3, d = x + 4, e = x + 5, g = x + 6, h = x + 7, \
+         i = x + 8, j = x + 9, k = x + 10, l = x + 11, m = x + 12, n = x + 13, o = x + 14, p = x + 15, q = x + 16; \
+         long z = many(a, b, c, d, e, g, h, i, j, k, l, m, n, o, p, q); \
+         return z + a + b + c + d + e + g + h + i + j + k + l + m + n + o + p + q; }",
+        "f(10)",
+    ),
     ("static char m[8] = \"ab\"; int f(void) { m[2] = 'c'; return m[0] + m[2]; }", "f()"),
     ("int f(int n) { int s = 0; for (int i = 0; i < n; i++) { if (i == 3) continue; s += i; } return s; }", "f(8)"),
     ("int f(int n) { switch (n) { case 1: return 10; case 2: case 3: return 20; default: break; } return 0; }", "f(2)"),
@@ -422,20 +478,19 @@ fn emitted(source: &'static str) -> Compiled {
         let name: &'static str = String::from_utf8_lossy(unit.text(function_type)).into_owned().leak();
         // A body's static object is not a symbol of the unit's scope: it is named by
         // the private label the unit gives it.
-        let symbol = |hash: u64| {
-            unit.symbol(hash)
-                .map(|found| Symbol {
-                    name: std::str::from_utf8(unit.text(hash)).unwrap_or("").to_string().leak(),
-                    function: found.kind == SymbolKind::Function,
-                    defined: found.definition,
-                })
-                .or_else(|| {
-                    block.iter().find(|object| object.name == hash).map(|object| Symbol {
-                        name: object.label.as_deref().unwrap_or("").to_string().leak(),
-                        function: false,
-                        defined: true,
-                    })
-                })
+        let symbol = |hash: u64, declarator: u32| {
+            if declarator != hearth_abi::ir::NO_REG {
+                return block.iter().find(|object| object.declarator == declarator).map(|object| Symbol {
+                    name: object.label.as_deref().unwrap_or("").to_string().leak(),
+                    function: false,
+                    defined: true,
+                });
+            }
+            unit.symbol(hash).map(|found| Symbol {
+                name: std::str::from_utf8(unit.text(hash)).unwrap_or("").to_string().leak(),
+                function: found.kind == SymbolKind::Function,
+                defined: found.definition,
+            })
         };
         if std::env::var_os("DUMP").is_some() {
             eprintln!("{name}: frame size {} slots {:?} asm {:?}", frame.size, frame.slots, asm[which]);

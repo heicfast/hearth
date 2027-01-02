@@ -3,12 +3,12 @@
 //! initializer — the path a translation unit takes to the bytes `ld` links, on the
 //! host. The unit is the emitter's oracle: its types, its symbols, its strings.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use hearth_abi::bind::{SymbolKind, Tables, unqualified};
 use hearth_abi::index::NO_TOKEN;
 use hearth_abi::init::Target;
-use hearth_abi::ir::{Ir, IrArg, IrAsm};
+use hearth_abi::ir::{Ir, IrArg, IrAsm, Op};
 use hearth_abi::pp::expand::SPELLING_ARENA;
 use hearth_abi::types::{Member, NO_TYPE, Param, Type, TypeId};
 use hearth_codegen::{Codegen, EmitError, Function, Static, StaticRelocation, StaticTarget, Symbol, Unit as CodeUnit};
@@ -76,7 +76,9 @@ pub fn statics(unit: &Unit<'_>, initializers: &init::Initializers, block: &[init
         if symbol.kind != SymbolKind::Object
             || !symbol.definition
             || initializers.objects.iter().any(|object| object.name == symbol.name)
-            || block.iter().any(|object| object.name == symbol.name)
+            // A body's object of the same name as a unit's is another object: the
+            // declaration tells them apart.
+            || block.iter().any(|object| object.name == symbol.name && object.declaration == symbol.declaration)
         {
             continue;
         }
@@ -89,7 +91,14 @@ pub fn statics(unit: &Unit<'_>, initializers: &init::Initializers, block: &[init
         });
     }
     for object in block {
-        let ty = unit.block_statics.iter().find(|found| found.name == object.name).expect("the body's object").ty;
+        // Bodies may each hold a static object of one name: the init-declarator that
+        // declares the object tells them apart.
+        let ty = unit
+            .block_statics
+            .iter()
+            .find(|found| found.name == object.name && found.declarator == object.declarator)
+            .expect("the body's object")
+            .ty;
         objects.push(data::Object {
             name: object.label.clone().expect("a body's object is named"),
             global: false,
@@ -146,11 +155,40 @@ pub enum AllocatedError {
 /// when it has no `asm` statement, and the symbols its records name.
 struct Allocated {
     name: String,
+    /// Whether the function has external linkage: a `static` one is the unit's own.
     global: bool,
     pieces: Vec<hearth_emit::inst::Piece>,
     symbols: Vec<String>,
     code: Option<hearth_emit::bytes::Code>,
     strings: Vec<Vec<u8>>,
+}
+
+/// The `static` functions declared `inline` that no other body names, by the hash of
+/// each name: as GCC's units have none, their code is not written. A body's own
+/// reference to itself — a recursive function nothing else calls — does not count.
+fn inline_unreferenced(unit: &Unit<'_>, bodies: &[(&str, &[Ir])]) -> HashSet<u64> {
+    let mut named: HashMap<u64, usize> = HashMap::new();
+    let mut own: HashMap<u64, usize> = HashMap::new();
+    for (name, ir) in bodies {
+        let hash = hearth_abi::pp::expand::name_hash(name.as_bytes());
+        for record in *ir {
+            if record.op == Op::Symbol {
+                *named.entry(record.bits).or_default() += 1;
+                if record.bits == hash {
+                    *own.entry(hash).or_default() += 1;
+                }
+            }
+        }
+    }
+    bodies
+        .iter()
+        .map(|(name, _)| hearth_abi::pp::expand::name_hash(name.as_bytes()))
+        .filter(|hash| {
+            unit.symbol(*hash).is_some_and(|symbol| {
+                symbol.storage & hearth_abi::declare::STATIC != 0 && symbol.flags & hearth_abi::bind::INLINE != 0
+            }) && named.get(hash).copied().unwrap_or(0) == own.get(hash).copied().unwrap_or(0)
+        })
+        .collect()
 }
 
 /// The unit's bodies lowered, in the order of the declarations.
@@ -199,7 +237,15 @@ fn allocated(
     if let Some(first) = initializers.errors.first() {
         return Err(AllocatedError::Initialized(initializers.errors.len(), *first));
     }
+    // `HEARTH_PROFILE` prints the time of each phase of the emitter over the unit:
+    // the lowering, the allocation, the selection and the encoding.
+    let profile = std::env::var_os("HEARTH_PROFILE").is_some();
+    let started = std::time::Instant::now();
     let mut bodies = lowered(unit, index)?;
+    let (mut allocating, mut selecting, mut encoding) = (0.0f64, 0.0f64, 0.0f64);
+    if profile {
+        eprintln!("lowered {} bodies in {:.2}s", bodies.len(), started.elapsed().as_secs_f64());
+    }
     if optimize >= 1 {
         // A call to a small function of the unit takes that function's records, again
         // until no call does: a function whose calls were taken may then be taken
@@ -225,34 +271,47 @@ fn allocated(
             }
         }
     }
+    let unreferenced = inline_unreferenced(
+        unit,
+        &bodies.iter().map(|body| (body.name.as_str(), body.ir.as_slice())).collect::<Vec<_>>(),
+    );
+    bodies.retain(|body| !unreferenced.contains(&hearth_abi::pp::expand::name_hash(body.name.as_bytes())));
     let block = init::block_objects(unit);
     let types = unit.types.clone();
     let type_of = move |ty| types[ty as usize];
     let members = unit.members.clone();
     let params = unit.params.clone();
     let strings = unit.strings.clone();
-    let labels: BTreeMap<u64, &str> =
-        block.iter().map(|object| (object.name, object.label.as_deref().expect("a body's object is named"))).collect();
+    let labels: BTreeMap<u32, &str> = block
+        .iter()
+        .map(|object| (object.declarator, object.label.as_deref().expect("a body's object is named")))
+        .collect();
     let mut functions = Vec::new();
     for body in bodies {
+        let phase = std::time::Instant::now();
         let allocation = hearth_emit::regalloc::allocate(&body.ir, &body.args, &body.asm, &type_of)
             .map_err(|error| AllocatedError::Allocated(body.name.clone(), error))?;
         let frame = hearth_emit::frame::layout(&body.ir, body.ty, &allocation, &type_of, &body.args);
+        if profile {
+            allocating += phase.elapsed().as_secs_f64();
+        }
+        let phase = std::time::Instant::now();
         let name = body.name.as_str();
-        let symbol = |hash: u64| {
-            unit.symbol(hash)
-                .map(|found| hearth_emit::text::Symbol {
-                    name: std::str::from_utf8(unit.text(hash)).unwrap_or(""),
-                    function: found.kind == SymbolKind::Function,
-                    defined: found.definition,
-                })
-                .or_else(|| {
-                    labels.get(&hash).map(|label| hearth_emit::text::Symbol {
-                        name: label,
-                        function: false,
-                        defined: true,
-                    })
-                })
+        // A symbol of the unit by the hash of its name; an object of a body by the
+        // declarator declaring it, under the private name the object file gives it.
+        let symbol = |hash: u64, declarator: u32| {
+            if declarator != hearth_abi::ir::NO_REG {
+                return labels.get(&declarator).map(|label| hearth_emit::text::Symbol {
+                    name: label,
+                    function: false,
+                    defined: true,
+                });
+            }
+            unit.symbol(hash).map(|found| hearth_emit::text::Symbol {
+                name: std::str::from_utf8(unit.text(hash)).unwrap_or(""),
+                function: found.kind == SymbolKind::Function,
+                defined: found.definition,
+            })
         };
         let function = hearth_emit::text::Function {
             name,
@@ -268,6 +327,10 @@ fn allocated(
         };
         let (pieces, symbols) = hearth_emit::text::pieces(&function, &type_of, &allocation, &frame)
             .map_err(|error| AllocatedError::Emitted(body.name.clone(), error))?;
+        if profile {
+            selecting += phase.elapsed().as_secs_f64();
+        }
+        let phase = std::time::Instant::now();
         // An `asm` statement is the assembler's to read: the encoder refuses it, and the
         // object has no bytes for the function; the assembly does. Any other refusal of
         // the encoder is the function's error, named as that.
@@ -276,6 +339,9 @@ fn allocated(
             Err(hearth_emit::bytes::Error::Asm) => None,
             Err(error) => return Err(AllocatedError::Encoded(body.name.clone(), error)),
         };
+        if profile {
+            encoding += phase.elapsed().as_secs_f64();
+        }
         functions.push(Allocated {
             name: body.name,
             global: body.global,
@@ -284,6 +350,12 @@ fn allocated(
             code,
             strings: strings.clone(),
         });
+    }
+    if profile {
+        eprintln!(
+            "allocating {allocating:.2}s selecting {selecting:.2}s encoding {encoding:.2}s total {:.2}s",
+            started.elapsed().as_secs_f64()
+        );
     }
     Ok((functions, statics(unit, &initializers, &block)))
 }
@@ -368,11 +440,17 @@ pub fn allocated_assembly_at(
     let mut text = String::new();
     for function in &functions {
         let spelled = |at: u32| function.symbols[at as usize].as_str();
-        text.push_str(&hearth_emit::inst::text(&function.pieces, &function.name, true, &spelled, &function.strings));
+        text.push_str(&hearth_emit::inst::text(
+            &function.pieces,
+            &function.name,
+            function.global,
+            &spelled,
+            &function.strings,
+        ));
     }
     let mut data = hearth_emit::data::Data::new();
     for object in &objects {
-        data.place(object, &type_of).map_err(|error| AllocatedError::Emitted(String::new(), error))?;
+        data.place(object, &type_of).map_err(|error| AllocatedError::Emitted(object.name.clone(), error))?;
     }
     text.push_str(&data.finish());
     Ok(text)
@@ -506,6 +584,11 @@ pub fn object(unit: &mut Unit<'_>, bound: &Bound, index: &crate::index::Index) -
         let args = std::mem::take(&mut unit.ir_args);
         functions.push((spelled, function, ir, args));
     }
+    let unreferenced = inline_unreferenced(
+        unit,
+        &functions.iter().map(|(name, _, ir, _)| (name.as_str(), ir.as_slice())).collect::<Vec<_>>(),
+    );
+    functions.retain(|(name, ..)| !unreferenced.contains(&hearth_abi::pp::expand::name_hash(name.as_bytes())));
     // The bodies' static objects, named as GCC names them once every body is typed.
     let block = init::block_objects(unit);
     let labels: BTreeMap<u32, &str> = block
@@ -558,7 +641,9 @@ pub fn object(unit: &mut Unit<'_>, bound: &Bound, index: &crate::index::Index) -
         if symbol.kind != SymbolKind::Object
             || !symbol.definition
             || initializers.objects.iter().any(|object| object.name == symbol.name)
-            || block.iter().any(|object| object.name == symbol.name)
+            // A body's object of the same name as a unit's is another object: the
+            // declaration tells them apart.
+            || block.iter().any(|object| object.name == symbol.name && object.declaration == symbol.declaration)
         {
             continue;
         }

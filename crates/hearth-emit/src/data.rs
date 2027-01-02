@@ -74,7 +74,7 @@ impl Data {
         let size = ty.size as usize;
         let image = object.image.as_deref().unwrap_or_default();
         if image.len() > size {
-            return Err(Error::Unsupported("an object's image longer than its type"));
+            return Err(Error::Image { name: object.name.clone(), image: image.len(), size });
         }
         let mut addresses: Vec<&Address> = object.addresses.iter().collect();
         addresses.sort_by_key(|address| address.offset);
@@ -221,6 +221,9 @@ mod tests {
             Address { offset: 4, target: Target::Symbol("g".to_string()), addend: 0 },
         ];
         assert!(matches!(data.place(&object("x", 0, None, &addresses), &types), Err(Error::Unsupported(_))));
-        assert!(matches!(data.place(&object("x", 0, Some(&[0; 17]), &[]), &types), Err(Error::Unsupported(_))));
+        assert!(matches!(
+            data.place(&object("x", 0, Some(&[0; 17]), &[]), &types),
+            Err(Error::Image { ref name, image: 17, size: 16 }) if name == "x"
+        ));
     }
 }

@@ -43,6 +43,9 @@ pub enum Error {
     /// A register the body reads and never defines.
     #[error("the register {0} is read and never defined")]
     Undefined(VReg),
+    /// A static object whose initializer is longer than its type.
+    #[error("the object {name}'s image of {image} bytes is longer than its type's {size}")]
+    Image { name: String, image: usize, size: usize },
 }
 
 /// A symbol the IR names: its spelling, whether it is a function, and whether the
@@ -72,8 +75,10 @@ pub struct Function<'a> {
     pub members: &'a [Member],
     /// The parameters of every function, as a function type's record indexes them.
     pub params: &'a [Param],
-    /// The symbols by the hash of their names.
-    pub symbol: &'a dyn Fn(u64) -> Option<Symbol<'a>>,
+    /// The symbols by the hash of their names: an object of a function body by the
+    /// init-declarator declaring it, which tells two bodies' objects of one name apart,
+    /// and a symbol of the unit by [`NO_REG`].
+    pub symbol: &'a dyn Fn(u64, u32) -> Option<Symbol<'a>>,
 }
 
 /// The ABI's integer argument registers, in order, and the floating ones.
@@ -438,6 +443,27 @@ struct Emitter<'f, 'a> {
     /// The addresses folded into the operands that read and write through them, by the
     /// register that would have held each.
     folded: HashMap<VReg, Folded>,
+    /// The registers more than one record defines: a value both arms of a branch
+    /// define, as `a || b` and `c ? x : y` do. No record of one is folded or left
+    /// unwritten, as the others' would be taken for it.
+    merged: HashSet<VReg>,
+    /// The registers of sums and differences of an address in a register and a
+    /// constant, which nothing reads as a value: the instructions reading through
+    /// them take the constant into their operand's displacement, and the sum is not
+    /// written — `movl 24(%rax), %edx` for `movq $24, %rdx; addq %rdx, %rax`.
+    displaced: HashSet<VReg>,
+    /// The registers whose value a load read from a place a reader takes them from:
+    /// a pointer among them is read from its place, where an address-holder's place
+    /// is the address itself.
+    loaded: HashSet<VReg>,
+    /// The registers of comparisons one branch alone reads: the branch compares the
+    /// operands itself, and the comparison's record is not written.
+    branched: HashSet<VReg>,
+    /// The position in the records of the first record that defines each register,
+    /// by register; [`None`] where none does.
+    defined: Vec<Option<usize>>,
+    /// The positions of every record defining each register, by register.
+    definers: Vec<Vec<usize>>,
     /// The registers of the instructions that compute a value nothing reads: the
     /// instructions are not written, as they have no effect besides.
     dead: HashSet<VReg>,
@@ -499,40 +525,52 @@ impl<'f, 'a> Emitter<'f, 'a> {
     }
 
     /// The type of the register `register`: its first definition's.
+    /// The type `ty` through its qualifiers: a qualified type is classified, read and
+    /// passed as the type it qualifies, which the table names as its target.
+    fn plain(&self, ty: TypeId) -> Type {
+        let mut found = (self.type_of)(ty);
+        while found.kind == TypeKind::Qualified {
+            found = (self.type_of)(found.target);
+        }
+        found
+    }
+
     fn type_of_register(&self, register: VReg) -> Result<Type, Error> {
-        let ty = self
-            .function
-            .ir
-            .iter()
-            .find(|ir| regalloc::defines(**ir) == Some(register))
-            .map(|ir| ir.ty)
-            .ok_or(Error::Unplaced(register))?;
-        Ok((self.type_of)(ty))
+        let ty = self.defining(register)?.ty;
+        Ok(self.plain(ty))
+    }
+
+    /// The first record that defines the register `register`.
+    fn defining(&self, register: VReg) -> Result<Ir, Error> {
+        self.defined
+            .get(register as usize)
+            .copied()
+            .flatten()
+            .map(|at| self.function.ir[at])
+            .ok_or(Error::Unplaced(register))
     }
 
     /// The instruction that defines the register `register` with a constant or a
     /// symbol, when one does: through the copies that carry one to it.
     fn constant_of(&self, register: VReg) -> Option<Ir> {
-        let definition = self
-            .function
-            .ir
-            .iter()
-            .copied()
-            .find(|ir| regalloc::defines(*ir) == Some(register) && ir.op != Op::Label)?;
-        match definition.op {
-            Op::Const | Op::Symbol => Some(definition),
-            Op::Copy => self.constant_of(definition.b),
-            _ => None,
+        let mut definition = self.defining(register).ok()?;
+        loop {
+            match definition.op {
+                Op::Const | Op::Symbol => return Some(definition),
+                Op::Copy => definition = self.defining(definition.b).ok()?,
+                _ => return None,
+            }
         }
     }
 
     /// The slot of the temporary whose address the register `register` holds.
     fn temporary(&self, register: VReg) -> Result<Slot, Error> {
         let at = self
-            .function
-            .ir
-            .iter()
-            .position(|ir| ir.op == Op::Temp && ir.a == register)
+            .defined
+            .get(register as usize)
+            .copied()
+            .flatten()
+            .filter(|&at| self.function.ir[at].op == Op::Temp)
             .ok_or(Error::Unsupported("a value in memory without a temporary"))?;
         self.frame.slot(Key::Temp(at)).ok_or(Error::Unsupported("a temporary without a slot"))
     }
@@ -562,11 +600,12 @@ impl<'f, 'a> Emitter<'f, 'a> {
         Ok(Operand::register(place.register, width))
     }
 
-    /// The value of `register`, `wide` bytes wide, in a register: a folded value is
-    /// read into `scratch` first, where an instruction takes no memory operand — a
-    /// store into memory, a staging slot, the stack.
+    /// The value of `register`, `wide` bytes wide, in a register: a folded value or
+    /// one in a spill slot is read into `scratch` first, where an instruction takes
+    /// no memory operand — a store into memory, a staging slot, the stack.
     fn in_register(&mut self, register: VReg, wide: u64, scratch: u8) -> Result<Operand, Error> {
-        if !self.folded.contains_key(&register) {
+        let folded = self.folded.contains_key(&register);
+        if !folded && self.place_of(register)?.register != SPILLED {
             return self.source(register, wide);
         }
         // A constant read wider than its type is read at its own width, which the
@@ -600,6 +639,16 @@ impl<'f, 'a> Emitter<'f, 'a> {
             self.push(inst::Op::Lea, [Operand::register(scratch, 8), operand]);
             return Ok(scratch);
         }
+        if let Some((pointer, displacement)) = self.displacement(address) {
+            // The whole address, where an instruction takes no displacement.
+            let pointer = self.pointer(pointer, scratch)?;
+            if displacement != 0 {
+                self.push(inst::Op::Lea, [Operand::register(scratch, 8), Operand::at(pointer, displacement, 8)]);
+            } else if pointer != scratch {
+                self.push(inst::Op::Mov, [Operand::register(scratch, 8), Operand::register(pointer, 8)]);
+            }
+            return Ok(scratch);
+        }
         let place = self.place_of(address)?;
         if place.register == SPILLED {
             let slot = self.spilled(place, 8)?;
@@ -609,11 +658,102 @@ impl<'f, 'a> Emitter<'f, 'a> {
         Ok(place.register)
     }
 
+    /// The register holding the address a constant displaces to the one the register
+    /// `address` holds, and the constant, when one does and nothing reads the
+    /// address as a value.
+    fn displacement(&self, address: VReg) -> Option<(VReg, i64)> {
+        if !self.displaced.contains(&address) {
+            return None;
+        }
+        let record = self.defining(address).ok()?;
+        let by = |register: VReg| match self.folded.get(&register) {
+            Some(Folded::Immediate { bits, width: 8 }) => Some(*bits as i64),
+            _ => None,
+        };
+        match (record.operation(), by(record.c), by(record.b)) {
+            (Some(Binary::Add), Some(by), _) => Some((record.b, by)),
+            (Some(Binary::Add), _, Some(by)) => Some((record.c, by)),
+            (Some(Binary::Sub), Some(by), _) => Some((record.b, -by)),
+            _ => None,
+        }
+    }
+
+    /// The value of the register `register`, a pointer, in the register `scratch`: its
+    /// own, when it is in one; a value a load read from its place, or one in a spill
+    /// slot, is read into `scratch` first.
+    fn pointer(&mut self, register: VReg, scratch: u8) -> Result<u8, Error> {
+        if self.loaded.contains(&register) {
+            let value = self.folded_address(register, 8).ok_or(Error::Unplaced(register))?;
+            self.push(inst::Op::Mov, [Operand::register(scratch, 8), value]);
+            return Ok(scratch);
+        }
+        self.base(register, scratch)
+    }
+
+    /// Compares the operands of the comparison `record`, of integer types, as its
+    /// operation reads them, and returns the condition that holds when it does.
+    fn comparison(&mut self, record: Ir) -> Result<Cond, Error> {
+        let left = self.type_of_register(record.b)?;
+        let w = width(left);
+        let signed = signed(left) && !address_type(left);
+        let op = record.operation().ok_or(Error::Unsupported("a comparison without one"))?;
+        // The first operand against the second; a constant first is the second's
+        // operand, and the comparison reads the other way.
+        let (first, second, reversed) = match self.immediate(record.b, w) {
+            Some(value) => {
+                let second = self.not_immediate(record.c, w, regalloc::SCRATCH[0])?;
+                (second, Operand::immediate(value), true)
+            }
+            None if self.folded_address(record.b, w).is_some() && self.immediate(record.c, w).is_some() => (
+                self.folded_address(record.b, w).expect("checked above"),
+                Operand::immediate(self.immediate(record.c, w).expect("checked above")),
+                false,
+            ),
+            None => {
+                self.move_into(record.b, regalloc::SCRATCH[0], w)?;
+                (Operand::register(regalloc::SCRATCH[0], w), self.source(record.c, w)?, false)
+            }
+        };
+        self.push(inst::Op::Cmp, [first, second]);
+        let cond = match (op, signed) {
+            (Binary::Less, true) => Cond::Less,
+            (Binary::Less, false) => Cond::Carry,
+            (Binary::Greater, true) => Cond::Greater,
+            (Binary::Greater, false) => Cond::Above,
+            (Binary::LessEq, true) => Cond::LessOrEqual,
+            (Binary::LessEq, false) => Cond::CarryOrZero,
+            (Binary::GreaterEq, true) => Cond::GreaterOrEqual,
+            (Binary::GreaterEq, false) => Cond::NoCarry,
+            (Binary::Eq, _) => Cond::Zero,
+            (Binary::NotEq, _) => Cond::NotZero,
+            _ => return Err(Error::Unsupported("a comparison")),
+        };
+        Ok(match (cond, reversed) {
+            (Cond::Less, true) => Cond::Greater,
+            (Cond::Greater, true) => Cond::Less,
+            (Cond::LessOrEqual, true) => Cond::GreaterOrEqual,
+            (Cond::GreaterOrEqual, true) => Cond::LessOrEqual,
+            (found, _) => found,
+        })
+    }
+
+    /// The memory operand of the `width` bytes at the address the register `address`
+    /// holds: folded, displaced, or at the register's address.
+    fn placed(&mut self, address: VReg, width: u64) -> Result<Operand, Error> {
+        if let Some(folded) = self.folded_address(address, width) {
+            return Ok(folded);
+        }
+        if let Some((pointer, displacement)) = self.displacement(address) {
+            let pointer = self.pointer(pointer, regalloc::SCRATCH[0])?;
+            return Ok(Operand::at(pointer, displacement, width));
+        }
+        Ok(Operand::at(self.base(address, regalloc::SCRATCH[0])?, 0, width))
+    }
+
     /// The memory operand of the `width` bytes at the address the register `address`
     /// holds.
     fn indirect(&mut self, address: VReg, width: u64) -> Result<Operand, Error> {
-        let base = self.base(address, regalloc::SCRATCH[0])?;
-        Ok(Operand::at(base, 0, width))
+        self.placed(address, width)
     }
 
     /// The string constant `at` without its zero.
@@ -733,7 +873,11 @@ impl<'f, 'a> Emitter<'f, 'a> {
         let mut taken: HashSet<VReg> = HashSet::new();
         let (mut uses, mut stored) = (HashMap::<VReg, usize>::new(), HashSet::<VReg>::new());
         let mut addresses: HashSet<VReg> = HashSet::new();
+        // The registers that hold an address, each with the place it names: an object's
+        // or a temporary's slot, a string constant's. A register whose value a load
+        // read from a slot is not one, whatever place that value was read through.
         let mut frames: HashMap<VReg, i64> = HashMap::new();
+        let mut constants: HashMap<VReg, Folded> = HashMap::new();
         // The copies, by the register each defines: a value moved from another, as an
         // array's address is when the array decays to a pointer.
         let mut copies: HashMap<VReg, VReg> = HashMap::new();
@@ -782,30 +926,44 @@ impl<'f, 'a> Emitter<'f, 'a> {
                 }
             }
         }
+        let mut definitions = vec![0u32; self.defined.len()];
+        self.definers = vec![Vec::new(); self.defined.len()];
+        for (at, &record) in records.iter().enumerate() {
+            if let Some(register) = regalloc::defines(record) {
+                definitions[register as usize] += 1;
+                self.definers[register as usize].push(at);
+            }
+        }
+        self.merged.extend(
+            definitions.iter().enumerate().filter(|(_, count)| **count > 1).map(|(register, _)| register as VReg),
+        );
         for (at, &record) in records.iter().enumerate() {
             if record.a == NO_REG {
                 continue;
             }
             match record.op {
-                Op::Local if (self.type_of)(record.ty).size != hearth_abi::types::VARIABLE_SIZE => {
+                Op::Local if self.plain(record.ty).size != hearth_abi::types::VARIABLE_SIZE => {
                     let offset = self.frame_slot(record, at)?.offset;
                     frames.insert(record.a, offset);
-                    if !taken.contains(&record.a) {
+                    if !taken.contains(&record.a) && !self.merged.contains(&record.a) {
                         self.folded.insert(record.a, Folded::Frame(offset));
                     }
                 }
                 Op::Temp => {
                     let offset = self.frame_slot(record, at)?.offset;
                     frames.insert(record.a, offset);
-                    if !taken.contains(&record.a) {
+                    if !taken.contains(&record.a) && !self.merged.contains(&record.a) {
                         self.folded.insert(record.a, Folded::Frame(offset));
                     }
                 }
-                Op::String if !taken.contains(&record.a) => {
-                    self.folded.insert(record.a, Folded::String(record.bits as u32));
+                Op::String => {
+                    constants.insert(record.a, Folded::String(record.bits as u32));
+                    if !taken.contains(&record.a) && !self.merged.contains(&record.a) {
+                        self.folded.insert(record.a, Folded::String(record.bits as u32));
+                    }
                 }
-                Op::Symbol if !taken.contains(&record.a) => {
-                    let symbol = self.symbol_of(record.bits)?;
+                Op::Symbol if !taken.contains(&record.a) && !self.merged.contains(&record.a) => {
+                    let symbol = self.symbol_of(record)?;
                     if symbol.defined && !UNADDRESSED.contains(&symbol.name) {
                         let index = self.symbol(symbol.name);
                         self.folded.insert(record.a, Folded::Symbol(index, 0));
@@ -823,20 +981,38 @@ impl<'f, 'a> Emitter<'f, 'a> {
                 || uses.get(&record.a).copied() != Some(1)
                 || addresses.contains(&record.a)
                 || stored.contains(&record.a)
+                || self.merged.contains(&record.a)
             {
                 continue;
             }
             if let Some(folded) = self.folded.get(&record.b).copied() {
                 self.folded.insert(record.a, folded);
+                self.loaded.insert(record.a);
+            }
+        }
+        // A comparison of integers that one branch reads, and nothing else, is the
+        // branch's own: `cmpl %esi, %edi; jle` for `cmp; setle; movzbl; cmp $0; jne`.
+        for (at, &record) in records.iter().enumerate() {
+            if record.op != Op::Cmp
+                || uses.get(&record.a).copied() != Some(1)
+                || self.merged.contains(&record.a)
+                || floating_type(self.type_of_register(record.b)?)
+            {
+                continue;
+            }
+            if records.iter().enumerate().any(|(other, reader)| {
+                other != at && reader.op == Op::Br && reader.a == record.a && read_all[other].contains(&record.a)
+            }) {
+                self.branched.insert(record.a);
             }
         }
         // An integer constant is the immediate of every instruction that reads it,
         // unless one of them reads it as an address.
         for &record in records {
-            if record.op != Op::Const || addresses.contains(&record.a) {
+            if record.op != Op::Const || addresses.contains(&record.a) || self.merged.contains(&record.a) {
                 continue;
             }
-            let ty = (self.type_of)(record.ty);
+            let ty = self.plain(record.ty);
             if floating_type(ty) {
                 continue;
             }
@@ -847,7 +1023,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
         // The objects the unit defines, by the register holding each one's address.
         for &record in records {
             if record.op == Op::Symbol {
-                let symbol = self.symbol_of(record.bits)?;
+                let symbol = self.symbol_of(record)?;
                 if symbol.defined && !UNADDRESSED.contains(&symbol.name) {
                     let index = self.symbol(symbol.name);
                     self.objects.insert(record.a, Folded::Symbol(index, 0));
@@ -860,7 +1036,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
         // address is read as a value by the sum, whose record goes unwritten with
         // the address's own.
         for &record in records {
-            if record.op != Op::Bin || taken.contains(&record.a) {
+            if record.op != Op::Bin || taken.contains(&record.a) || self.merged.contains(&record.a) {
                 continue;
             }
             let address = |register: VReg| {
@@ -869,7 +1045,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
                 while let Some(&from) = copies.get(&register) {
                     register = from;
                 }
-                self.folded
+                constants
                     .get(&register)
                     .copied()
                     .or_else(|| frames.get(&register).map(|offset| Folded::Frame(*offset)))
@@ -898,6 +1074,19 @@ impl<'f, 'a> Emitter<'f, 'a> {
             };
             if let Some(folded) = combined {
                 self.folded.insert(record.a, folded);
+            } else if !taken.contains(&record.a) {
+                // The address in a register: its readers fold the constant into the
+                // displacement of their memory operand.
+                let (left, right) =
+                    (constant(self.folded.get(&record.c).copied()), constant(self.folded.get(&record.b).copied()));
+                let by = match (record.operation(), left, right) {
+                    (Some(Binary::Add), Some(by), _) | (Some(Binary::Add), _, Some(by)) => Some(by),
+                    (Some(Binary::Sub), Some(by), _) => Some(-by),
+                    _ => None,
+                };
+                if by.is_some_and(|by| by.abs() <= i64::from(i32::MAX)) {
+                    self.displaced.insert(record.a);
+                }
             }
         }
         // A value returned in memory, whose temporary one copy reads to the object it
@@ -923,24 +1112,28 @@ impl<'f, 'a> Emitter<'f, 'a> {
         // address a displacement absorbed. As an instruction left unwritten reads
         // nothing, the instructions that fed it may be left unwritten too, until no
         // more go.
-        let reads: Vec<Vec<VReg>> = read_all;
-        loop {
-            let mut unwritten = 0;
-            for &record in records {
-                if !PURE.contains(&record.op) || self.unwritten(record) {
-                    continue;
-                }
-                let read = records
-                    .iter()
-                    .enumerate()
-                    .any(|(other, &reader)| !self.unwritten(reader) && reads[other].contains(&record.a));
-                if !read {
-                    self.dead.insert(record.a);
-                    unwritten += 1;
-                }
+        // The records reading each register, by register.
+        let mut readers: Vec<Vec<usize>> = vec![Vec::new(); self.defined.len()];
+        for (at, reads) in read_all.iter().enumerate() {
+            for register in reads {
+                readers[*register as usize].push(at);
             }
-            if unwritten == 0 {
-                break;
+        }
+        // Every pure record is looked at once; a record found dead has the records
+        // defining what it read looked at again, as they may be unread now. A
+        // register's definitions share its readers: one found dead, the register is.
+        let mut pending: Vec<usize> = (0..records.len()).filter(|at| PURE.contains(&records[*at].op)).collect();
+        while let Some(at) = pending.pop() {
+            let record = records[at];
+            if self.dead.contains(&record.a) || self.unwritten(record) {
+                continue;
+            }
+            let read = readers[record.a as usize].iter().any(|&other| !self.unwritten(records[other]));
+            if !read {
+                self.dead.insert(record.a);
+                for register in &read_all[at] {
+                    pending.extend(self.definers[*register as usize].iter().copied());
+                }
             }
         }
         Ok(())
@@ -949,14 +1142,18 @@ impl<'f, 'a> Emitter<'f, 'a> {
     /// Whether an instruction that is written defines `register`.
     fn held(&self, register: VReg) -> bool {
         // A folded register holds nothing: its readers read through its place.
-        if self.folded.contains_key(&register) {
+        if self.folded.contains_key(&register) || self.displaced.contains(&register) {
             return false;
         }
-        let mut definers = self.function.ir.iter().filter(|record| regalloc::defines(**record) == Some(register));
-        match definers.next() {
-            None => true,
-            Some(first) => !self.unwritten(*first) || definers.any(|record| !self.unwritten(*record)),
+        let Some(first) = self.defined.get(register as usize).copied().flatten() else {
+            return true;
+        };
+        if !self.unwritten(self.function.ir[first]) {
+            return true;
         }
+        self.function.ir[first..]
+            .iter()
+            .any(|record| regalloc::defines(*record) == Some(register) && !self.unwritten(*record))
     }
 
     /// Whether the instruction defining `register` is not written: its result is
@@ -965,7 +1162,9 @@ impl<'f, 'a> Emitter<'f, 'a> {
         // Only a record whose `a` is the register it defines can be unwritten: an
         // `asm` record's `a` indexes its operands.
         let defines = PURE.contains(&record.op) || record.op == Op::Load;
-        defines && (self.folded.contains_key(&record.a) || self.dead.contains(&record.a))
+        defines
+            && !self.merged.contains(&record.a)
+            && (self.folded.contains_key(&record.a) || self.dead.contains(&record.a))
     }
 
     /// The operand of `width` bytes at the address the register `register` holds,
@@ -1028,8 +1227,8 @@ impl<'f, 'a> Emitter<'f, 'a> {
         // An odd number of pushed registers leaves the frame eight bytes off its alignment.
         self.shift = 8 * saved.len() as i64 + if saved.len() % 2 == 1 { 8 } else { 0 };
         self.saved = saved;
-        let function = (self.type_of)(self.function.ty);
-        let returns = (self.type_of)(function.target);
+        let function = self.plain(self.function.ty);
+        let returns = self.plain(function.target);
         let memory_return =
             returns.kind != TypeKind::Void && Passing::of(returns, self.function.members, self.type_of).in_memory();
         self.push(inst::Op::Push, [Operand::register(reg::RBP, 8)]);
@@ -1069,8 +1268,13 @@ impl<'f, 'a> Emitter<'f, 'a> {
                 self.instruction(record, at)?;
             }
         }
-        // A function may fall off its end.
-        self.epilogue(None)
+        // A function may fall off its end. After a `return` nothing does, and no
+        // label follows that a branch could come to: the epilogue is written once.
+        if !matches!(self.code.last(), Some(Piece::Instruction(inst)) if inst.op == inst::Op::Ret) {
+            self.epilogue(None)
+        } else {
+            Ok(())
+        }
     }
 
     /// Saves the argument registers a variadic function may have been given into its
@@ -1100,10 +1304,10 @@ impl<'f, 'a> Emitter<'f, 'a> {
     /// Copies each parameter from where the ABI put it into its frame slot, and
     /// records where the named arguments end for `va_start`.
     fn store_parameters(&mut self, memory_return: bool) -> Result<(), Error> {
-        let function = (self.type_of)(self.function.ty);
+        let function = self.plain(self.function.ty);
         let (mut integers, mut floats, mut stack) = (usize::from(memory_return), 0usize, 0u64);
         for index in function.record..function.record + function.record_len {
-            let ty = (self.type_of)(self.function.params[index as usize].ty);
+            let ty = self.plain(self.function.params[index as usize].ty);
             let passing = Passing::of(ty, self.function.members, self.type_of);
             let (needed_integers, needed_floats) = passing.registers();
             let in_registers = !passing.in_memory() && integers + needed_integers <= 6 && floats + needed_floats <= 8;
@@ -1227,7 +1431,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
     /// Returns the value at the address the register `value` holds, or the value the
     /// register holds.
     fn return_value(&mut self, value: VReg) -> Result<(), Error> {
-        let returns = (self.type_of)((self.type_of)(self.function.ty).target);
+        let returns = self.plain(self.plain(self.function.ty).target);
         if returns.kind == TypeKind::Void {
             return Ok(());
         }
@@ -1292,8 +1496,8 @@ impl<'f, 'a> Emitter<'f, 'a> {
     }
 
     /// The symbol the IR names by the hash of its name.
-    fn symbol_of(&self, hash: u64) -> Result<Symbol<'a>, Error> {
-        (self.function.symbol)(hash).ok_or(Error::Unsupported("a symbol the unit has not"))
+    fn symbol_of(&self, record: Ir) -> Result<Symbol<'a>, Error> {
+        (self.function.symbol)(record.bits, record.c).ok_or(Error::Unsupported("a symbol the unit has not"))
     }
 
     /// The instruction at `at`.
@@ -1303,10 +1507,10 @@ impl<'f, 'a> Emitter<'f, 'a> {
         }
         match record.op {
             Op::Label => {}
-            Op::Bin if self.folded.contains_key(&record.a) => {}
+            Op::Bin if self.folded.contains_key(&record.a) || self.displaced.contains(&record.a) => {}
             Op::Const if self.folded.contains_key(&record.a) => {}
             Op::Const => {
-                let ty = (self.type_of)(record.ty);
+                let ty = self.plain(record.ty);
                 let (bits, w) = (record.bits, width(ty));
                 if floating_type(ty) {
                     self.define(record.a, ty, |this, to| {
@@ -1346,7 +1550,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
                     })?;
                 }
             }
-            Op::Local if (self.type_of)(record.ty).size == hearth_abi::types::VARIABLE_SIZE => {
+            Op::Local if self.plain(record.ty).size == hearth_abi::types::VARIABLE_SIZE => {
                 // An object of a variably modified type is the storage its alloca took,
                 // whose address that instruction's register holds.
                 let taken = self
@@ -1368,7 +1572,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
             }
             Op::Symbol if self.folded.contains_key(&record.a) => {}
             Op::Symbol => {
-                let symbol = self.symbol_of(record.bits)?;
+                let symbol = self.symbol_of(record)?;
                 if UNADDRESSED.contains(&symbol.name) {
                     // The ABI's own functions have no address; the call that reads the
                     // register gives the statement its code.
@@ -1405,16 +1609,16 @@ impl<'f, 'a> Emitter<'f, 'a> {
                 self.define_address(record.a, |this, to| this.move_into(from, to, 8))?;
             }
             Op::Load => {
-                let ty = (self.type_of)(record.ty);
+                let ty = self.plain(record.ty);
                 let from = record.b;
                 self.define(record.a, ty, |this, to| this.load(from, to, ty))?;
             }
             Op::Store => {
-                let ty = (self.type_of)(record.ty);
+                let ty = self.plain(record.ty);
                 self.store(record.a, record.b, ty)?;
             }
             Op::Copy => {
-                let ty = (self.type_of)(record.ty);
+                let ty = self.plain(record.ty);
                 let from = record.b;
                 self.define(record.a, ty, |this, to| {
                     if floating_type(ty) {
@@ -1426,6 +1630,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
             }
             Op::Bin => self.binary(record)?,
             Op::Fbin => self.float_binary(record)?,
+            Op::Cmp if self.branched.contains(&record.a) => {}
             Op::Cmp => self.compare(record)?,
             Op::Checked => self.checked(record)?,
             Op::Un => self.unary(record)?,
@@ -1433,14 +1638,37 @@ impl<'f, 'a> Emitter<'f, 'a> {
             Op::Convert => self.convert(record)?,
             Op::Reinterpret => self.reinterpret(record)?,
             Op::Br => {
-                let w = width(self.type_of_register(record.a)?);
-                let source = self.not_immediate(record.a, w, regalloc::SCRATCH[0])?;
-                self.push(inst::Op::Cmp, [source, Operand::immediate(0)]);
-                self.code.push(Piece::Instruction(Inst::to(
-                    inst::Op::Jcc(Cond::Zero),
-                    self.statement_label(record.otherwise()),
-                )));
-                self.code.push(Piece::Instruction(Inst::to(inst::Op::Jmp, self.statement_label(record.label()))));
+                // A comparison's result the branch alone reads: the operands are
+                // compared here, and the condition is the comparison's.
+                let comparison = self
+                    .branched
+                    .contains(&record.a)
+                    .then(|| self.function.ir.iter().copied().find(|found| regalloc::defines(*found) == Some(record.a)))
+                    .flatten();
+                let held = match comparison {
+                    Some(comparison) => self.comparison(comparison)?,
+                    None => {
+                        let w = width(self.type_of_register(record.a)?);
+                        let source = self.not_immediate(record.a, w, regalloc::SCRATCH[0])?;
+                        self.push(inst::Op::Cmp, [source, Operand::immediate(0)]);
+                        Cond::NotZero
+                    }
+                };
+                // The arm placed next is fallen into: only the other is jumped to.
+                let next = self.function.ir.get(at + 1).filter(|next| next.op == Op::Label).map(|next| next.label());
+                if next == Some(record.otherwise()) {
+                    self.code
+                        .push(Piece::Instruction(Inst::to(inst::Op::Jcc(held), self.statement_label(record.label()))));
+                } else {
+                    self.code.push(Piece::Instruction(Inst::to(
+                        inst::Op::Jcc(negated(held)),
+                        self.statement_label(record.otherwise()),
+                    )));
+                    if next != Some(record.label()) {
+                        self.code
+                            .push(Piece::Instruction(Inst::to(inst::Op::Jmp, self.statement_label(record.label()))));
+                    }
+                }
             }
             Op::Jmp => {
                 self.code.push(Piece::Instruction(Inst::to(inst::Op::Jmp, self.statement_label(record.label()))));
@@ -1459,11 +1687,25 @@ impl<'f, 'a> Emitter<'f, 'a> {
                     return Ok(());
                 }
                 if size <= 32 && size % 8 == 0 {
+                    // Both addresses in the scratches before a word moves: a word
+                    // moves through `%rax`, which may be an address's own register.
                     let from = self.base(record.b, reg::R10)?;
+                    if from != reg::R10 {
+                        self.push(inst::Op::Mov, [Operand::register(reg::R10, 8), Operand::register(from, 8)]);
+                    }
                     let to = self.base(record.a, reg::R11)?;
+                    if to != reg::R11 {
+                        self.push(inst::Op::Mov, [Operand::register(reg::R11, 8), Operand::register(to, 8)]);
+                    }
                     for offset in (0..size).step_by(8) {
-                        self.push(inst::Op::Mov, [Operand::register(reg::RAX, 8), Operand::at(from, offset as i64, 8)]);
-                        self.push(inst::Op::Mov, [Operand::at(to, offset as i64, 8), Operand::register(reg::RAX, 8)]);
+                        self.push(
+                            inst::Op::Mov,
+                            [Operand::register(reg::RAX, 8), Operand::at(reg::R10, offset as i64, 8)],
+                        );
+                        self.push(
+                            inst::Op::Mov,
+                            [Operand::at(reg::R11, offset as i64, 8), Operand::register(reg::RAX, 8)],
+                        );
                     }
                     return Ok(());
                 }
@@ -1516,10 +1758,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
     /// read into a scratch first: the assembler takes no address within an address.
     fn load(&mut self, from: VReg, to: u8, ty: Type) -> Result<(), Error> {
         let w = width(ty);
-        let address = match self.folded_address(from, w) {
-            Some(folded) => folded,
-            None => Operand::at(self.base(from, regalloc::SCRATCH[0])?, 0, w),
-        };
+        let address = self.placed(from, w)?;
         if floating_type(ty) {
             self.push(inst::Op::MoveF(inst::precision(w)), [Operand::float(to), address]);
         } else if address_type(ty) || w == 8 {
@@ -1536,10 +1775,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
     /// `address` holds.
     fn store(&mut self, value: VReg, address: VReg, ty: Type) -> Result<(), Error> {
         let w = width(ty);
-        let target = match self.folded_address(address, w) {
-            Some(folded) => folded,
-            None => Operand::at(self.base(address, regalloc::SCRATCH[0])?, 0, w),
-        };
+        let target = self.placed(address, w)?;
         if floating_type(ty) {
             let place = self.place_of(value)?;
             let source = if place.register == SPILLED {
@@ -1560,7 +1796,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
 
     /// An integer operation `a = b op c`, a division, a shift or a comparison apart.
     fn binary(&mut self, record: Ir) -> Result<(), Error> {
-        let ty = (self.type_of)(record.ty);
+        let ty = self.plain(record.ty);
         let op = record.operation().ok_or(Error::Unsupported("a binary operation without one"))?;
         let w = width(ty);
         let signed = signed(ty) || address_type(ty);
@@ -1665,7 +1901,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
 
     /// A floating operation `a = b op c`.
     fn float_binary(&mut self, record: Ir) -> Result<(), Error> {
-        let ty = (self.type_of)(record.ty);
+        let ty = self.plain(record.ty);
         let op = match record.operation() {
             Some(Binary::Add) => inst::Op::AddF(inst::precision(width(ty))),
             Some(Binary::Sub) => inst::Op::SubF(inst::precision(width(ty))),
@@ -1686,7 +1922,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
     fn compare(&mut self, record: Ir) -> Result<(), Error> {
         let op = record.operation().ok_or(Error::Unsupported("a comparison without one"))?;
         let left = self.type_of_register(record.b)?;
-        let result = (self.type_of)(record.ty);
+        let result = self.plain(record.ty);
         if floating_type(left) {
             // `comisd second, first` compares first with second. `b < c` reads as
             // `c > b` (`seta`), which a NaN makes false, as the type's order does;
@@ -1775,7 +2011,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
     /// unsigned multiplication of eight bytes is the one-operand one's, whose high
     /// half sets the carry.
     fn checked(&mut self, record: Ir) -> Result<(), Error> {
-        let ty = (self.type_of)(record.ty);
+        let ty = self.plain(record.ty);
         let op = record.operation().ok_or(Error::Unsupported("a checked operation without one"))?;
         let w = width(ty);
         let signed = signed(ty);
@@ -1882,7 +2118,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
         let Some(op) = Machine::from_bits(record.bits) else {
             return Err(Error::Unsupported("an operation as a machine instruction"));
         };
-        let ty = (self.type_of)(record.ty);
+        let ty = self.plain(record.ty);
         let from = record.b;
         if op == Machine::Trap {
             self.push(inst::Op::Ud2, []);
@@ -2002,8 +2238,8 @@ impl<'f, 'a> Emitter<'f, 'a> {
     /// The bits of a floating value as an integer's, or of an integer's as a floating
     /// value's: a move between the registers of the two classes.
     fn reinterpret(&mut self, record: Ir) -> Result<(), Error> {
-        let from = (self.type_of)(record.from());
-        let ty = (self.type_of)(record.ty);
+        let from = self.plain(record.from());
+        let ty = self.plain(record.ty);
         let source = record.b;
         let w = width(from);
         self.define(record.a, ty, |this, to| {
@@ -2026,7 +2262,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
     }
 
     fn unary(&mut self, record: Ir) -> Result<(), Error> {
-        let ty = (self.type_of)(record.ty);
+        let ty = self.plain(record.ty);
         let op = match record.bits {
             1 => Unary::Minus,
             2 => Unary::Not,
@@ -2075,8 +2311,8 @@ impl<'f, 'a> Emitter<'f, 'a> {
     /// A conversion of the value `b` of the type in the record's high half to the
     /// type `ty`.
     fn convert(&mut self, record: Ir) -> Result<(), Error> {
-        let to = (self.type_of)(record.ty);
-        let from = (self.type_of)(record.from());
+        let to = self.plain(record.ty);
+        let from = self.plain(record.from());
         let source = record.b;
         let (to_w, from_w) = (width(to), width(from));
         match (floating_type(from), floating_type(to)) {
@@ -2186,7 +2422,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
     /// takes is staged in the frame first, so that no value is lost as the registers
     /// are filled.
     fn call(&mut self, record: Ir) -> Result<(), Error> {
-        let returns = (self.type_of)(record.ty);
+        let returns = self.plain(record.ty);
         let callee = record.b;
         let mut values = Vec::new();
         let mut entry = record.c;
@@ -2197,7 +2433,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
         }
         // `__builtin_va_start` and `__builtin_va_end` are the ABI's own, not calls.
         let name = match self.constant_of(callee) {
-            Some(ir) if ir.op == Op::Symbol => Some(self.symbol_of(ir.bits)?.name),
+            Some(ir) if ir.op == Op::Symbol => Some(self.symbol_of(ir)?.name),
             _ => None,
         };
         match name {
@@ -2463,7 +2699,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
     /// register save area while the registers of its class last, then on the stack
     /// past the named arguments — and the list moved past it.
     fn va_arg(&mut self, record: Ir) -> Result<(), Error> {
-        let ty = (self.type_of)(record.ty);
+        let ty = self.plain(record.ty);
         let passing = Passing::of(ty, self.function.members, self.type_of);
         let Some(class) = passing.classes.first().copied().filter(|_| passing.classes.len() == 1) else {
             return Err(Error::Unsupported("a va_arg of a value wider than a register"));
@@ -2597,7 +2833,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
         order.sort_by_key(|index| !named(*index));
         for index in order {
             let operand = operands[index];
-            let ty = (self.type_of)(operand.ty);
+            let ty = self.plain(operand.ty);
             let constraint = self.text(operand.constraint)?;
             let output = constraint.first().is_some_and(|byte| *byte == b'=' || *byte == b'+');
             // An output's register holds its object's address; an input's does when its
@@ -2678,7 +2914,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
         // The operands the statement reads into registers: an output's object, when the
         // output reads and writes it, and the inputs' values.
         for (index, operand) in operands.iter().enumerate() {
-            let ty = (self.type_of)(operand.ty);
+            let ty = self.plain(operand.ty);
             let w = width(ty);
             // The outputs come first in the operands; an output reads its object when its
             // constraint says `+`, an input its value.
@@ -2770,7 +3006,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
         // The outputs in registers, stored to their objects; then the callee's registers back.
         for (index, register) in &stores {
             let operand = operands[*index];
-            let ty = (self.type_of)(operand.ty);
+            let ty = self.plain(operand.ty);
             let w = width(ty);
             let address = self.indirect(operand.value, w)?;
             if floating_type(ty) {
@@ -2789,7 +3025,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
     /// width its type gives or the modifier's; its object's memory operand; or its
     /// constant, without the dollar by `c`, negated by `n`.
     fn operand_text(&mut self, operand: IrAsm, bound: &Bound, modifier: Option<char>) -> Result<String, Error> {
-        let ty = (self.type_of)(operand.ty);
+        let ty = self.plain(operand.ty);
         let spelled = |operand: &Operand| inst::spelled(operand, self.function.name, &(|_: u32| "" as &'static str));
         match bound {
             Bound::Register(register) => Ok(match modifier {
@@ -2893,6 +3129,12 @@ pub fn pieces(
         })?,
         saved_scopes: HashSet::new(),
         folded: HashMap::new(),
+        merged: HashSet::new(),
+        displaced: HashSet::new(),
+        loaded: HashSet::new(),
+        branched: HashSet::new(),
+        defined: defined_index(function.ir),
+        definers: Vec::new(),
         dead: HashSet::new(),
         objects: HashMap::new(),
         direct: HashMap::new(),
@@ -2915,4 +3157,46 @@ pub fn emit(
     let (code, symbols) = pieces(function, type_of, allocation, frame)?;
     let spell = |at: u32| symbols[at as usize].as_str();
     Ok(inst::text(&code, function.name, function.global, &spell, function.strings))
+}
+
+/// The condition that holds when `cond` does not.
+fn negated(cond: Cond) -> Cond {
+    match cond {
+        Cond::Less => Cond::GreaterOrEqual,
+        Cond::GreaterOrEqual => Cond::Less,
+        Cond::LessOrEqual => Cond::Greater,
+        Cond::Greater => Cond::LessOrEqual,
+        Cond::Carry => Cond::NoCarry,
+        Cond::NoCarry => Cond::Carry,
+        Cond::CarryOrZero => Cond::Above,
+        Cond::Above => Cond::CarryOrZero,
+        Cond::Zero => Cond::NotZero,
+        Cond::NotZero => Cond::Zero,
+        Cond::Overflow => Cond::NoOverflow,
+        Cond::NoOverflow => Cond::Overflow,
+        Cond::Sign => Cond::NotSign,
+        Cond::NotSign => Cond::Sign,
+        Cond::ParityEven => Cond::ParityOdd,
+        Cond::ParityOdd => Cond::ParityEven,
+    }
+}
+
+/// The position of the first record defining each register, by register: a register
+/// the records do not define has none.
+fn defined_index(ir: &[Ir]) -> Vec<Option<usize>> {
+    let count = ir
+        .iter()
+        .filter_map(|record| regalloc::defines(*record))
+        .map(|register| register as usize + 1)
+        .max()
+        .unwrap_or(0);
+    let mut defined = vec![None; count];
+    for (at, &record) in ir.iter().enumerate() {
+        if let Some(register) = regalloc::defines(record)
+            && defined[register as usize].is_none()
+        {
+            defined[register as usize] = Some(at);
+        }
+    }
+    defined
 }

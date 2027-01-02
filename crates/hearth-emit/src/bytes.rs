@@ -183,14 +183,22 @@ pub fn encode(pieces: &[Piece]) -> Result<Code, Error> {
                         instruction.bytes[fixup.at..fixup.at + 4].copy_from_slice(&(distance as i32).to_le_bytes());
                     }
                 } else {
+                    let len = instruction.len();
                     for fixup in instruction.fixups {
                         let (relocation, target, displacement) = match (fixup.kind, inst.symbol, operand_target(inst)) {
                             (FixupKind::Rel32, Some(symbol), _) => (Relocation::Plt32, Target::Symbol(symbol), 0),
                             (FixupKind::PcRel32, _, Some(named)) => named,
                             _ => return Err(Error::Operand("a field naming an address the records do not name")),
                         };
-                        // The field is read from the instruction's end: four bytes on.
-                        code.fixups.push(Fixup { at: start + fixup.at, relocation, target, addend: displacement - 4 });
+                        // The field is read from the instruction's end: past its four bytes,
+                        // and past the immediate some instructions end with.
+                        let after = len - fixup.at;
+                        code.fixups.push(Fixup {
+                            at: start + fixup.at,
+                            relocation,
+                            target,
+                            addend: displacement - after as i64,
+                        });
                     }
                 }
                 code.bytes.extend_from_slice(&instruction.bytes);
