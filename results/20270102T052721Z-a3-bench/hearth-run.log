@@ -1,0 +1,57 @@
+[{"stream_name":"stdout","time":34.859754511,"data":"[hearth 06:53:17] nvidia-smi: nvidia-smi --query-gpu=name,memory.total,compute_cap,driver_version --format=csv\n"}
+,{"stream_name":"stdout","time":34.89832397,"data":"[hearth 06:53:17] nvidia-smi: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":34.8983509,"data":"[hearth 06:53:17] nvidia-smi-clock-query: nvidia-smi --query-gpu=timestamp,index,clocks.sm,clocks.mem,power.draw,temperature.gpu,utilization.gpu,clocks_throttle_reasons.active --format=csv\n"}
+,{"stream_name":"stdout","time":35.013803905,"data":"[hearth 06:53:17] nvidia-smi-clock-query: exit 0 in 0.1s\n"}
+,{"stream_name":"stdout","time":35.013965443,"data":"[hearth 06:53:17] rustup-init: sh /tmp/hearth/tools/bootstrap-rustup.sh\n"}
+,{"stream_name":"stdout","time":35.696400319,"data":"[hearth 06:53:17] rustup-init: exit 0 in 0.7s\n"}
+,{"stream_name":"stdout","time":35.696426702,"data":"[hearth 06:53:17] rust-stable: rustup toolchain install 1.101.0 --profile minimal -c rustfmt -c clippy\n"}
+,{"stream_name":"stdout","time":48.418218049,"data":"[hearth 06:53:30] rust-stable: exit 0 in 12.7s\n"}
+,{"stream_name":"stdout","time":48.418249923,"data":"[hearth 06:53:30] rust-nightly: rustup toolchain install nightly-2026-12-29 --profile minimal -c rust-src -c llvm-tools -c llvm-bitcode-linker\n"}
+,{"stream_name":"stdout","time":66.204665413,"data":"[hearth 06:53:48] rust-nightly: exit 0 in 17.8s\n"}
+,{"stream_name":"stdout","time":66.204693688,"data":"[hearth 06:53:48] rustc-stable-version: rustc +1.101.0 --version\n"}
+,{"stream_name":"stdout","time":66.221146279,"data":"[hearth 06:53:48] rustc-stable-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":66.221168196,"data":"[hearth 06:53:48] rustc-nightly-version: rustc +nightly-2026-12-29 --version\n"}
+,{"stream_name":"stdout","time":66.236383989,"data":"[hearth 06:53:48] rustc-nightly-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":66.236403626,"data":"[hearth 06:53:48] cuda-fetch: /usr/bin/python3 tools/cuda/fetch_cuda.py --prefix /root/.cache/hearth/cuda\n"}
+,{"stream_name":"stdout","time":85.798413718,"data":"[hearth 06:54:07] cuda-fetch: exit 0 in 19.6s\n"}
+,{"stream_name":"stdout","time":86.64295049,"data":"[hearth 06:54:08] host-tests: cargo test --workspace --release\n"}
+,{"stream_name":"stdout","time":293.215231131,"data":"[hearth 06:57:35] host-tests: exit 0 in 206.6s\n"}
+,{"stream_name":"stdout","time":293.215268036,"data":"[hearth 06:57:35] build: cargo build --workspace --release\n"}
+,{"stream_name":"stdout","time":390.281431024,"data":"[hearth 06:59:12] build: exit 0 in 97.1s\n"}
+,{"stream_name":"stdout","time":390.295263555,"data":"[hearth 06:59:12] bench: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/bench.json --label type-t4-bench-7 lex --input tests/data/boundary.c --input tests/data/boundary_offsets.c --input tests/data/comments_literals.c --input tests/data/whitespace_runs.c --input tests/data/realistic.c:1 --input tests/data/realistic.c:4 --input tests/data/realistic.c:16 --input tests/data/realistic.c:64 --input tests/data/realistic.c:256 --tile 1 --iterations 20 --verify\n"}
+,{"stream_name":"stdout","time":402.564248063,"data":"[hearth 06:59:24] bench: exit 0 in 12.3s\n"}
+,{"stream_name":"stdout","time":402.615515884,"data":"[hearth 06:59:24] probe: /tmp/hearth/target/release/hearth-bench --device 0 probe --input /kaggle/working/sqlite-amalgamation-3470200/sqlite3.c --input tests/data/realistic.c:128 --iterations 20\n"}
+,{"stream_name":"stdout","time":405.482083589,"data":"[hearth 06:59:27] probe: exit 0 in 2.9s\n"}
+,{"stream_name":"stdout","time":405.546735119,"data":"[hearth 06:59:27] probe-clock: /tmp/hearth/target/release/hearth-bench --device 0 probe-clock\n"}
+,{"stream_name":"stdout","time":406.276789376,"data":"[hearth 06:59:28] probe-clock: exit 0 in 0.7s\n"}
+,{"stream_name":"stdout","time":406.391405163,"data":"[hearth 06:59:28] transfer: /tmp/hearth/target/release/hearth-bench --device 0 --json /kaggle/working/transfer.json transfer\n"}
+,{"stream_name":"stdout","time":407.396928256,"data":"[hearth 06:59:29] transfer: exit 0 in 1.0s\n"}
+,{"stream_name":"stdout","time":407.51171204,"data":"[hearth 06:59:29] expand-counter: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/expand-counter.json pp-expand --input tests/data/counter.c --range 8\n"}
+,{"stream_name":"stdout","time":410.956904769,"data":"[hearth 06:59:33] expand-counter: exit 0 in 3.4s\n"}
+,{"stream_name":"stdout","time":411.022109859,"data":"[hearth 06:59:33] index-sqlite: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/index-sqlite.json index --input /kaggle/working/sqlite-amalgamation-3470200/sqlite3.c --iterations 20 --clock warm\n"}
+,{"stream_name":"stdout","time":417.511129412,"data":"[hearth 06:59:39] index-sqlite: exit 0 in 6.5s\n"}
+,{"stream_name":"stdout","time":417.576100875,"data":"[hearth 06:59:39] declare-sqlite: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/declare-sqlite.json declare --input /kaggle/working/sqlite-amalgamation-3470200/sqlite3.c --iterations 20 --clock warm\n"}
+,{"stream_name":"stdout","time":426.335898689,"data":"[hearth 06:59:48] declare-sqlite: exit 0 in 8.8s\n"}
+,{"stream_name":"stdout","time":426.501569984,"data":"[hearth 06:59:48] body-sqlite: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/body-sqlite.json body --input /kaggle/working/sqlite-amalgamation-3470200/sqlite3.c --iterations 20 --clock warm\n"}
+,{"stream_name":"stdout","time":433.830198772,"data":"[hearth 06:59:56] body-sqlite: exit 1 in 7.3s\n"}
+,{"stream_name":"stdout","time":433.89573831,"data":"[hearth 06:59:56] Traceback (most recent call last):\n"}
+,{"stream_name":"stdout","time":433.895770811,"data":"  File \"/kaggle/src/script.py\", line 519, in main\n"}
+,{"stream_name":"stdout","time":433.895775333,"data":"    if gpu_step(\"body-sqlite\", [bench, \"--device\", \"0\", \"--trace\", \"--json\", str(body_json), \"body\", \"--input\", str(sqlite), \"--iterations\", \"20\", \"--clock\", \"warm\"], timeout=1800):\n"}
+,{"stream_name":"stdout","time":433.895780163,"data":"       ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":433.895799682,"data":"  File \"/kaggle/src/script.py\", line 357, in gpu_step\n"}
+,{"stream_name":"stdout","time":433.895804926,"data":"    run(name, command, SOURCE, build_env, timeout=timeout)\n"}
+,{"stream_name":"stdout","time":433.89580958,"data":"    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":433.895814702,"data":"  File \"/kaggle/src/script.py\", line 137, in run\n"}
+,{"stream_name":"stdout","time":433.895819538,"data":"    raise RuntimeError(f\"{name} failed:\\n{output[-8000:]}\")\n"}
+,{"stream_name":"stdout","time":433.895824131,"data":"RuntimeError: body-sqlite failed:\n"}
+,{"stream_name":"stdout","time":433.895828373,"data":"hearth-bench: cuMemAlloc_v2 failed: CUDA_ERROR_OUT_OF_MEMORY (2)\n"}
+,{"stream_name":"stdout","time":433.895832613,"data":"\n"}
+,{"stream_name":"stdout","time":433.895836556,"data":"\n"}
+,{"stream_name":"stdout","time":433.896929969,"data":"[hearth 06:59:56] done: ok=False in 432.6s\n"}
+,{"stream_name":"stderr","time":436.210142546,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":436.210193847,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":436.540801062,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":436.540824452,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":438.408332157,"data":"[NbConvertApp] Converting notebook __script__.ipynb to html\n"}
+,{"stream_name":"stderr","time":439.578452075,"data":"[NbConvertApp] Writing 423610 bytes to __results__.html\n"}
+]

@@ -26,7 +26,7 @@ use std::time::Duration;
 
 use libloading::Library;
 
-pub use error::{Error, MemoryInfo, Result};
+pub use error::{Error, Memory, MemoryInfo, Result};
 
 /// Whether the embedded kernel counts its context operations (the device crate's
 /// `count` feature): a host that reads the counts from a kernel that keeps none
@@ -254,7 +254,17 @@ impl Context {
         let address = self.enter("cuMemAlloc_v2", |api| {
             let mut address: api::DevicePtr = 0;
             (api.mem_alloc(&mut address, bytes), address)
-        })?;
+        });
+        let address = match address {
+            Ok(address) => address,
+            Err(Error::Driver { call, code, name }) => {
+                // The size asked for and what the device had left: a refusal is a
+                // measurement, and the error carries it.
+                let memory = self.memory().map(crate::error::Memory::Found).unwrap_or(crate::error::Memory::Unknown);
+                return Err(Error::Allocation { call, code, name, bytes, memory });
+            }
+            Err(found) => return Err(found),
+        };
         Ok(DeviceBuffer { context: Arc::clone(self), address, count, _element: PhantomData })
     }
 

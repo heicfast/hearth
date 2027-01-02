@@ -424,3 +424,30 @@ The assertions cover the `sizeof` of every complete structure, union and enumera
 tag and by typedef, the `offsetof` of every named member that is not a bit-field, the
 `sizeof` of every typedef and object of known size, and the value of every enumerator.
 
+
+## The passes over the amalgamation on a T4 (2027-01-02)
+
+Run `20270102T052721Z-a3-bench` (`hearthjpg`, T4, commit `7cc1101`, kernel 432.6 s):
+the host's tests, the release build, and the GPU steps in the bench mode's order, on
+the SQLite amalgamation as gcc's headers leave it (688,156 tokens, 2,544 bodies).
+
+| Step | Result |
+|---|---|
+| Host tests (`cargo test --workspace`, the encoder's oracle among them) | 206.6 s, exit 0 |
+| Release build of the workspace | 97.1 s, exit 0 |
+| Lexing benchmarks (`bench`, 8 inputs, 20 iterations, verified) | 12.3 s, exit 0 |
+| Probe of the region walkers | 2.9 s, exit 0 |
+| Clock probes | 0.8 s, exit 0 |
+| Page-locked transfers | 1.1 s, exit 0 |
+| Expansion of `counter.c` | 3.5 s, exit 0 |
+| Index over the amalgamation | 6.6 s, exit 0; 688,156 tokens, 7,072 declarations, 2,544 functions, 11.0 ms of kernel time |
+| Declarations over the amalgamation | 8.9 s, exit 0; 118,498 records, 42.4 ms of host time |
+| Function bodies over the amalgamation | **exit 1 in 7.3 s: `cuMemAlloc_v2 failed: CUDA_ERROR_OUT_OF_MEMORY (2)`** |
+
+The body pass's regions are 804 bytes a token (28 tables, the typed records four a
+token and the expressions and spans two), 553 MiB for the amalgamation's bodies; the
+T4 has 16 GiB. A refusal at that size is a sizing fault or an allocation the pass
+does not need, and the error did not say which size was refused: from commit
+`d08d462`'s successor a refused allocation reports the bytes asked for and the memory
+the device had left (`hearth_gpu::Error::Allocation`), and the next bench run measures
+it. The type pass and the lowering over the amalgamation wait on it.

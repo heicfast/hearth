@@ -1,0 +1,192 @@
+{
+  "schema": 1,
+  "path": "/kaggle/working/sqlite-amalgamation-3470200/sqlite3.c",
+  "tokens": 688156,
+  "declarations": 7072,
+  "records": 118498,
+  "host_ns": 42421705,
+  "typedef_launches": 4,
+  "typedef_names": 485,
+  "kernels": [
+    "hearth_declare_typedefs",
+    "hearth_declare_count",
+    "hearth_declare_write"
+  ],
+  "clock": {
+    "policy": "warm",
+    "settled_mhz": 1590,
+    "waited_ms": 2531,
+    "first": [
+      1590,
+      1590
+    ],
+    "steady": [
+      1590,
+      1590
+    ]
+  },
+  "ok": true,
+  "differences": [],
+  "calls": [
+    {
+      "upload_ns": 7975371,
+      "typedef_ns": 71108878,
+      "count_ns": 17055707,
+      "write_ns": 19653785,
+      "download_ns": 1619164,
+      "total_ns": 118138156
+    },
+    {
+      "upload_ns": 7746837,
+      "typedef_ns": 71065233,
+      "count_ns": 17050629,
+      "write_ns": 19698350,
+      "download_ns": 1637499,
+      "total_ns": 117872746
+    },
+    {
+      "upload_ns": 7145566,
+      "typedef_ns": 70997022,
+      "count_ns": 17056704,
+      "write_ns": 19657780,
+      "download_ns": 1493295,
+      "total_ns": 117022924
+    },
+    {
+      "upload_ns": 6924088,
+      "typedef_ns": 71030020,
+      "count_ns": 17056107,
+      "write_ns": 19677812,
+      "download_ns": 1578165,
+      "total_ns": 116951329
+    },
+    {
+      "upload_ns": 6972745,
+      "typedef_ns": 71044869,
+      "count_ns": 17050813,
+      "write_ns": 19696432,
+      "download_ns": 1497816,
+      "total_ns": 116956759
+    },
+    {
+      "upload_ns": 6955652,
+      "typedef_ns": 71054350,
+      "count_ns": 17051687,
+      "write_ns": 19700748,
+      "download_ns": 1463384,
+      "total_ns": 116955130
+    },
+    {
+      "upload_ns": 7013697,
+      "typedef_ns": 71055318,
+      "count_ns": 17071302,
+      "write_ns": 19665450,
+      "download_ns": 1476416,
+      "total_ns": 117036725
+    },
+    {
+      "upload_ns": 6898515,
+      "typedef_ns": 71056722,
+      "count_ns": 17039897,
+      "write_ns": 19691733,
+      "download_ns": 1482897,
+      "total_ns": 116843286
+    },
+    {
+      "upload_ns": 6947673,
+      "typedef_ns": 71059141,
+      "count_ns": 17064691,
+      "write_ns": 19655378,
+      "download_ns": 1495489,
+      "total_ns": 116872803
+    },
+    {
+      "upload_ns": 6915678,
+      "typedef_ns": 71049337,
+      "count_ns": 17059699,
+      "write_ns": 19698394,
+      "download_ns": 1622334,
+      "total_ns": 117070470
+    },
+    {
+      "upload_ns": 8093384,
+      "typedef_ns": 71089906,
+      "count_ns": 17070511,
+      "write_ns": 19701485,
+      "download_ns": 1640514,
+      "total_ns": 118305246
+    },
+    {
+      "upload_ns": 7174481,
+      "typedef_ns": 71048773,
+      "count_ns": 17056584,
+      "write_ns": 19687787,
+      "download_ns": 1474060,
+      "total_ns": 117112755
+    },
+    {
+      "upload_ns": 6896095,
+      "typedef_ns": 71066736,
+      "count_ns": 17073029,
+      "write_ns": 19670579,
+      "download_ns": 1605101,
+      "total_ns": 117005027
+    },
+    {
+      "upload_ns": 7164272,
+      "typedef_ns": 71053625,
+      "count_ns": 17042060,
+      "write_ns": 19698392,
+      "download_ns": 1533965,
+      "total_ns": 117170169
+    },
+    {
+      "upload_ns": 6944645,
+      "typedef_ns": 71091879,
+      "count_ns": 17061967,
+      "write_ns": 19678812,
+      "download_ns": 1567643,
+      "total_ns": 117017130
+    },
+    {
+      "upload_ns": 7366197,
+      "typedef_ns": 71094792,
+      "count_ns": 17060880,
+      "write_ns": 19705969,
+      "download_ns": 1510418,
+      "total_ns": 117481682
+    },
+    {
+      "upload_ns": 7026607,
+      "typedef_ns": 71039162,
+      "count_ns": 17044184,
+      "write_ns": 19708664,
+      "download_ns": 1408562,
+      "total_ns": 116860709
+    },
+    {
+      "upload_ns": 7110195,
+      "typedef_ns": 71077575,
+      "count_ns": 17062295,
+      "write_ns": 19694458,
+      "download_ns": 1573675,
+      "total_ns": 117169825
+    },
+    {
+      "upload_ns": 7378604,
+      "typedef_ns": 71023248,
+      "count_ns": 17066173,
+      "write_ns": 19682514,
+      "download_ns": 1576200,
+      "total_ns": 117411244
+    },
+    {
+      "upload_ns": 7131039,
+      "typedef_ns": 71094390,
+      "count_ns": 17051216,
+      "write_ns": 19701648,
+      "download_ns": 1563709,
+      "total_ns": 117227846
+    }
+  ]
+}
