@@ -436,9 +436,34 @@ checked by the project's own smoke command).
       passed by value as its address; `__builtin_signbit` shifting a floating
       register as an integer; and a call naming an undeclared function is the
       gnu modes' implicit declaration, `int name()`, with a warning (`--standard`
-      says the mode; C99 and later refuse it). Open for Lua's last unit and the
-      larger targets: computed goto, `-D` and `-I` in the driver, then BusyBox and
-      the SQLite amalgamation through `hearthc`.
+      says the mode; C99 and later refuse it). **SQLite 3.47.2: the amalgamation
+      (260,493 lines, 2,544 bodies, 7.2 s) and its shell (33,362 lines) compile
+      whole**, and `sqlite3` linked from the two objects prints byte for byte what
+      `gcc -O0`'s and `gcc -O2`'s builds print on a 95-line SQL workload — joins,
+      aggregates, `HAVING`, subqueries, recursive CTEs, window functions, JSON,
+      date and string functions, transactions with rollback, triggers, views,
+      type affinities, `PRAGMA integrity_check` — and on a 200,000-row workload
+      (insert, index, group, sort, join, update). Its time there is 5.64 s against
+      `gcc -O0`'s 1.21 s and `gcc -O2`'s 0.34 s (best of three): every value still
+      goes through its frame slot, which the allocation tier removes. The amalgamation
+      found nine more defects, each with a program that failed first: a value that is
+      no lvalue but of a `const` type (`(const u8 * const)p`) lowered as a place; a
+      structure defined in a member declaration with several declarators bound once
+      per declarator; `__extension__` before an expression; `__func__`,
+      `__FUNCTION__` and `__PRETTY_FUNCTION__` undeclared; a string literal written
+      across spliced lines; `__atomic_load_n`, `__atomic_store_n` and
+      `__sync_synchronize` lowered as calls to functions nothing defines (now an
+      aligned load, a store and `mfence`; the read-modify-write forms are refused
+      until their locked instructions are written); `__builtin_add_overflow` and
+      its kin as such calls too (now the operation's flag at eight bytes, the wide
+      result against its truncation below); a structure passed by value from a
+      member or an element passed as its address (the new `Op::Object`); a
+      parameter's record in the parameter table colliding with a local's
+      init-declarator, the two sharing a slot (the parameter's binding keeps its
+      flag); and a function defined inside a function, GNU C's nested function,
+      read as a declaration and a block (now refused with its diagnostic). Open:
+      Lua's last unit (computed goto), BusyBox through `hearthc`, inline `asm`
+      for the kernel.
 - [ ] The kernel built with Hearth and booted the same way; its build's compiler time
       against `gcc -j$(nproc)` at the same host and the same clocks.
 - [ ] The binaries' quality: a program built by Hearth against `gcc -O0` on a

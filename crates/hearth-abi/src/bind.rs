@@ -1241,6 +1241,10 @@ fn define_record<T: Tables>(tables: &mut T, ty: TypeId, specs: &declare::Specifi
     let start = tables
         .reserve_members(members.len())
         .ok_or(Fault { kind: BindErrorKind::OutOfStorage, at: specs.span.start })?;
+    // The specifier list of a declaration with several declarators resolves once,
+    // with its first: a structure the list defines is defined then, and resolving
+    // it again would be a second definition.
+    let mut resolved = (NO_NODE, TypeKind::Int as TypeId);
     for at in members.start..members.end {
         let member = tables.member_decl(at);
         // The member's own attributes: those after its declarator, those of its
@@ -1257,7 +1261,13 @@ fn define_record<T: Tables>(tables: &mut T, ty: TypeId, specs: &declare::Specifi
             own.mode = own.mode.or(list.mode);
         }
         own.align = own.align.max(alignas(tables, &member_specs)?);
-        let base = resolve_specifiers(tables, member.specs)?;
+        let base = if resolved.0 == member.specs {
+            resolved.1
+        } else {
+            let base = resolve_specifiers(tables, member.specs)?;
+            resolved = (member.specs, base);
+            base
+        };
         let (mut ty_of, name) = if member.declarator == NO_NODE && member.bits.is_empty() {
             // An anonymous structure or union, whose members belong to the enclosing
             // one: its size and alignment are the member's here.

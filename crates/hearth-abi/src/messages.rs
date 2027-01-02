@@ -149,6 +149,7 @@ impl fmt::Display for BodyErrorKind {
             BodyErrorKind::TooDeep => "statements nested too deep",
             BodyErrorKind::OutOfStorage => "the compiler's tables have no room for another record",
             BodyErrorKind::DuplicateAsmQualifier => "an `asm` qualifier written twice",
+            BodyErrorKind::FunctionDefinition => "a function defined inside a function, which the reader does not take",
         };
         write!(f, "{message}")
     }

@@ -79,14 +79,19 @@ code that is already unreadable.
   objects).
 - **H5. A `-O0` code generator fed by the GPU's IR produces the behaviour `gcc -O0`
   produces, instruction for instruction's worth.** *Status:* the lowering's
-  meaning is checked by an interpreter of the IR against GCC on 196 programs
+  meaning is checked by an interpreter of the IR against GCC on 207 programs
   (`crates/hearth-frontend/tests/lower_run.rs`); the encoder is checked against
-  GNU `as` on 2,841 spellings; the object writer is checked by linking and
-  running; and the emitter that joins them compiles the same 196 programs and 13
+  GNU `as` on 2,841 spellings and `mfence`; the object writer is checked by linking and
+  running; and the emitter that joins them compiles the same 207 programs and 13
   whole units to objects whose programs print what `gcc -O0`'s do
   (`tests/emit_run.rs`, `tests/emit_unit.rs`, ADR 0010). Emission found three
-  defects of the lowering the interpreter had hidden. The IR is the host's here:
-  the device's lowering is not started, and no real project has been compiled yet.
+  defects of the lowering the interpreter had hidden, and the real projects
+  sixteen more: zlib 1.3.1's 15 units, 33 of Lua 5.4.7's 34, and SQLite 3.47.2's
+  amalgamation and shell whole — `sqlite3` built from Hearth's two objects prints
+  what `gcc -O0`'s and `gcc -O2`'s builds print on a workload of joins, window
+  functions, CTEs, JSON, triggers and transactions, in 5.6 s against 1.2 s and
+  0.34 s on 200,000 rows. The IR is the host's here: the device's lowering is not
+  started.
 
 ## Method
 

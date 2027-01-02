@@ -364,6 +364,21 @@ pub struct Character {
     pub kind: u8,
 }
 
+/// The bytes a spliced line ending takes at `at`: a backslash then a newline, or a
+/// backslash, a carriage return and a newline. A literal's spelling keeps them, as
+/// the source wrote them; translation phase 2 removes them, and a literal's reader
+/// skips them — none is a character.
+#[must_use]
+fn splice(body: &[u8], at: usize) -> usize {
+    if body.get(at) != Some(&b'\\') {
+        return 0;
+    }
+    if body.get(at + 1) == Some(&b'\n') {
+        return 2;
+    }
+    if body.get(at + 1) == Some(&b'\r') && body.get(at + 2) == Some(&b'\n') { 3 } else { 0 }
+}
+
 /// The escape sequence at `at` in a literal's body, at its backslash: its value and
 /// the bytes it takes. A universal character name is not read.
 fn escape(body: &[u8], at: usize) -> Option<(u64, usize)> {
@@ -422,6 +437,11 @@ pub fn character(spelling: &[u8]) -> Option<Character> {
     let (mut value, mut count) = (0u64, 0u32);
     let mut at = 0;
     while at < body.len() {
+        let spliced = splice(body, at);
+        if spliced != 0 {
+            at += spliced;
+            continue;
+        }
         let character = if body[at] == b'\\' {
             let (escaped, taken) = escape(body, at)?;
             at += taken - 1;
@@ -476,6 +496,11 @@ pub fn string(spelling: &[u8], at: usize, out: &mut [u8]) -> Result<(usize, usiz
     let mut at = at.max(1);
     let mut written = 0;
     while at < end && written < out.len() {
+        let spliced = splice(body, at);
+        if spliced != 0 {
+            at += spliced;
+            continue;
+        }
         if body[at] == b'\\' {
             let (escaped, taken) = escape(body, at).ok_or(StringError::Malformed)?;
             out[written] = escaped as u8;
@@ -508,6 +533,11 @@ pub fn string_length(spelling: &[u8]) -> Result<(u64, u8), StringError> {
     let end = body.len() - 1;
     let (mut at, mut chars) = (1, 0u64);
     while at < end {
+        let spliced = splice(body, at);
+        if spliced != 0 {
+            at += spliced;
+            continue;
+        }
         if body[at] == b'\\' {
             at += escape(body, at).ok_or(StringError::Malformed)?.1;
         } else {
@@ -545,6 +575,7 @@ pub fn floating(spelling: &[u8]) -> Option<(f64, TypeKind)> {
 const ALIGNOF: u64 = name_hash(b"_Alignof");
 const VA_ARG: u64 = name_hash(b"__builtin_va_arg");
 const OFFSETOF: u64 = name_hash(b"__builtin_offsetof");
+const EXTENSION: u64 = name_hash(b"__extension__");
 const ALIGNOF_GNU: u64 = name_hash(b"__alignof__");
 const ALIGNOF_GNU2: u64 = name_hash(b"__alignof");
 
@@ -762,6 +793,12 @@ impl<'c, C: Context> ExprParser<'c, C> {
 
     fn unary(&mut self) -> Parsed<u32> {
         let start = self.at;
+        // `__extension__` precedes an expression GCC takes as an extension — glibc's
+        // `assert` is one — and changes nothing in the tree.
+        if self.here() == TokenKind::Identifier && self.context.name(self.at) == EXTENSION {
+            self.at += 1;
+            return self.cast();
+        }
         let op = match self.here() {
             TokenKind::Plus => Some(Unary::Plus),
             TokenKind::Minus => Some(Unary::Minus),

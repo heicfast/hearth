@@ -71,6 +71,12 @@ pub enum Op {
     /// ([`IrArg`]), in the order written; `bits` is 1 for a call to a variadic
     /// function's `...`.
     Call,
+    /// `a` holds 1 when the operation `bits` names — an addition, a subtraction or a
+    /// multiplication — of `b` and `c`, both of the type `ty`, overflows the type as
+    /// `__builtin_*_overflow` reports it, else 0: the operands are converted to the
+    /// type beforehand where the conversion loses nothing. The wrapped result is
+    /// [`Op::Bin`]'s.
+    Checked,
     /// The function returns the value `a`, or nothing when `a` is [`NO_REG`].
     Ret,
     /// The thread of control goes to the label `bits` when `a` is not zero, and to the
@@ -83,6 +89,10 @@ pub enum Op {
     /// `a` holds the value `b`, of the type `ty`: a value moved from one register to
     /// another, as each arm of a conditional's into its result.
     Copy,
+    /// `a` holds the address `b` as the object of the type `ty` there: a member's or an
+    /// element's address, computed as a pointer, becomes the object itself, which a
+    /// call passes by its bytes and a store copies.
+    Object,
     /// The `c` bytes at the address `b` are copied to the address `a`: a structure's,
     /// a union's or an array's value, of the type `ty`.
     Memcpy,
@@ -146,6 +156,10 @@ pub enum Machine {
     Fabs,
     /// The program stops as a trap does (`__builtin_trap`); `a` and `b` are [`NO_REG`].
     Trap,
+    /// A full memory barrier (`__sync_synchronize`, and a sequentially consistent
+    /// atomic store's): no load nor store of the program passes it; `a` and `b` are
+    /// [`NO_REG`].
+    Fence,
 }
 
 /// The machine operation as the byte an instruction's `bits` hold.
@@ -166,6 +180,7 @@ impl Machine {
             6 => Machine::Abs,
             7 => Machine::Fabs,
             8 => Machine::Trap,
+            9 => Machine::Fence,
             _ => return None,
         })
     }
@@ -221,7 +236,11 @@ impl Ir {
     /// The binary or unary operation the instruction's `bits` hold, or [`None`] for an
     /// operation it does not hold one of.
     pub const fn operation(self) -> Option<Binary> {
-        if matches!(self.op, Op::Bin | Op::Fbin | Op::Cmp) { operation((self.bits & 0xff) as u8) } else { None }
+        if matches!(self.op, Op::Bin | Op::Fbin | Op::Cmp | Op::Checked) {
+            operation((self.bits & 0xff) as u8)
+        } else {
+            None
+        }
     }
 
     /// The type an [`Op::Convert`] converts from, which the high half of `bits` holds.
@@ -385,9 +404,10 @@ mod tests {
             Machine::Abs,
             Machine::Fabs,
             Machine::Trap,
+            Machine::Fence,
         ] {
             assert_eq!(Machine::from_bits(machine(op)), Some(op), "{op:?}");
         }
-        assert_eq!(Machine::from_bits(9), None);
+        assert_eq!(Machine::from_bits(10), None);
     }
 }

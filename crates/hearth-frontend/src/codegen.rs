@@ -450,9 +450,13 @@ pub fn object(unit: &mut Unit<'_>, bound: &Bound, index: &crate::index::Index) -
     let mut object = Object::new();
     let sections = Codegen::sections(&mut object);
     let mut codegen = Codegen::new(&mut object, sections);
-    // The records of every body, for looking at a function the emitter refuses.
-    if std::env::var_os("HEARTH_DUMP_IR").is_some() {
+    // The records of every body, for looking at a function the emitter refuses; of
+    // the bodies whose name the variable names, when it names one.
+    if let Some(wanted) = std::env::var_os("HEARTH_DUMP_IR") {
         for (name, _, ir, _) in &functions {
+            if !wanted.is_empty() && wanted != name.as_str() {
+                continue;
+            }
             eprintln!("== {name}");
             for (at, record) in ir.iter().enumerate() {
                 eprintln!("{at} {record:?}");

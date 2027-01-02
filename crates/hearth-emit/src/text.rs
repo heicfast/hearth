@@ -1107,7 +1107,8 @@ impl<'f, 'a> Emitter<'f, 'a> {
             let passing = Passing::of(ty, self.function.members, self.type_of);
             let (needed_integers, needed_floats) = passing.registers();
             let in_registers = !passing.in_memory() && integers + needed_integers <= 6 && floats + needed_floats <= 8;
-            let slot = self.frame.slot(Key::Local(index));
+            // A parameter's key keeps the flag the lowering gives its `Op::Local`.
+            let slot = self.frame.slot(Key::Local(hearth_abi::sema::PARAMETER | index));
             if in_registers {
                 // A parameter the body never names has no slot; its place still counts.
                 if let Some(slot) = slot {
@@ -1399,6 +1400,10 @@ impl<'f, 'a> Emitter<'f, 'a> {
                 })?;
             }
             Op::Load if self.folded.contains_key(&record.a) => {}
+            Op::Object => {
+                let from = record.b;
+                self.define_address(record.a, |this, to| this.move_into(from, to, 8))?;
+            }
             Op::Load => {
                 let ty = (self.type_of)(record.ty);
                 let from = record.b;
@@ -1422,6 +1427,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
             Op::Bin => self.binary(record)?,
             Op::Fbin => self.float_binary(record)?,
             Op::Cmp => self.compare(record)?,
+            Op::Checked => self.checked(record)?,
             Op::Un => self.unary(record)?,
             Op::Machine => self.machine(record)?,
             Op::Convert => self.convert(record)?,
@@ -1762,6 +1768,111 @@ impl<'f, 'a> Emitter<'f, 'a> {
         })
     }
 
+    /// A checked operation: whether the addition, subtraction or multiplication of
+    /// `b` and `c`, of the type `ty`, overflows it. At eight bytes the operation's flag
+    /// says — the overflow's for a signed type, the carry's for an unsigned one; below,
+    /// the wide result against its own truncation to the width, extended back. The
+    /// unsigned multiplication of eight bytes is the one-operand one's, whose high
+    /// half sets the carry.
+    fn checked(&mut self, record: Ir) -> Result<(), Error> {
+        let ty = (self.type_of)(record.ty);
+        let op = record.operation().ok_or(Error::Unsupported("a checked operation without one"))?;
+        let w = width(ty);
+        let signed = signed(ty);
+        if op == Binary::Mul && !signed && w == 8 {
+            return self.checked_multiply(record);
+        }
+        self.define(record.a, ty, |this, to| {
+            let operation = match op {
+                Binary::Add => inst::Op::Add,
+                Binary::Sub => inst::Op::Sub,
+                Binary::Mul => inst::Op::Imul,
+                _ => return Err(Error::Unsupported("a checked operation")),
+            };
+            if w == 8 {
+                this.move_into(record.b, to, w)?;
+                let source = this.source(record.c, w)?;
+                this.push(operation, [Operand::register(to, w), source]);
+                return this.checked_flag(to, signed);
+            }
+            // Both operands widened to sixty-four bits, where the operation cannot
+            // overflow; the second operand in the second scratch, which is never a
+            // result's register unless the first is taken — then the first.
+            let other = if to == regalloc::SCRATCH[1] { regalloc::SCRATCH[0] } else { regalloc::SCRATCH[1] };
+            this.move_into(record.b, to, w)?;
+            this.widen(ty, to, w);
+            this.move_into(record.c, other, w)?;
+            this.widen(ty, other, w);
+            this.push(operation, [Operand::register(to, 8), Operand::register(other, 8)]);
+            this.checked_below(to, other, w, ty)
+        })
+    }
+
+    /// The flag of the operation just done, set into the low byte of `to` and
+    /// extended: the overflow's for a signed type, the carry's for an unsigned one.
+    fn checked_flag(&mut self, to: u8, signed: bool) -> Result<(), Error> {
+        self.checked_flag_low(to, if signed { Cond::Overflow } else { Cond::Carry })
+    }
+
+    /// Whether the wide result in `to` differs from its truncation to `w` bytes,
+    /// extended back as the type `ty` reads it: the overflow of the type's width. The
+    /// scratch `saved`, free again, keeps the wide result for the comparison.
+    fn checked_below(&mut self, to: u8, saved: u8, w: u64, ty: Type) -> Result<(), Error> {
+        let kept = Operand::register(saved, 8);
+        self.push(inst::Op::Mov, [kept, Operand::register(to, 8)]);
+        self.widen(ty, to, w);
+        self.push(inst::Op::Cmp, [Operand::register(to, 8), kept]);
+        self.checked_flag_low(to, Cond::NotZero)
+    }
+
+    /// The condition `cond` of the flags just set, into the low byte of `to` and
+    /// extended.
+    fn checked_flag_low(&mut self, to: u8, cond: Cond) -> Result<(), Error> {
+        let low = Operand::register(to, 1);
+        self.push(inst::Op::Setcc(cond), [low]);
+        self.push(inst::Op::Movzx, [Operand::register(to, 4), low]);
+        Ok(())
+    }
+
+    /// The unsigned multiplication of eight bytes: `%rax` times the operand, the
+    /// carry set when the high half in `%rdx` is not zero. Both registers are the
+    /// operation's, as the division's are its.
+    fn checked_multiply(&mut self, record: Ir) -> Result<(), Error> {
+        let changes =
+            |place: Place| place.register != SPILLED && (place.register == reg::RAX || place.register == reg::RDX);
+        let mut from = self.source(record.b, 8)?;
+        if changes(self.place_of(record.b)?) {
+            let scratch = Operand::register(regalloc::SCRATCH[0], 8);
+            self.push(inst::Op::Mov, [scratch, from]);
+            from = scratch;
+        }
+        let mut by = self.source(record.c, 8)?;
+        if changes(self.place_of(record.c)?) {
+            let scratch = Operand::register(regalloc::SCRATCH[1], 8);
+            self.push(inst::Op::Mov, [scratch, by]);
+            by = scratch;
+        }
+        self.push(inst::Op::Mov, [Operand::register(reg::RAX, 8), from]);
+        self.push(inst::Op::Mul, [by]);
+        let place = self.place_of(record.a)?;
+        // The flag is read before another instruction touches the flags: into the
+        // result's register, or into the first scratch when that is the
+        // multiplication's own or the result is spilled.
+        if place.register == SPILLED || changes(place) {
+            let scratch = regalloc::SCRATCH[0];
+            self.checked_flag_low(scratch, Cond::Carry)?;
+            let from = Operand::register(scratch, 4);
+            if place.register == SPILLED {
+                let slot = self.spilled(place, 4)?;
+                self.push(inst::Op::Mov, [slot, from]);
+            } else {
+                self.push(inst::Op::Mov, [Operand::register(place.register, 4), from]);
+            }
+            return Ok(());
+        }
+        self.checked_flag_low(place.register, Cond::Carry)
+    }
+
     /// A unary operation: a negation, a logical not or a bitwise complement.
     /// A builtin's machine operation: the trap; a byte swap; a floating absolute value
     /// with the sign masked off; an integer absolute value, the leading and trailing bit
@@ -1775,6 +1886,10 @@ impl<'f, 'a> Emitter<'f, 'a> {
         let from = record.b;
         if op == Machine::Trap {
             self.push(inst::Op::Ud2, []);
+            return Ok(());
+        }
+        if op == Machine::Fence {
+            self.push(inst::Op::Mfence, []);
             return Ok(());
         }
         let w = width(self.type_of_register(from)?);
@@ -1880,7 +1995,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
                 }
                 Ok(())
             }),
-            Machine::Trap => Ok(()),
+            Machine::Trap | Machine::Fence => Ok(()),
         }
     }
 

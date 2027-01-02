@@ -77,8 +77,8 @@ fn arithmetic_and_a_call_lower_to_registers_and_instructions() {
         eprintln!("{line}");
     }
     assert_eq!(lines.len(), 18, "{lines:#?}");
-    // The parameters' bindings are their init-declarators' indices, after the
-    // builtins the unit binds before its own declarations.
+    // A parameter's binding is its record in the parameter table, flagged: a body's
+    // init-declarator indices are counted separately and may equal it.
     let b = binding_of(&unit, b"f", 1);
     let a = binding_of(&unit, b"f", 0);
     assert!(a < b, "{a} {b}");
@@ -113,7 +113,7 @@ fn arithmetic_and_a_call_lower_to_registers_and_instructions() {
 /// parameter table, after the builtins the unit binds before its own declarations.
 fn binding_of(unit: &Unit<'_>, function: &[u8], index: u32) -> u32 {
     let ty = unit.symbol(name_hash(function)).expect("the function").ty;
-    unit.ty(hearth_abi::bind::unqualified(unit, ty)).record + index
+    hearth_abi::sema::PARAMETER | (unit.ty(hearth_abi::bind::unqualified(unit, ty)).record + index)
 }
 
 /// Every statement of the grammar's control flow lowers to the branches and labels that

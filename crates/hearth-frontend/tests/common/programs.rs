@@ -361,4 +361,68 @@ pub const PROGRAMS: &[(&str, &[i64])] = &[
         "int f(int n) { unsigned long h = 0x123456789abcdefUL + (unsigned long)n; unsigned long big = 0xfedcba9876543210UL; double d = (double)h; double e = (double)big; double s = 0.5 / (1UL << 52); float g = (float)big; return (int)(d / 1099511627776.0 * 10.0) + (int)(e / 1180591620717411303424.0 * 100.0) + (int)(s * 1152921504606846976.0) + (int)(g / 1.0e18); }",
         &[0],
     ),
+    // Values that are no lvalues but have qualified types: a cast to a `const`
+    // type, a function returning one (SQLite's `const u8 * const p1 = (const u8
+    // * const)pKey1;`).
+    (
+        "int f(int n) { static const unsigned char bytes[6] = \"hello\"; const unsigned char * const p1 = (const unsigned char * const)bytes; const unsigned char * const v1 = &p1[p1[0] - 'a']; return p1[1] + *p1 + (int)(v1 - p1) + (int)*(const unsigned char * const)&bytes[n]; }",
+        &[3],
+    ),
+    (
+        "int f(int x) { const int k = (const int)(x * 2); return k + (const int)(x + 1) + (const unsigned)(x - 1) % 5 + (int)((const long long)(x * 3) / 2); }",
+        &[3],
+    ),
+    (
+        "int f(int n) { struct S { int a; }; struct S s = { n }; const struct S t = (const struct S)s; return t.a + ((const struct S)s).a + (int)sizeof((const struct S)s); }",
+        &[4],
+    ),
+    // A structure defined in a member declaration with several declarators (the
+    // SQLite shell's `struct AuxDb { ... } aAuxDb[5], *pAuxDb;`).
+    (
+        "int f(int n) { struct Outer { struct Inner { int a; int b; } x[5], *p; int q; }; struct Outer o; struct Inner i; i.a = n; i.b = 2; o.x[3] = i; o.p = o.x + 3; o.q = 1; return o.p->a * 10 + o.p->b + o.q + (int)sizeof(struct Outer); }",
+        &[3],
+    ),
+    // `__extension__` before an expression, as glibc's `assert` spells it.
+    (
+        "int f(int n) { int r = __extension__ ({ int t = n * 2; t + 1; }); return r + (int)sizeof((n) ? 1 : 0) + __extension__ (n + 3); }",
+        &[3],
+    ),
+    // The enclosing function's name: `__func__` (C 6.4.2.2), and GCC's spellings of
+    // it, which in C are the one name.
+    (
+        "int f(int n) { int r = 0; const char *s = __func__; while (*s) r += *s++ - 'a' + 1; return r * 10 + (int)sizeof(__func__) + (int)sizeof(__FUNCTION__) + (int)(__PRETTY_FUNCTION__[0] == 'f') + (int)(__PRETTY_FUNCTION__[1] == 0) + (int)sizeof(__PRETTY_FUNCTION__); }",
+        &[0],
+    ),
+    // The atomic builtins SQLite's memory statistics use: a load, a store in each
+    // memory order (`__ATOMIC_RELAXED` is 0 and `__ATOMIC_SEQ_CST` 5, as gcc
+    // predefines them), and a full barrier.
+    (
+        "int f(int n) { static long long counter; int local = 0; __atomic_store_n(&counter, n * 1000000000LL, 0); __sync_synchronize(); __atomic_store_n(&local, n + 1, 5); __atomic_thread_fence(5); long long v = __atomic_load_n(&counter, 0); return __atomic_load_n(&local, 5) + (int)(v / 1000000000LL); }",
+        &[3],
+    ),
+    // The checked arithmetic builtins, as SQLite's `sqlite3AddInt64` uses them: the
+    // wrapped result and whether it overflowed, at each width and signedness.
+    (
+        "int f(void) { long long r; int a = 2000000000, b = 2000000000, c = 0; unsigned u = 3000000000u, v = 0; long long l = 9223372036854775807LL, w = 0; int o = 0; o += __builtin_add_overflow(a, a, &c); o += __builtin_mul_overflow(a, 3, &c); o += __builtin_sub_overflow(-2147483647 - 1, 1, &c); o += __builtin_add_overflow(u, u, &v); o += __builtin_mul_overflow(u, 2u, &v); o += __builtin_add_overflow(l, 1LL, &w); o += __builtin_mul_overflow(l, 2LL, &w); o += __builtin_add_overflow(l, -1LL, &w); o += __builtin_add_overflow(a, 5, &r); return o * 100 + (c % 1000) + (int)(v % 1000u) + (int)(w % 1000LL) + (int)(r % 1000LL); }",
+        &[],
+    ),
+    // Parameters and locals of one frame, where a parameter's record in the parameter
+    // table and a local's init-declarator are the same number (SQLite's
+    // `sqlite3GenerateRowIndexDelete`): the two never share a slot.
+    (
+        "int f(int a, int b, int c, int d, int e, int g) { int i = a; int r1 = -1; int part; struct S { int x; } s; s.x = b; part = c; i = d + e; r1 = g; return i * 10 + r1 + part + s.x + a + b + c + d + e + g; }",
+        &[1, 2, 3, 4, 5, 6],
+    ),
+    // A structure as a value from a member of a union in an array element (SQLite's
+    // parser's `yymsp[-1].minor.yy0`), copied and assigned.
+    (
+        "int f(int n) { struct T { const char *z; int len; }; union U { int init; struct T token; }; struct E { int major; union U minor; }; static struct E entries[3]; entries[0].minor.token.z = \"one\"; entries[0].minor.token.len = n; entries[2].minor.token.z = \"two\"; entries[2].minor.token.len = n * 2; struct T copy = entries[n].minor.token; struct T *p = &entries[1].minor.token; *p = entries[2].minor.token; copy = entries[n - 1].minor.token; return copy.len + (*p).len + p->len + (int)(copy.z[0] - 'a') + (int)(entries[2].minor.token.z[1] - 'a'); }",
+        &[1],
+    ),
+    // A string literal written across lines with spliced line endings (the SQLite
+    // shell's SQL text).
+    (
+        "int f(void) { static const char * const p = \"ab\\\ncd\\\r\nef\"; return p[0] + p[1] + p[2] + p[3] + p[4] + (int)sizeof(\"x\\ny\"); }",
+        &[],
+    ),
 ];

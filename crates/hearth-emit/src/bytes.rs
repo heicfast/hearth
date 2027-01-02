@@ -323,6 +323,8 @@ fn encode_one(inst: &Inst) -> Result<Instruction, Error> {
         Op::Setcc(cond) => x86::setcc(cond, &a()),
         Op::Ret => Ok(x86::ret()),
         Op::Ud2 => Ok(x86::ud2()),
+        Op::Mfence => Ok(x86::mfence()),
+        Op::Mul => x86::mul(&a()),
         Op::MoveF(precision) => match encoded(&operands[0]) {
             Encoded::Xmm(dst) => sse::load(precision, dst, &b()),
             Encoded::Mem(mem) => sse::store(precision, xmm(&operands[1])?, &mem),

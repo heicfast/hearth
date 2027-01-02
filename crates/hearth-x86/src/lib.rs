@@ -869,6 +869,15 @@ pub fn ud2() -> Instruction {
     e.finish()
 }
 
+/// `MFENCE`: a full memory barrier: no load nor store of the program passes it.
+pub fn mfence() -> Instruction {
+    let mut e = Encoder::new();
+    e.byte(0x0F);
+    e.byte(0xAE);
+    e.byte(0xF0);
+    e.finish()
+}
+
 /// `INT3`: the breakpoint trap.
 pub fn int3() -> Instruction {
     Encoder::of(0xCC)

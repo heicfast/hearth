@@ -85,8 +85,22 @@ pub const INITIALIZER: u32 = 1 << 29;
 /// frame, under the private name the object file gives it, which its declarator tells
 /// from the other bodies' objects of the same name.
 pub const STATIC_OBJECT: u32 = 1 << 28;
+/// With a string constant's index in the unit's string table: the binding of a typed
+/// node that names the enclosing function, as `__func__` does (C 6.4.2.2) and as GCC's
+/// `__FUNCTION__` and `__PRETTY_FUNCTION__` do: a `const` array of the characters of
+/// its spelling, an lvalue in the unit's constants.
+pub const FUNCTION_NAME: u32 = 1 << 27;
+/// A string constant of the unit naming the enclosing function ([`Context::function_string`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FunctionString {
+    /// Its bytes, the zero after them not counted.
+    pub len: u32,
+    /// Its index in the unit's string constants.
+    pub index: u32,
+}
+
 /// The flags a binding's high bits carry; what remains is the index they qualify.
-pub const BINDING_FLAGS: u32 = PARAMETER | ENUMERATOR | INITIALIZER | STATIC_OBJECT;
+pub const BINDING_FLAGS: u32 = PARAMETER | ENUMERATOR | INITIALIZER | STATIC_OBJECT | FUNCTION_NAME;
 
 /// A typed expression node: its type, whether it is an lvalue, its kind with its
 /// operands in the typed tree, and, for a statement expression, the compound statement
@@ -384,6 +398,12 @@ pub trait Context: Tables + body::Context {
     /// implicit declaration a call at the token `at` makes; its type, or [`None`]
     /// when the tables have no room for it.
     fn implicit_function(&mut self, name: u64, at: u32) -> Option<TypeId>;
+    /// Appends the name of the function whose body the pass types to the unit's string
+    /// constants — the one `__func__` names (C 6.4.2.2), as GCC's `__FUNCTION__` and
+    /// `__PRETTY_FUNCTION__` name it too — and returns its length in bytes and its
+    /// index; [`None`] outside a function's body, where the identifiers are undeclared,
+    /// or without room.
+    fn function_string(&mut self) -> Option<FunctionString>;
 }
 
 /// Types the body `body`, a compound statement, of the function of type `function`:
@@ -1351,6 +1371,27 @@ fn read<T: Context>(pass: &Pass, tables: &mut T, value: Val, at: u32) -> Typed_<
     Ok(Val { node, from: value.from, ty, lvalue: false })
 }
 
+const FUNC: u64 = name_hash(b"__func__");
+const FUNCTION: u64 = name_hash(b"__FUNCTION__");
+const PRETTY_FUNCTION: u64 = name_hash(b"__PRETTY_FUNCTION__");
+
+/// `__func__`, or GCC's `__FUNCTION__` or `__PRETTY_FUNCTION__`, which in C are the
+/// one name: the enclosing function's name, a string constant of the unit typed
+/// `const char[count]` as C declares it (6.4.2.2).
+fn named_function<T: Context>(pass: &Pass, tables: &mut T, from: u32, name: u64, at: u32, parsed: Expr) -> Typed_<Val> {
+    let Some(text) = tables.function_string() else {
+        return Err(pass.error(SemaErrorKind::Unbound(name), at));
+    };
+    // The array holds the name's characters and the zero after them.
+    let count = text.len.checked_add(1).ok_or_else(|| pass.error(SemaErrorKind::OutOfStorage, at))?;
+    let element = TypeKind::Char as TypeId;
+    let character = tables.ty(element);
+    let array = add(tables, Type::array(element, count, character.size, character.align), at)?;
+    let array = bind::qualified(tables, array, types::QUAL_CONST, at)
+        .map_err(|found| pass.error(SemaErrorKind::Declaration(found.kind), found.at))?;
+    put_bound(pass, tables, from, array, true, parsed, FUNCTION_NAME | text.index)
+}
+
 /// Types with `f` an expression that has a side effect or decides control flow: the
 /// reads within it are uses of their objects even where the value of the whole is
 /// discarded, as the statement it is part of is kept.
@@ -1542,6 +1583,9 @@ fn expression_inner<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, at: 
             put(pass, tables, from, ty, true, parsed)
         }
         Expr::Ident(name) => {
+            if name == FUNC || name == FUNCTION || name == PRETTY_FUNCTION {
+                return named_function(pass, tables, from, name, at, parsed);
+            }
             let scoped = tables.scoped(name);
             let binding = match scoped {
                 // An object declared `extern` in a body is not in the frame: it is the
@@ -1602,7 +1646,10 @@ fn expression_inner<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, at: 
             let converts = to.is_arithmetic() || to.kind == TypeKind::Pointer || to.kind == TypeKind::Void;
             let floating = to.is_floating() && from_type.kind == TypeKind::Pointer
                 || to.kind == TypeKind::Pointer && from_type.is_floating();
-            if !converts || to.kind != TypeKind::Void && (!scalar || floating) {
+            // A cast to a structure or union type is the operand of that type, its
+            // qualifiers dropped: ISO C forbids the spelling, GNU C takes it.
+            let aggregate = matches!(to.kind, TypeKind::Struct | TypeKind::Union) && from_type == to;
+            if !aggregate && (!converts || to.kind != TypeKind::Void && (!scalar || floating)) {
                 return Err(pass.error(SemaErrorKind::BadConversion, at));
             }
             put(pass, tables, from, target, false, Expr::Cast(specs, declarator, value.node))
@@ -2020,14 +2067,21 @@ fn conditional<T: Context>(
 /// first argument points to and whose arguments are taken as they are written: whether
 /// each stores (and returns nothing) or compares (and returns `_Bool`), and whether a
 /// memory order follows the operands.
-fn atomic(name: u64) -> Option<Atomic> {
+/// The atomic builtin of the hashed `name`: the sync ones, whose memory order is
+/// the strongest, and the atomic ones, whose last argument names it.
+pub(crate) fn atomic(name: u64) -> Option<Atomic> {
     use crate::pp::expand::name_hash;
     const LOAD: Atomic = Atomic { result: AtomicResult::Pointed, order: true };
     const STORE: Atomic = Atomic { result: AtomicResult::None, order: true };
     const COMPARE: Atomic = Atomic { result: AtomicResult::Bool, order: true };
     const SYNC: Atomic = Atomic { result: AtomicResult::Pointed, order: false };
     const SYNC_BOOL: Atomic = Atomic { result: AtomicResult::Bool, order: false };
+    const SYNC_FENCE: Atomic = Atomic { result: AtomicResult::Fence, order: false };
+    const FENCE: Atomic = Atomic { result: AtomicResult::Fence, order: true };
     [
+        (&b"__sync_synchronize"[..], SYNC_FENCE),
+        (&b"__atomic_thread_fence"[..], FENCE),
+        (&b"__atomic_signal_fence"[..], FENCE),
         (&b"__atomic_load_n"[..], LOAD),
         (&b"__atomic_store_n"[..], STORE),
         (&b"__atomic_exchange_n"[..], LOAD),
@@ -2061,17 +2115,25 @@ fn atomic(name: u64) -> Option<Atomic> {
     .map(|(_, found)| found)
 }
 
-#[derive(Debug, Clone, Copy)]
-struct Atomic {
-    result: AtomicResult,
-    order: bool,
+/// An atomic builtin's call: what its result is, and whether its last argument is
+/// the memory order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Atomic {
+    pub(crate) result: AtomicResult,
+    pub(crate) order: bool,
 }
 
-#[derive(Debug, Clone, Copy)]
-enum AtomicResult {
+/// The result of an atomic builtin's call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AtomicResult {
+    /// None: the builtin returns nothing.
     None,
+    /// The value of the object its pointer argument points to.
     Pointed,
+    /// Whether the exchange happened.
     Bool,
+    /// None, and no pointer: a fence.
+    Fence,
 }
 
 /// Types a call: the callee as a pointer to its function, the arguments converted as
@@ -2105,6 +2167,7 @@ fn call<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, callee: u32, arg
     // An atomic builtin's pointer argument is taken as written, and the values after
     // it are converted to the type it points to; the memory order is an `int`.
     let pointee = match atomic {
+        Some(Atomic { result: AtomicResult::Fence, .. }) => None,
         Some(_) => {
             let at = tables.arg(args.first).expr;
             let pointer = kept(pass, tables, |pass, tables| rvalue(pass, tables, at))?;
@@ -2159,7 +2222,7 @@ fn call<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, callee: u32, arg
         return Err(pass.error(SemaErrorKind::BadCall("too many arguments"), at));
     }
     let result = match atomic.map(|found| found.result) {
-        Some(AtomicResult::None) => TypeKind::Void as TypeId,
+        Some(AtomicResult::None | AtomicResult::Fence) => TypeKind::Void as TypeId,
         Some(AtomicResult::Pointed) => pointee.unwrap_or(TypeKind::Int as TypeId),
         Some(AtomicResult::Bool) => TypeKind::Bool as TypeId,
         None => ty.target,

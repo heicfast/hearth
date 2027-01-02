@@ -12,6 +12,7 @@ use hearth_abi::declare::STATIC;
 use hearth_abi::expr::{Binary, Unary};
 use hearth_abi::ir::{Ir, IrArg, NO_REG, Op, VReg};
 use hearth_abi::pp::expand::name_hash;
+use hearth_abi::sema::PARAMETER;
 use hearth_abi::types::{Param, Type, TypeId, TypeKind, VARIADIC};
 use hearth_elf::{Binding, Object, Reloc, RelocKind, Section, SectionIndex, SymbolIndex, SymbolKind as ObjectKind};
 use hearth_x86 as x86;
@@ -370,7 +371,7 @@ impl<'u, 'o> Emitter<'u, 'o> {
     /// Whether the record yields an address: a frame slot's, a static object's, a
     /// string constant's, a variably modified object's storage or a temporary's.
     fn is_address(ir: Ir) -> bool {
-        matches!(ir.op, Op::Local | Op::Symbol | Op::String | Op::Alloca | Op::Temp)
+        matches!(ir.op, Op::Local | Op::Symbol | Op::String | Op::Alloca | Op::Temp | Op::Object)
     }
 
     fn type_of(&self, vreg: VReg) -> Type {
@@ -466,7 +467,8 @@ impl<'u, 'o> Emitter<'u, 'o> {
                     at
                 }
             };
-            self.plan.binding.insert(self.param_base + index as u32, (place, ty.size));
+            // A parameter's key keeps the flag the lowering gives its `Op::Local`.
+            self.plan.binding.insert(PARAMETER | (self.param_base + index as u32), (place, ty.size));
         }
         self.plan.named = (named_integer, named_sse);
         if self.variadic {
@@ -744,7 +746,9 @@ impl<'u, 'o> Emitter<'u, 'o> {
             let Passing::Registers { eightbytes, count } = abi::classify(self.unit, parameter.ty) else {
                 continue;
             };
-            let Place::Frame(at) = self.plan.binding[&(self.param_base + index as u32)].0 else { continue };
+            let Place::Frame(at) = self.plan.binding[&(PARAMETER | (self.param_base + index as u32))].0 else {
+                continue;
+            };
             for (part, class) in eightbytes.iter().enumerate().take(count) {
                 match class {
                     Class::Integer => {
@@ -912,6 +916,7 @@ impl<'u, 'o> Emitter<'u, 'o> {
             Op::Bin => self.binary(ir, &self.ty(ir.ty)),
             Op::Fbin => self.floating_binary(ir, &self.ty(ir.ty)),
             Op::Cmp => self.compare(ir),
+            Op::Checked => self.checked(ir),
             Op::Un => self.unary(ir, &self.ty(ir.ty)),
             Op::Machine => self.machine(ir),
             Op::Convert => self.convert(ir),
@@ -936,6 +941,12 @@ impl<'u, 'o> Emitter<'u, 'o> {
             Op::Label => {
                 self.label(ir.label());
                 Ok(())
+            }
+            // The address of the object, moved as a pointer is: the record's type
+            // says what stands there.
+            Op::Object => {
+                self.load(ACC, ir.b)?;
+                self.store(ir.a, ACC)
             }
             Op::Copy => {
                 let ty = self.ty(ir.ty);
@@ -1188,6 +1199,42 @@ impl<'u, 'o> Emitter<'u, 'o> {
         self.store(ir.a, ACC)
     }
 
+    /// `Checked`: whether the operation on `b` and `c` overflows the type `ty`. At
+    /// eight bytes the operation's own flag says — the overflow's for a signed type,
+    /// the carry's for an unsigned one, which the unsigned multiplication sets when
+    /// its high half is not zero. Below eight bytes the wide operation cannot
+    /// overflow, and the type's overflow is the wide result's difference from its
+    /// own truncation to the width, extended back as the type reads it.
+    fn checked(&mut self, ir: Ir) -> Done<()> {
+        let ty = self.type_of(ir.b);
+        let operation = ir.operation().ok_or(EmitError::Missing("a checked operation".into()))?;
+        self.load(ACC, ir.b)?;
+        self.load(OPERAND, ir.c)?;
+        let wide = Operand::qword(ACC);
+        let other = Operand::qword(OPERAND);
+        let signed = Self::signed(&ty);
+        let arithmetic = match operation {
+            Binary::Add => x86::add(&wide, &other),
+            Binary::Sub => x86::sub(&wide, &other),
+            Binary::Mul if signed => x86::imul(&wide, &other),
+            Binary::Mul => x86::mul(&other),
+            _ => return Err(EmitError::Missing("a checked operation".into())),
+        };
+        self.code(arithmetic)?;
+        if ty.size == 8 {
+            let cond = if signed { Cond::Overflow } else { Cond::Carry };
+            self.code(x86::setcc(cond, &Operand::byte(ACC)))?;
+        } else {
+            // The operand's register is free once the operation has read it.
+            self.code(x86::mov(&other, &wide))?;
+            self.canonical(&ty)?;
+            self.code(x86::cmp(&wide, &other))?;
+            self.code(x86::setcc(Cond::NotZero, &Operand::byte(ACC)))?;
+        }
+        self.code(x86::movzx(&Operand::qword(ACC), &Operand::byte(ACC), Size::Byte))?;
+        self.store(ir.a, ACC)
+    }
+
     /// `Un`: the negation, the logical not or the bitwise complement.
     fn unary(&mut self, ir: Ir, ty: &Type) -> Done<()> {
         match unary_of(ir) {
@@ -1389,12 +1436,20 @@ impl<'u, 'o> Emitter<'u, 'o> {
         let Some(op) = Machine::from_bits(ir.bits) else {
             return Err(EmitError::Missing(format!("a machine operation {}", ir.bits)));
         };
+        // A trap and a fence take no operand: nothing is read before the match.
+        if let Machine::Trap = op {
+            return self.code(Ok(x86::ud2()));
+        }
+        if let Machine::Fence = op {
+            return self.code(Ok(x86::mfence()));
+        }
         let operand = self.type_of(ir.b);
         let bits = operand.size * 8;
         let ty = self.ty(ir.ty);
         let q = |reg: Reg| Operand::qword(reg);
         match op {
-            Machine::Trap => self.code(Ok(x86::ud2())),
+            // Handled above: neither reads an operand.
+            Machine::Trap | Machine::Fence => Ok(()),
             Machine::Fabs => {
                 // The sign bit cleared.
                 self.load_float(ir.b, &operand)?;

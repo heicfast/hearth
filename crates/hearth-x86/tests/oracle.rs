@@ -514,6 +514,7 @@ fn the_stack_the_calls_and_the_jumps_match_gnu_as() {
         ("leave", hearth_x86::leave()),
         ("nop", hearth_x86::nop()),
         ("ud2", hearth_x86::ud2()),
+        ("mfence", hearth_x86::mfence()),
         ("int3", hearth_x86::int3()),
         ("cld", hearth_x86::clear_direction()),
         ("std", hearth_x86::set_direction()),

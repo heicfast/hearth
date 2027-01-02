@@ -181,6 +181,9 @@ pub enum BodyErrorKind {
     OutOfStorage,
     /// An `asm` qualifier written twice.
     DuplicateAsmQualifier,
+    /// A function defined inside a function: GNU C's nested functions, which the
+    /// reader does not take.
+    FunctionDefinition,
 }
 
 /// An entry of a body's scope log: a name and what the block open where it was
@@ -618,6 +621,7 @@ impl BodyError {
             7 => BodyErrorKind::TooDeep,
             8 => BodyErrorKind::OutOfStorage,
             9 => BodyErrorKind::DuplicateAsmQualifier,
+            10 => BodyErrorKind::FunctionDefinition,
             _ => return None,
         };
         Some(BodyError { kind, at })
@@ -637,6 +641,7 @@ impl BodyErrorKind {
             BodyErrorKind::TooDeep => 7,
             BodyErrorKind::OutOfStorage => 8,
             BodyErrorKind::DuplicateAsmQualifier => 9,
+            BodyErrorKind::FunctionDefinition => 10,
         }
     }
 }
@@ -764,7 +769,13 @@ impl<'c, C: Context> Parser<'c, C> {
         let mut declarations = declare::Parser::new(&mut *self.context, declare::Span { start: self.at, end });
         let found = declarations.declaration();
         self.at = declarations.position();
-        found.map_err(|found| self.error(BodyErrorKind::Declaration(found.kind), found.at))
+        let found = found.map_err(|found| self.error(BodyErrorKind::Declaration(found.kind), found.at))?;
+        // A function defined in the body — GNU C's nested function — would else
+        // read as a declaration whose body nothing binds.
+        if found.kind == declare::DeclarationKind::Function {
+            return Err(self.error(BodyErrorKind::FunctionDefinition, found.body));
+        }
+        Ok(found)
     }
 
     /// A compound statement at the parser's position.

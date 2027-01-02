@@ -167,6 +167,14 @@ pub fn allocate(
                 Some(Binary::Shl | Binary::Shr) => shifts.push(at),
                 _ => {}
             },
+            // The unsigned multiplication of eight bytes takes `%rax` and `%rdx`, as
+            // a division does.
+            Op::Checked => {
+                let ty = type_of(ir[at].ty);
+                if ir[at].operation() == Some(Binary::Mul) && !ty.is_signed() && ty.size == 8 {
+                    divisions.push(at);
+                }
+            }
             _ => {}
         }
         if let Some(defined) = defines(ir[at]) {
@@ -364,10 +372,16 @@ fn reads<M: FnMut(VReg) -> Result<(), Error>>(
     // An operand the instruction has not is not read.
     let mut read = |register: VReg| if register == NO_REG { Ok(()) } else { read(register) };
     match record.op {
-        Op::Load | Op::Un | Op::Convert | Op::Reinterpret | Op::Copy | Op::VaArg | Op::Alloca | Op::Machine => {
-            read(record.b)?
-        }
-        Op::Bin | Op::Fbin | Op::Cmp => {
+        Op::Load
+        | Op::Un
+        | Op::Convert
+        | Op::Reinterpret
+        | Op::Copy
+        | Op::Object
+        | Op::VaArg
+        | Op::Alloca
+        | Op::Machine => read(record.b)?,
+        Op::Bin | Op::Fbin | Op::Cmp | Op::Checked => {
             read(record.b)?;
             read(record.c)?;
         }
@@ -498,7 +512,7 @@ pub fn operands(
 /// symbol's, a string constant's, or the storage an alloca took — whatever the type the
 /// instruction gives it.
 pub fn addresses(op: Op) -> bool {
-    matches!(op, Op::Local | Op::Temp | Op::Symbol | Op::String | Op::Alloca)
+    matches!(op, Op::Local | Op::Temp | Op::Symbol | Op::String | Op::Alloca | Op::Object)
 }
 
 /// The register the instruction defines, when it defines one: its `a`, unless `a`

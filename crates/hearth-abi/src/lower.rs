@@ -19,7 +19,7 @@ use crate::expr::{self, Args, Assign, Binary, Convert, Expr, NO_ARG, Unary};
 use crate::fold::{self, Constant};
 use crate::ir::{self, Ir, IrArg, IrAsm, Label, NO_LABEL, NO_REG, Op, VReg};
 use crate::pp::expand::name_hash;
-use crate::sema::{self, BINDING_FLAGS, ENUMERATOR, NO_BINDING, STATIC_OBJECT};
+use crate::sema::{self, BINDING_FLAGS, ENUMERATOR, FUNCTION_NAME, NO_BINDING, PARAMETER, STATIC_OBJECT};
 use crate::types::{self, Member, NO_NAME, NO_TYPE, Type, TypeId, TypeKind, VARIABLE_SIZE};
 
 /// The tables the lowering reads, the typed tree's, and writes its records to.
@@ -83,6 +83,10 @@ struct Place {
     /// A bit-field's offset in bits from the unit's start and its width; the unit's
     /// type is `ty`.
     bit_field: Option<(u8, u8)>,
+    /// Whether the address record is an object's own, typed `ty`: a declared object's,
+    /// a string constant's, a temporary's. Else it is computed as a pointer — a
+    /// member's, an element's, a `*p`'s — and the object there is [`Lower::object`]'s.
+    whole: bool,
 }
 
 /// An aggregate a braced initializer's items fill in order: its address, its type, and
@@ -450,6 +454,20 @@ impl<'t, T: Context> Lower<'t, T> {
 }
 
 /// Lowers the body `body`, a compound statement, to its IR in the tables.
+/// The checked arithmetic builtin of the hashed `name`: the operation it does, or
+/// [`None`] for any other name.
+fn checked(name: u64) -> Option<Binary> {
+    use crate::pp::expand::name_hash;
+    [
+        (name_hash(b"__builtin_add_overflow"), Binary::Add),
+        (name_hash(b"__builtin_sub_overflow"), Binary::Sub),
+        (name_hash(b"__builtin_mul_overflow"), Binary::Mul),
+    ]
+    .into_iter()
+    .find(|(known, _)| *known == name)
+    .map(|(_, operation)| operation)
+}
+
 pub fn lower<T: Context>(tables: &mut T, body: u32) -> Lowered<()> {
     let statements = tables.stmt_count();
     let mut lowering = Lower::new(tables, statements);
@@ -845,7 +863,7 @@ impl<T: Context> Lower<'_, T> {
             }
             if !typedef && !stored && init.initializer != NO_NODE {
                 let address = self.emit(Ir::new(Op::Local, ty).with(u64::from(at)))?;
-                self.initialize(Place { address, ty, bit_field: None }, init.initializer)?;
+                self.initialize(Place { address, ty, bit_field: None, whole: true }, init.initializer)?;
             }
         }
         Ok(())
@@ -1146,9 +1164,16 @@ impl<T: Context> Lower<'_, T> {
         let ty = typed.ty;
         match typed.node {
             Expr::Convert(Convert::Lvalue, operand) => {
+                // A value that is no lvalue but has a qualified type — a cast to
+                // `const int` or to `const char * const`, a call of a function
+                // returning one — has the operand's value: nothing is read, the
+                // qualifiers only named the type.
+                if !self.tables.typed(operand).lvalue {
+                    return self.value(operand);
+                }
                 let place = self.place(operand)?;
                 if self.in_memory(ty) {
-                    return Ok(place.address);
+                    return self.object(place);
                 }
                 self.load(place)
             }
@@ -1240,7 +1265,7 @@ impl<T: Context> Lower<'_, T> {
             Expr::Cond(condition, then, otherwise) => self.conditional(condition, then, otherwise, ty),
             Expr::Index(..) | Expr::Member(..) | Expr::Unary(Unary::Deref, _) => {
                 let place = self.place(node)?;
-                if self.in_memory(ty) { Ok(place.address) } else { self.load(place) }
+                if self.in_memory(ty) { self.object(place) } else { self.load(place) }
             }
             Expr::Cast(_, _, operand) => self.converted(operand, ty),
             Expr::SizeofExpr(operand) => self.bytes_value(self.tables.typed(operand).ty),
@@ -1274,7 +1299,7 @@ impl<T: Context> Lower<'_, T> {
                 // An unnamed object: a temporary initialized as a declared one is.
                 let initializer = typed.binding & !BINDING_FLAGS;
                 let address = self.temp(ty)?;
-                self.initialize(Place { address, ty, bit_field: None }, initializer)?;
+                self.initialize(Place { address, ty, bit_field: None, whole: true }, initializer)?;
                 Ok(address)
             }
             Expr::StmtExpr(..) => self.statement_expression(typed.block),
@@ -1332,7 +1357,19 @@ impl<T: Context> Lower<'_, T> {
         if typed.lvalue && !self.in_memory(ty) && self.ty(self.bare(ty)).kind != TypeKind::Function {
             return self.load(place);
         }
-        Ok(place.address)
+        if self.in_memory(ty) { self.object(place) } else { Ok(place.address) }
+    }
+
+    /// The value of the object in memory at `place`: its address, as a record of the
+    /// object's type. The place's own address record is one when it names an object
+    /// whole ([`Place::whole`]); a member's or an element's address is computed as a
+    /// pointer, and becomes an [`Op::Object`] record, which tells a call or a store
+    /// to pass or copy the bytes there.
+    fn object(&mut self, place: Place) -> Lowered<VReg> {
+        if place.whole {
+            return Ok(place.address);
+        }
+        self.emit(Ir::new(Op::Object, place.ty).over(place.address, NO_REG))
     }
 
     /// The value of the typed node `node` converted to the type `ty`, when the types
@@ -1355,9 +1392,9 @@ impl<T: Context> Lower<'_, T> {
             Expr::Str(tokens) => {
                 let constant = self.tables.string_constant(tokens).ok_or(LowerError::OutOfStorage)?;
                 let address = self.emit(Ir::new(Op::String, typed.ty).with(u64::from(constant)))?;
-                Ok(Place { address, ty: typed.ty, bit_field: None })
+                Ok(Place { address, ty: typed.ty, bit_field: None, whole: true })
             }
-            Expr::Compound(..) => Ok(Place { address: self.value(node)?, ty: typed.ty, bit_field: None }),
+            Expr::Compound(..) => Ok(Place { address: self.value(node)?, ty: typed.ty, bit_field: None, whole: true }),
             _ => self.place_of(typed),
         }
     }
@@ -1375,16 +1412,23 @@ impl<T: Context> Lower<'_, T> {
                     // keep the identifier.
                     let declarator = binding & !BINDING_FLAGS;
                     self.emit(Ir::new(Op::Symbol, ty).over(NO_REG, declarator).with(Self::name_of(typed)))?
+                } else if binding != NO_BINDING && binding & FUNCTION_NAME != 0 {
+                    // The enclosing function's name, `__func__`: a string constant of
+                    // the unit, its index in the binding.
+                    self.emit(Ir::new(Op::String, ty).with(u64::from(binding & !BINDING_FLAGS)))?
                 } else if binding != NO_BINDING {
-                    self.emit(Ir::new(Op::Local, ty).with(u64::from(binding & !BINDING_FLAGS)))?
+                    // A parameter keeps its flag: its index is the parameter table's,
+                    // which a declarator's index of the body may equal.
+                    let index = if binding & PARAMETER != 0 { binding } else { binding & !BINDING_FLAGS };
+                    self.emit(Ir::new(Op::Local, ty).with(u64::from(index)))?
                 } else {
                     self.emit(Ir::new(Op::Symbol, ty).with(Self::name_of(typed)))?
                 };
-                Ok(Place { address, ty, bit_field: None })
+                Ok(Place { address, ty, bit_field: None, whole: true })
             }
             Expr::Unary(Unary::Deref, pointer) => {
                 let address = self.value(pointer)?;
-                Ok(Place { address, ty, bit_field: None })
+                Ok(Place { address, ty, bit_field: None, whole: false })
             }
             Expr::Index(object, index) => {
                 let base = self.value(object)?;
@@ -1402,9 +1446,10 @@ impl<T: Context> Lower<'_, T> {
                         address: self.binary(Binary::Add, base, bytes, self.address())?,
                         ty,
                         bit_field: None,
+                        whole: false,
                     });
                 }
-                Ok(Place { address: self.scaled(base, index, index_ty, size)?, ty, bit_field: None })
+                Ok(Place { address: self.scaled(base, index, index_ty, size)?, ty, bit_field: None, whole: false })
             }
             Expr::Member(object, name, arrow) => {
                 // Through a pointer, the members are the pointed-to type's.
@@ -1412,7 +1457,15 @@ impl<T: Context> Lower<'_, T> {
                 // The pointer's target may be qualified (`p->a` of a `const S *`): its
                 // members are the type's without the qualifiers.
                 let record = if arrow { self.ty(self.bare(pointed.target)) } else { pointed };
-                let base = if arrow { self.value(object)? } else { self.place(object)?.address };
+                // A value of a structure type that is no lvalue — a cast to the type,
+                // GNU C — is the address of its bytes.
+                let base = if arrow {
+                    self.value(object)?
+                } else if self.tables.typed(object).lvalue {
+                    self.place(object)?.address
+                } else {
+                    self.value(object)?
+                };
                 let members = self.tables.members(record.record, record.record_len);
                 let member = members
                     .iter()
@@ -1421,7 +1474,21 @@ impl<T: Context> Lower<'_, T> {
                     .ok_or(LowerError::Unsupported("a member the type has not"))?;
                 self.member_place(base, member)
             }
-            _ => Err(LowerError::Unsupported("a place")),
+            _ => Err(LowerError::Unsupported(match typed.node {
+                Expr::Call(..) => "a call's value as a place",
+                Expr::Cond(..) => "a conditional as a place",
+                Expr::Convert(..) => "a converted value as a place",
+                Expr::Cast(..) => "a cast as a place",
+                Expr::Assign(..) => "an assignment as a place",
+                Expr::VaArg(..) => "va_arg as a place",
+                Expr::StmtExpr(..) => "a statement expression as a place",
+                Expr::SizeofExpr(..)
+                | Expr::AlignofExpr(..)
+                | Expr::SizeofType(..)
+                | Expr::AlignofType(..)
+                | Expr::Offsetof(..) => "a constant as a place",
+                _ => "a place",
+            })),
         }
     }
 
@@ -1432,7 +1499,12 @@ impl<T: Context> Lower<'_, T> {
     /// structure's may, is not lowered.
     fn member_place(&mut self, base: VReg, member: Member) -> Lowered<Place> {
         if member.bit_width == 0 {
-            return Ok(Place { address: self.offset(base, u64::from(member.offset))?, ty: member.ty, bit_field: None });
+            return Ok(Place {
+                address: self.offset(base, u64::from(member.offset))?,
+                ty: member.ty,
+                bit_field: None,
+                whole: false,
+            });
         }
         let unit = self.ty(self.bare(member.ty)).size;
         let start = u64::from(member.offset) * 8 + u64::from(member.bit_offset);
@@ -1442,7 +1514,7 @@ impl<T: Context> Lower<'_, T> {
         }
         let address = self.offset(base, unit_start)?;
         let within = (start - unit_start * 8) as u8;
-        Ok(Place { address, ty: member.ty, bit_field: Some((within, member.bit_width)) })
+        Ok(Place { address, ty: member.ty, bit_field: Some((within, member.bit_width)), whole: false })
     }
 
     fn load(&mut self, place: Place) -> Lowered<VReg> {
@@ -1644,6 +1716,116 @@ impl<T: Context> Lower<'_, T> {
     /// from the typed argument `first`; the result is of the type `ty`, in a temporary
     /// The call of the builtin `builtin` with the arguments linked from `first`, of
     /// the result type `ty`.
+    /// A checked arithmetic builtin's call — `__builtin_add_overflow(a, b, &r)`,
+    /// `__builtin_sub_overflow` and `__builtin_mul_overflow` — as GCC defines it: the
+    /// operands are converted to the result object's type where the conversion loses
+    /// nothing (an operand the type cannot hold is refused), the operation is done at
+    /// the type's width, `r` receives its wrapped result and the call yields 1 when
+    /// the operation overflowed, else 0.
+    fn checked(&mut self, operation: Binary, first: u32, _ty: TypeId) -> Lowered<VReg> {
+        let mut arguments = [NO_REG; 3];
+        let (mut at, mut count) = (first, 0usize);
+        while at != NO_REG && count < arguments.len() {
+            let arg = self.tables.typed_arg(at);
+            arguments[count] = arg.expr;
+            count += 1;
+            at = arg.next;
+        }
+        let [left, right, result] = arguments;
+        let pointer = self.tables.typed(result).ty;
+        let target = self.bare(self.ty(self.bare(pointer)).target);
+        let target_ty = self.ty(target);
+        let converted = |this: &mut Self, operand: VReg| -> Lowered<VReg> {
+            let operand_ty = this.ty(this.bare(this.tables.typed(operand).ty));
+            // The conversion loses nothing when both are integers of one signedness
+            // and the operand's type is the result's or narrower, or when the
+            // operand's is unsigned, the result's signed and the operand's narrower.
+            let keeps = operand_ty.is_integer()
+                && target_ty.is_integer()
+                && (operand_ty.is_signed() == target_ty.is_signed() && operand_ty.size <= target_ty.size
+                    || !operand_ty.is_signed() && target_ty.is_signed() && operand_ty.size < target_ty.size);
+            if !keeps {
+                return Err(LowerError::Unsupported("a checked operation an operand's value does not fit"));
+            }
+            this.converted(operand, target)
+        };
+        let a = converted(self, left)?;
+        let b = converted(self, right)?;
+        let address = self.value(result)?;
+        let wrapped = self.emit(Ir::new(Op::Bin, target).over(a, b).with(ir::binary(operation)))?;
+        self.emit_into(Ir::new(Op::Store, target).into(wrapped).over(address, NO_REG))?;
+        self.emit(Ir::new(Op::Checked, target).over(a, b).with(ir::binary(operation)))
+    }
+
+    /// An atomic builtin's call, by the x86-64 memory model: a load of a scalar of
+    /// eight bytes or less is a load, which the processor keeps sequentially
+    /// consistent; a store is one, followed by a full barrier when the order is the
+    /// sequential one; a fence is a full barrier. A read-modify-write — an exchange,
+    /// a fetch, a compare and exchange — is refused until its locked instruction is
+    /// written: a plain call would be a function nothing defines.
+    fn atomic(&mut self, atomic: crate::sema::Atomic, first: u32, ty: TypeId) -> Lowered<VReg> {
+        use crate::sema::AtomicResult;
+        let mut arguments = [NO_REG; 3];
+        let (mut at, mut count) = (first, 0usize);
+        while at != NO_REG && count < arguments.len() {
+            let arg = self.tables.typed_arg(at);
+            arguments[count] = arg.expr;
+            count += 1;
+            at = arg.next;
+        }
+        // `__ATOMIC_SEQ_CST`.
+        const SEQ_CST: u64 = 5;
+        let fence = || Ir::new(Op::Machine, ty).with(ir::machine(ir::Machine::Fence));
+        match atomic.result {
+            AtomicResult::Fence => self.emit(fence()),
+            AtomicResult::None => {
+                // `__atomic_store_n(pointer, value, order)`: the value as the object's type.
+                let [pointer, value, order] = arguments;
+                let pointee = self.ty(self.bare(self.tables.typed(pointer).ty)).target;
+                let size = self.ty(self.bare(pointee)).size;
+                if !matches!(size, 1 | 2 | 4 | 8) {
+                    return Err(LowerError::Unsupported("an atomic object of this size"));
+                }
+                let address = self.value(pointer)?;
+                let value = self.converted(value, pointee)?;
+                self.emit_into(Ir::new(Op::Store, pointee).into(value).over(address, NO_REG))?;
+                // The sequential order's store is a store and a full barrier.
+                if self.constant_value(order)? == SEQ_CST {
+                    return self.emit(fence());
+                }
+                Ok(value)
+            }
+            AtomicResult::Pointed | AtomicResult::Bool => {
+                // `__atomic_load_n(pointer, order)`.
+                if atomic.result != AtomicResult::Pointed || !atomic.order || count != 2 {
+                    return Err(LowerError::Unsupported("an atomic read-modify-write"));
+                }
+                let size = self.ty(self.bare(ty)).size;
+                if !matches!(size, 1 | 2 | 4 | 8) {
+                    return Err(LowerError::Unsupported("an atomic object of this size"));
+                }
+                let [pointer, ..] = arguments;
+                let address = self.value(pointer)?;
+                self.emit(Ir::new(Op::Load, ty).over(address, NO_REG))
+            }
+        }
+    }
+
+    /// The value of the typed node `node`, an integer constant expression under its
+    /// conversions.
+    fn constant_value(&mut self, mut node: VReg) -> Lowered<u64> {
+        loop {
+            match self.tables.typed(node).node {
+                Expr::Convert(_, inner) => node = inner,
+                Expr::Int(..) => break,
+                _ => return Err(LowerError::NotConstant),
+            }
+        }
+        let from = self.from(node);
+        let value = expr::evaluate(&mut *self.tables, from).map_err(|_| LowerError::NotConstant)?;
+        Ok(value.bits)
+    }
+
     fn builtin(&mut self, builtin: crate::builtins::Builtin, first: u32, ty: TypeId) -> Lowered<VReg> {
         use crate::builtins::Builtin;
         let mut arguments = [NO_REG; 3];
@@ -1763,6 +1945,16 @@ impl<T: Context> Lower<'_, T> {
             && let Some(builtin) = crate::builtins::builtin(name)
         {
             return self.builtin(builtin, first, ty);
+        }
+        if let Expr::Ident(name) = designator
+            && let Some(atomic) = crate::sema::atomic(name)
+        {
+            return self.atomic(atomic, first, ty);
+        }
+        if let Expr::Ident(name) = designator
+            && let Some(operation) = checked(name)
+        {
+            return self.checked(operation, first, ty);
         }
         let callee = self.value(callee)?;
         let (mut last, mut first_arg) = (NO_REG, NO_REG);

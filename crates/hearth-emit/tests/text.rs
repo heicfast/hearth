@@ -316,6 +316,7 @@ fn lowered(source: &'static str) -> Lowered {
         let name = unit.records.declarators[init.declarator as usize].name;
         let function = unit.symbol(name).map(|symbol| symbol.ty).unwrap_or(NO_TYPE);
         let body = unit.read_body(open, close).expect("the body reads");
+        unit.typing = which as u32;
         unit.type_body(function, body).unwrap_or_else(|error| panic!("{source}: {error:?}"));
         unit.ir.clear();
         unit.ir_args.clear();

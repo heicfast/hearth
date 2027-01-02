@@ -937,9 +937,12 @@ impl Base {
     /// keeps, which are values and not indices.
     fn binding(&self, binding: u32, node: hearth_abi::expr::Expr) -> u32 {
         use hearth_abi::expr::Expr;
-        use hearth_abi::sema::{BINDING_FLAGS, ENUMERATOR, INITIALIZER, NO_BINDING, PARAMETER, STATIC_OBJECT};
+        use hearth_abi::sema::{
+            BINDING_FLAGS, ENUMERATOR, FUNCTION_NAME, INITIALIZER, NO_BINDING, PARAMETER, STATIC_OBJECT,
+        };
         let value = matches!(node, Expr::Offsetof(..) | Expr::SizeofType(..) | Expr::AlignofType(..));
-        if binding == NO_BINDING || binding & PARAMETER != 0 || value {
+        // A string constant's index is the unit's own numbering.
+        if binding == NO_BINDING || binding & PARAMETER != 0 || binding & FUNCTION_NAME != 0 || value {
             return binding;
         }
         let (table, tag) = if binding & ENUMERATOR != 0 {

@@ -439,19 +439,19 @@ impl hearth_abi::lower::Context for Unit<'_> {
                 }
             }
         }
-        bytes.push(0);
-        let found = match self.strings.iter().position(|found| *found == bytes) {
-            Some(found) => found,
-            None => {
-                self.strings.push(bytes);
-                self.strings.len() - 1
-            }
-        };
-        Some(found as u32)
+        self.add_string(bytes)
     }
 }
 
 impl hearth_abi::sema::Context for Unit<'_> {
+    fn function_string(&mut self) -> Option<hearth_abi::sema::FunctionString> {
+        let (name, _) = self.current_function()?;
+        let spelling = self.text(name);
+        let len = u32::try_from(spelling.len()).ok()?;
+        let index = self.add_string(spelling.to_vec())?;
+        Some(hearth_abi::sema::FunctionString { len, index })
+    }
+
     fn implicit_functions(&self) -> bool {
         self.implicit_functions
     }
@@ -662,7 +662,8 @@ impl<'a> Unit<'a> {
     }
 
     /// Types the body `body` of the function of type `function`
-    /// ([`hearth_abi::sema::type_body`]) into the unit's typed tree.
+    /// ([`hearth_abi::sema::type_body`]) into the unit's typed tree. The declaration
+    /// [`Unit::typing`] names the function, which `__func__` reads.
     pub fn type_body(&mut self, function: TypeId, body: u32) -> Result<(), hearth_abi::sema::SemaError> {
         self.typed.clear();
         self.typed_from.clear();
@@ -728,6 +729,10 @@ impl<'a> Unit<'a> {
             let spelling = unit_spelling(tokens, sources, arena, token);
             unit.spellings.entry(name_hash(spelling)).or_insert(spelling);
         }
+        // The built-in typedefs are named by no token of the unit, and are spelled too.
+        for name in GCC_TYPEDEFS {
+            unit.spellings.entry(name_hash(name.as_bytes())).or_insert(name.as_bytes());
+        }
         unit.bound = GCC_TYPEDEFS.iter().map(|name| (name_hash(name.as_bytes()), u32::MAX)).collect();
         unit
     }
@@ -740,6 +745,30 @@ impl<'a> Unit<'a> {
     /// The text of the name `name`, as first written in the unit.
     pub fn text(&self, name: u64) -> &'a [u8] {
         self.spellings[&name]
+    }
+
+    /// The name and the type of the function whose body the unit is typing, the
+    /// declaration `typing` names.
+    fn current_function(&self) -> Option<(u64, TypeId)> {
+        let declaration = *self.records.declarations.get(self.typing as usize)?;
+        let init = self.records.init_declarators[declaration.declarators.start as usize];
+        let name = self.records.declarators[init.declarator as usize].name;
+        let ty = <Self as hearth_abi::bind::Tables>::symbol(self, name)?.ty;
+        Some((name, ty))
+    }
+
+    /// Keeps the string constant `bytes` — its zero appended — among the unit's unless
+    /// one equal is there; its index, [`None`] when it does not fit one.
+    pub fn add_string(&mut self, mut bytes: Vec<u8>) -> Option<u32> {
+        bytes.push(0);
+        let found = match self.strings.iter().position(|found| *found == bytes) {
+            Some(found) => found,
+            None => {
+                self.strings.push(bytes);
+                self.strings.len() - 1
+            }
+        };
+        u32::try_from(found).ok()
     }
 
     /// Reads the declarations of the unit: every declaration in order of position with

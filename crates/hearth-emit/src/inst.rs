@@ -175,6 +175,11 @@ pub enum Op {
     Ret,
     /// `ud2`: the trap.
     Ud2,
+    /// `MFENCE`: a full memory barrier, of no operand.
+    Mfence,
+    /// `MUL`: the unsigned multiplication of `%rax` by the operand, the high half in
+    /// `%rdx`, the flags set when it is not zero.
+    Mul,
     /// A scalar value of `precision` moved, added, subtracted, multiplied or divided.
     MoveF(Precision),
     AddF(Precision),
@@ -349,6 +354,8 @@ fn mnemonic(inst: &Inst) -> String {
         Op::Setcc(cond) => format!("set{}", cond.name()),
         Op::Ret => "retq".to_string(),
         Op::Ud2 => "ud2".to_string(),
+        Op::Mfence => "mfence".to_string(),
+        Op::Mul => "mul".to_string(),
         Op::MoveF(precision) => format!("mov{}", scalar(precision)),
         Op::AddF(precision) => format!("add{}", scalar(precision)),
         Op::SubF(precision) => format!("sub{}", scalar(precision)),

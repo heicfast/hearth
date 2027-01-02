@@ -1016,6 +1016,12 @@ impl sema::Context for Reading<'_> {
         None
     }
 
+    // The device reads a body without the unit's strings: `__func__` is undeclared
+    // to its reading, and the host reads the body again (as `Reading::fault` says).
+    fn function_string(&mut self) -> Option<sema::FunctionString> {
+        None
+    }
+
     fn set_initializer_types(&mut self, initializer: u32, args: expr::Args) {
         let (records, _) = self.tables.unit_part::<Initializer>(Records::Initializers);
         self.tables.set(Records::InitializerTypes, initializer - records, args);

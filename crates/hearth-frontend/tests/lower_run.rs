@@ -69,8 +69,9 @@ struct Machine<'u> {
     slots: HashMap<u32, u64>,
     /// The static objects by name hash.
     statics: HashMap<u64, u64>,
-    /// The string constants by number.
-    strings: HashMap<u32, u64>,
+    /// The string constants by table and number: the bodies' literals, then the
+    /// static initializers'.
+    strings: HashMap<(bool, u32), u64>,
     /// The storage the open block's [`Op::Alloca`]s took.
     taken: Vec<(u32, u64)>,
     params: Vec<i64>,
@@ -119,6 +120,63 @@ impl<'u> Machine<'u> {
             params: params.to_vec(),
             param_base,
         }
+    }
+
+    /// The address of the string constant `index` of the unit: allocated where the
+    /// machine first names it, its bytes copied. The strings of the bodies' literals
+    /// and those of the static initializers are two tables.
+    fn string_address(&mut self, initializer: bool, index: u32) -> u64 {
+        let key = (initializer, index);
+        if let Some(address) = self.strings.get(&key) {
+            return *address;
+        }
+        let bytes = if initializer {
+            self.unit.static_data.strings[index as usize].clone()
+        } else {
+            self.unit.strings[index as usize].clone()
+        };
+        let address = self.alloc(bytes.len());
+        self.memory[address as usize..address as usize + bytes.len()].copy_from_slice(&bytes);
+        self.strings.insert(key, address);
+        address
+    }
+
+    /// The address of the static object of the body `declarator` declares, or of the
+    /// unit's `name` when it is [`None`]: allocated where the machine first names it,
+    /// its image copied and the addresses its relocations name written — a string's,
+    /// as the machine places it, or another object's; a function's is zero.
+    fn static_object(&mut self, declarator: Option<u32>, name: u64) -> u64 {
+        let key = declarator.map_or(name, u64::from);
+        if let Some(address) = self.statics.get(&key) {
+            return *address;
+        }
+        let object = self
+            .unit
+            .block_objects
+            .iter()
+            .find(|object| declarator.map_or(object.name == name, |declarator| object.declarator == declarator));
+        let size = object.map_or(8, |object| object.image.len());
+        let address = self.alloc(size);
+        // Placed before its relocations are followed: an object may name itself.
+        self.statics.insert(key, address);
+        if let Some(object) = object {
+            let (image, relocations) = (object.image.clone(), object.relocations.clone());
+            self.memory[address as usize..address as usize + image.len()].copy_from_slice(&image);
+            for relocation in relocations {
+                let target = match relocation.target {
+                    hearth_abi::init::Target::String(index) => self.string_address(true, index),
+                    hearth_abi::init::Target::Symbol(name) => match self.unit.symbol(name) {
+                        Some(symbol) if symbol.kind == hearth_abi::bind::SymbolKind::Function => 0,
+                        Some(_) => self.static_object(None, name),
+                        None => panic!("a symbol the unit has: {:#x}", name),
+                    },
+                };
+                let at = address as usize + relocation.offset as usize;
+                let word = target.wrapping_add(relocation.addend as u64).to_le_bytes();
+                self.memory[at..at + 8].copy_from_slice(&word);
+            }
+        }
+        address
     }
 
     fn ty(&self, id: TypeId) -> Type {
@@ -185,7 +243,10 @@ impl<'u> Machine<'u> {
                 _ => panic!("a pointer operation {op:?}"),
             };
         }
-        let (a, b) = (self.number(left, ty), self.number(right, ty));
+        // The operands' values exactly, in 128 bits: a 64-bit integer's does not fit
+        // a double, which would round the large ones.
+        let exact = |r: u64| if signed(t.kind) { r as i64 as i128 } else { r as i128 };
+        let (a, b) = (exact(left), exact(right));
         let width = (t.size * 8) as u32;
         // The bitwise operations and the shifts work on the bits as they stand, which
         // a floating number of 2^64 does not hold.
@@ -193,23 +254,23 @@ impl<'u> Machine<'u> {
         let raw = |r: u64| (r as u128 & mask) as i128;
         let (x, y) = (raw(left), raw(right));
         let result: i128 = match op {
-            Binary::Mul => a as i128 * b as i128,
+            Binary::Mul => a * b,
             Binary::Div => {
-                if b == 0.0 {
+                if b == 0 {
                     panic!("a division by zero");
                 }
-                a as i128 / b as i128
+                a / b
             }
             Binary::Rem => {
-                if b == 0.0 {
+                if b == 0 {
                     panic!("a remainder by zero");
                 }
-                a as i128 % b as i128
+                a % b
             }
-            Binary::Add => a as i128 + b as i128,
-            Binary::Sub => a as i128 - b as i128,
+            Binary::Add => a + b,
+            Binary::Sub => a - b,
             Binary::Shl => x << (y as u32 & (width - 1)),
-            Binary::Shr if signed(t.kind) => (a as i128) >> (y as u32 & (width - 1)),
+            Binary::Shr if signed(t.kind) => a >> (y as u32 & (width - 1)),
             Binary::Shr => ((x as u128) >> (y as u32 & (width - 1))) as i128,
             Binary::BitAnd => x & y,
             Binary::BitXor => x ^ y,
@@ -235,8 +296,9 @@ impl<'u> Machine<'u> {
                 Op::Const => self.regs[a] = ir.bits,
                 Op::Local => {
                     // The lowering names a parameter by its record in the parameter table, from the function's first.
-                    let binding = ir.bits as u32;
-                    let parameter = (self.param_base..self.param_base + self.params.len() as u32).contains(&binding);
+                    // A parameter's binding keeps its flag over the parameter table's index.
+                    let parameter = ir.bits as u32 & hearth_abi::sema::PARAMETER != 0;
+                    let binding = ir.bits as u32 & !hearth_abi::sema::PARAMETER;
                     let fresh = !self.slots.contains_key(&binding);
                     let size = self.size(ir.ty);
                     let entry = self.slots.get(&binding).copied().unwrap_or_else(|| {
@@ -271,30 +333,12 @@ impl<'u> Machine<'u> {
                     if function {
                         self.regs[a] = 0;
                     } else {
-                        let size = self.size(ir.ty);
-                        let key = body.map_or(ir.bits, u64::from);
-                        let entry = self.statics.get(&key).copied().unwrap_or_else(|| {
-                            let at = self.alloc(size);
-                            if let Some(object) = self.unit.block_objects.iter().find(|object| {
-                                body.map_or(object.name == ir.bits, |declarator| object.declarator == declarator)
-                            }) {
-                                let to = at as usize + object.image.len();
-                                self.memory[at as usize..to].copy_from_slice(&object.image);
-                            }
-                            self.statics.insert(key, at);
-                            at
-                        });
+                        let entry = self.static_object(body, ir.bits);
                         self.regs[a] = entry;
                     }
                 }
                 Op::String => {
-                    let entry = self.strings.get(&(ir.bits as u32)).copied().unwrap_or_else(|| {
-                        let bytes = self.unit.strings[ir.bits as usize].clone();
-                        let address = self.alloc(bytes.len());
-                        self.memory[address as usize..address as usize + bytes.len()].copy_from_slice(&bytes);
-                        self.strings.insert(ir.bits as u32, address);
-                        address
-                    });
+                    let entry = self.string_address(false, ir.bits as u32);
                     self.regs[a] = entry;
                 }
                 Op::Load => {
@@ -325,6 +369,28 @@ impl<'u> Machine<'u> {
                     } else {
                         result.to_bits()
                     };
+                }
+                Op::Checked => {
+                    // Whether the operation overflows the type's width: in 128 bits,
+                    // which every product of two 64-bit values fits.
+                    let ty = self.ty(ir.ty);
+                    let (b, c) = (self.reg(at, |ir| ir.b), self.reg(at, |ir| ir.c));
+                    let (signed, size) = (ty.is_signed(), ty.size);
+                    let (x, y) = if signed { (b as i64 as i128, c as i64 as i128) } else { (b as i128, c as i128) };
+                    let op = ir.operation().expect("a checked operation");
+                    let wide = match op {
+                        Binary::Add => x + y,
+                        Binary::Sub => x - y,
+                        Binary::Mul => x * y,
+                        _ => panic!("a checked operation"),
+                    };
+                    let bits = size as u32 * 8;
+                    let (low, high) = if signed {
+                        (-(1i128 << (bits - 1)), (1i128 << (bits - 1)) - 1)
+                    } else {
+                        (0, (1i128 << bits) - 1)
+                    };
+                    self.regs[a] = u64::from(!(low..=high).contains(&wide));
                 }
                 Op::Cmp => {
                     let (b, c) = (self.reg(at, |ir| ir.b), self.reg(at, |ir| ir.c));
@@ -380,10 +446,18 @@ impl<'u> Machine<'u> {
                 Op::Machine => {
                     // A builtin's operation, on the canonical bits of its operand.
                     use hearth_abi::ir::Machine;
+                    if Machine::from_bits(ir.bits) == Some(Machine::Fence) {
+                        // One thread: a barrier orders nothing it would not.
+                        self.regs[a] = 0;
+                        at += 1;
+                        continue;
+                    }
                     let value = self.reg(at, |ir| ir.b);
                     let width = (self.ty(self.defined[ir.b as usize].ty).size * 8) as u32;
                     self.regs[a] = match Machine::from_bits(ir.bits).expect("a machine operation") {
                         Machine::Trap => panic!("a trap"),
+                        // Handled above, before its operand is read.
+                        Machine::Fence => 0,
                         Machine::Bswap => match width {
                             16 => u64::from((value as u16).swap_bytes()),
                             32 => u64::from((value as u32).swap_bytes()),
@@ -432,7 +506,7 @@ impl<'u> Machine<'u> {
                         self.slots.remove(&declarator);
                     }
                 }
-                Op::Copy => self.regs[a] = self.reg(at, |ir| ir.b),
+                Op::Object | Op::Copy => self.regs[a] = self.reg(at, |ir| ir.b),
                 Op::Temp => self.regs[a] = self.alloc(ir.bits as usize),
             }
             at += 1;
