@@ -318,31 +318,29 @@ impl Context {
         self.enter("cuCtxSetLimit", |api| (api.ctx_set_limit(LIMIT_STACK_SIZE, bytes), ()))
     }
 
-    /// The most stack a thread may have on this device, in bytes. The driver tells the
-    /// maximum in no other way than by refusing a larger request, with
+    /// The most stack a thread may have on this device up to `up_to` bytes, which is
+    /// asked for first: a device that gives it has given all the kernel asked. The
+    /// driver tells a smaller maximum in no other way than by refusing a request, with
     /// `CUDA_ERROR_INVALID_VALUE` or, for a request it cannot back with memory, with
-    /// `CUDA_ERROR_OUT_OF_MEMORY`; so the sizes are doubled from the context's limit
-    /// until one is refused, and the largest taken is then found between the last taken
-    /// and the first refused. A refusal is the measurement; any other failure is
-    /// returned. The context's limit is left at the largest size taken.
-    pub fn largest_stack_size(&self) -> Result<usize> {
+    /// `CUDA_ERROR_OUT_OF_MEMORY`; when `up_to` is refused, the largest size taken is
+    /// found between the context's limit and it. A refusal is the measurement; any
+    /// other failure is returned. The context's limit is left at the largest size
+    /// taken. Nothing above `up_to` is ever asked for: the driver keeps the room a
+    /// larger limit takes, and the allocations after it fail.
+    pub fn largest_stack_size(&self, up_to: usize) -> Result<usize> {
         const INVALID_VALUE: i32 = 1;
         const OUT_OF_MEMORY: i32 = 2;
-        const MOST: usize = 1 << 26;
         let refused = |error: &Error| matches!(error, Error::Driver { code: INVALID_VALUE | OUT_OF_MEMORY, .. });
         let mut taken = self.stack_size()?.max(1024);
-        let mut refused_at = None;
-        while refused_at.is_none() && taken < MOST {
-            let next = taken * 2;
-            match self.set_stack_size(next) {
-                Ok(()) => taken = next,
-                Err(error) if refused(&error) => refused_at = Some(next),
-                Err(error) => return Err(error),
-            }
-        }
-        let Some(mut refused_at) = refused_at else {
+        if taken >= up_to {
             return Ok(taken);
-        };
+        }
+        match self.set_stack_size(up_to) {
+            Ok(()) => return Ok(up_to),
+            Err(error) if refused(&error) => {}
+            Err(error) => return Err(error),
+        }
+        let mut refused_at = up_to;
         while refused_at - taken > 1 {
             let middle = (taken + refused_at) / 2;
             match self.set_stack_size(middle) {

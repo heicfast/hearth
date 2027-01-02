@@ -672,7 +672,7 @@ pub struct GpuBodyReader {
 impl GpuBodyReader {
     pub fn new(context: &Arc<Context>, module: &Arc<Module>) -> hearth_gpu::Result<Self> {
         // The stack the device gives a thread bounds the depth it types to.
-        let largest_stack = context.largest_stack_size()?;
+        let largest_stack = context.largest_stack_size(BODY_STACK)?;
         context.set_stack_size(BODY_STACK.min(largest_stack))?;
         let stack = context.stack_size()?;
         let one = context.alloc::<PpToken>(1)?;

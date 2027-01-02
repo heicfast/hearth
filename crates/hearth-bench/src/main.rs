@@ -2355,7 +2355,7 @@ fn main() -> std::process::ExitCode {
             Err(error) => return failure(error),
         };
         let device = context.device();
-        let stack = match context.largest_stack_size() {
+        let stack = match context.largest_stack_size(hearth_frontend::body_gpu::BODY_STACK) {
             Ok(stack) => stack,
             Err(error) => return failure(error),
         };
@@ -2363,7 +2363,10 @@ fn main() -> std::process::ExitCode {
             format!("device {}: {}", device.ordinal(), device.name().unwrap_or_default()),
             format!("compute capability: {:?}", device.compute_capability().unwrap_or_default()),
             format!("multiprocessors: {}", device.multiprocessors().unwrap_or_default()),
-            format!("the most stack a thread may have: {stack} bytes"),
+            format!(
+                "the most stack a thread may have of the kernel's {:?} bytes asked: {stack} bytes",
+                hearth_frontend::body_gpu::BODY_STACK
+            ),
             format!("driver version: {}", device.driver().version().unwrap_or_default()),
             format!("kernel module: PTX for {}, {} bytes", hearth_gpu::TARGET_SM, hearth_gpu::DEVICE_PTX.len()),
         ] {
