@@ -54,10 +54,17 @@ class Kaggle:
         self.env = {"KAGGLE_API_TOKEN": token_for(account), "KAGGLE_CONFIG_DIR": str(workdir / "config"), "PATH": os.environ["PATH"]}
 
     def cli(self, *args: str) -> str:
+        result = self.try_cli(*args)
+        if isinstance(result, str):
+            fail(result)
+        return result.stdout
+
+    def try_cli(self, *args: str) -> subprocess.CompletedProcess[str] | str:
+        """The command's result, or what it printed when it failed."""
         result = subprocess.run([sys.executable, "-I", "-m", "kaggle", *args], env=self.env, capture_output=True, text=True)
         if result.returncode != 0:
-            fail(f"kaggle {' '.join(args)} failed:\n{result.stdout}\n{result.stderr}")
-        return result.stdout
+            return f"kaggle {' '.join(args)} failed:\n{result.stdout}\n{result.stderr}"
+        return result
 
     def username(self) -> str:
         rows = self.cli("kernels", "list", "--mine", "--page-size", "1", "--csv")
@@ -157,10 +164,11 @@ def wait_for_dataset(kaggle: "Kaggle", reference: str) -> None:
 QUEUE_LIMIT = 600
 
 
-def wait_for_kernel(kaggle: "Kaggle", kernel: str, deadline: float, republish: Callable[[], None] | None, clock=time.time, pause=time.sleep) -> tuple[str, int]:
+def wait_for_kernel(kaggle: "Kaggle", kernel: str, deadline: float, republish: Callable[[], bool] | None, clock=time.time, pause=time.sleep) -> tuple[str, int]:
     """Waits for the kernel `kernel`, an `owner/slug`, to finish within `deadline`: its
     last status, and how many pushes it took. A kernel queued for `QUEUE_LIMIT` seconds
-    is pushed again by `republish`; without one, the wait only waits."""
+    is pushed again by `republish`, which says whether the service took the push; without
+    one, the wait only waits."""
     status = ""
     pushes = 1
     queued_since = None
@@ -174,8 +182,12 @@ def wait_for_kernel(kaggle: "Kaggle", kernel: str, deadline: float, republish: C
         if status == "QUEUED":
             queued_since = clock() if queued_since is None else queued_since
             if republish is not None and clock() - queued_since > QUEUE_LIMIT:
-                republish()
-                pushes += 1
+                # A push the service refuses -- the account holds its two sessions
+                # already -- leaves the wait to go on: nothing else cancels a queue.
+                if republish():
+                    pushes += 1
+                else:
+                    print("the push of the queued kernel again was refused; waiting on", flush=True)
                 queued_since = None
         else:
             queued_since = None
@@ -274,12 +286,15 @@ def main() -> None:
         record_path.write_text(json.dumps(record, indent=1))
         remove_stale_datasets(kaggle, username, slug)
 
-        def republish() -> None:
-            print(kaggle.cli("kernels", "push", "-p", str(kernel_dir)).strip(), flush=True)
+        def republish() -> bool:
+            pushed = kaggle.try_cli("kernels", "push", "-p", str(kernel_dir))
+            print(pushed if isinstance(pushed, str) else pushed.stdout.strip(), flush=True)
+            return not isinstance(pushed, str)
 
         kaggle.cli("datasets", "create", "-p", str(dataset_dir), "--dir-mode", "zip")
         wait_for_dataset(kaggle, f"{username}/{slug}")
-        republish()
+        if not republish():
+            fail("the kernel was not pushed; nothing waits for it")
 
         deadline = time.time() + args.timeout_min * 60
         status, pushes = wait_for_kernel(kaggle, kernel, deadline, republish)

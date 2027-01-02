@@ -367,11 +367,35 @@ class SnapshotAmalgamation(unittest.TestCase):
             now[0] += seconds
 
         with contextlib.redirect_stdout(io.StringIO()):
-            republish = lambda: pushes.append("push")
+            republish = lambda: pushes.append("push") or True
             status, count = self.runner.wait_for_kernel(Kaggle(), "user/slug", now[0] + 3600, republish, clock=lambda: now[0], pause=pause)
         self.assertEqual((status, count), ("COMPLETE", 2))
         self.assertEqual(pushes, ["push"])
         self.assertEqual([words[2] for words in asked], ["user/slug"] * 26)
+
+    def test_a_push_the_service_refuses_leaves_the_wait_to_go_on(self):
+        """Two sessions held already: the push is refused, and the queued kernel is waited for."""
+        now = [1000.0]
+        statuses = iter(["QUEUED"] * 80 + ["COMPLETE"])
+        pushes = []
+
+        class Kaggle:
+            def cli(self, *words):
+                return f'user/slug has status "KernelWorkerStatus.{next(statuses)}"'
+
+        def pause(seconds):
+            now[0] += 30
+
+        def republish():
+            pushes.append(now[0])
+            return False
+
+        with contextlib.redirect_stdout(io.StringIO()) as shown:
+            status, count = self.runner.wait_for_kernel(Kaggle(), "user/slug", now[0] + 3600, republish, clock=lambda: now[0], pause=pause)
+        self.assertEqual((status, count), ("COMPLETE", 1))
+        # Every limit's worth of queueing asks once more, at the poll past it.
+        self.assertEqual([round(found - 1000) for found in pushes], [660, 1320, 1980])
+        self.assertIn("was refused", shown.getvalue())
 
     def test_a_collected_run_only_waits(self):
         """A run collected after its runner stopped cannot push again: the wait only waits."""
