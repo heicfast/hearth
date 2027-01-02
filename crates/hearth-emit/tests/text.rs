@@ -27,6 +27,11 @@ mod corpus {
 /// A program: the C of its function, and the statement `main` prints its result with.
 const PROGRAMS: &[(&str, &str)] = &[
     ("int f(int a, int b) { int c = a + b * 2; return c - a; }", "f(7, 3)"),
+    // A call's floating result, in the ABI's register, handed to a call directly.
+    (
+        "double mean(double a, double b) { return (a + b) / 2; } double f(void) { return mean(1.0, 2.0) + mean(3.0, 4.5); }",
+        "f()",
+    ),
     ("long g(long x) { return x + 1; } int f(int a) { return (int)g(a); }", "f(7)"),
     ("int f(int a) { return (long long)a * 2; }", "f(7)"),
     // A string literal in a variadic argument decays to a pointer, never to its bytes.

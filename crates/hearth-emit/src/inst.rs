@@ -157,6 +157,10 @@ pub enum Op {
     /// The sign extension of `%eax` into `%edx:%eax`, and of `%rax` into `%rdx:%rax`.
     Cdq,
     Cqo,
+    /// RAX sign-extended from EAX: `movslq %eax, %rax`.
+    Cltq,
+    /// RSP from RBP and RBP popped: `movq %rbp, %rsp` and `popq %rbp`.
+    Leave,
     /// A move of the narrower source into the wider destination, zero-extended or
     /// sign-extended.
     Movzx,
@@ -330,6 +334,8 @@ fn mnemonic(inst: &Inst) -> String {
         Op::Sar => format!("sar{}", suffix(inst.width())),
         Op::Cdq => "cltd".to_string(),
         Op::Cqo => "cqto".to_string(),
+        Op::Cltq => "cltq".to_string(),
+        Op::Leave => "leave".to_string(),
         Op::Movzx => format!("movz{}{}", narrow(width(&operands[1])), suffix(width(&operands[0]))),
         Op::Movsx => match width(&operands[1]) {
             Size::Dword => "movslq".to_string(),

@@ -509,6 +509,10 @@ by the emitter:
 | A direct call names its function; its address's record is unwritten | 39,542 bytes | 1.02× / 2.04× / 4.94× |
 | The registers saved are those instructions written hold | 38,366 bytes | 1.00× / 1.97× / 4.83× |
 | A result takes the register of the operand that dies at it, its range extended | 34,856 bytes | 0.88× / 1.78× / 4.50× |
+| No unsigned four-byte widening; machine results inherit | 34,807 bytes | 0.88× / 1.78× / 4.40× |
+| A call's result prefers `%rax`; `cltq` | 34,225 bytes | 0.87× / 1.74× / 4.35× |
+| The defining instruction is not within a value's range | 32,265 bytes | 0.83× / 1.63× / 4.15× |
+| `leave` for the move and the pop | 31,089 bytes | 0.81× / 1.56× / 4.04× |
 | `gcc -std=gnu99 -O0`, the 196 | 20,001 bytes | |
 
 Every step passed the four emission oracles (the text and the corpus run as GCC's

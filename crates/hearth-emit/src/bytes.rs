@@ -302,6 +302,8 @@ fn encode_one(inst: &Inst) -> Result<Instruction, Error> {
         }
         Op::Cdq => Ok(x86::cdq()),
         Op::Cqo => Ok(x86::cqo()),
+        Op::Cltq => Ok(x86::cltq()),
+        Op::Leave => Ok(x86::leave()),
         Op::Movzx => x86::movzx(&a(), &b(), width_of(&operands[1])?),
         Op::Movsx => {
             if width_of(&operands[1])? == Size::Dword {

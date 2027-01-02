@@ -188,7 +188,7 @@ pub fn allocate(
         let mut extended = false;
         for &record in ir {
             let (to, from) = (record.a as usize, record.b as usize);
-            if matches!(record.op, Op::Copy | Op::Bin | Op::Fbin | Op::Un | Op::Convert)
+            if matches!(record.op, Op::Copy | Op::Bin | Op::Fbin | Op::Un | Op::Convert | Op::Machine | Op::Reinterpret)
                 && record.b != NO_REG
                 && record.a != NO_REG
                 && classes[from] == classes[to]
@@ -209,11 +209,20 @@ pub fn allocate(
     // and an operation computes in its operand's place.
     let mut dies_with = vec![NO_REG; count];
     for &record in ir {
-        if matches!(record.op, Op::Copy | Op::Bin | Op::Fbin | Op::Un | Op::Convert)
+        if matches!(record.op, Op::Copy | Op::Bin | Op::Fbin | Op::Un | Op::Convert | Op::Machine | Op::Reinterpret)
             && record.a != NO_REG
             && record.b != NO_REG
         {
             dies_with[record.a as usize] = record.b;
+        }
+    }
+    // The register the ABI returns a call's value in: the value takes it when its range
+    // allows, and no move follows the call.
+    let mut returned = vec![None::<u8>; count];
+    for &record in ir {
+        if record.op == Op::Call && record.a != NO_REG {
+            returned[record.a as usize] =
+                Some(if classes[record.a as usize] == Class::Floating { reg::XMM0 } else { reg::RAX });
         }
     }
     let mut order: Vec<VReg> = (0..count as VReg).filter(|v| first[*v as usize] != usize::MAX).collect();
@@ -243,8 +252,10 @@ pub fn allocate(
         active = kept;
         // The registers the instructions the value lives through change: a value live
         // from before one to after it must be in another.
+        // The instruction defining the value is not within its range: it leaves the
+        // value in the register it defines, whatever it changes besides.
         let within = |positions: &[usize]| {
-            let first = positions.partition_point(|&at| at < start);
+            let first = positions.partition_point(|&at| at <= start);
             positions.get(first).is_some_and(|&at| at < end)
         };
         let across_call = within(&calls);
@@ -270,12 +281,24 @@ pub fn allocate(
             .map(|from| places[from as usize].register)
             .filter(|&register| register != SPILLED && allowed(register))
             .filter(|_| !(class == Class::Floating && across_call));
-        let taken = match inherited {
-            Some(register) => {
-                active.retain(|(w, _)| *w != dying);
-                Some(register)
+        // The ABI's return register first, then the dying operand's, then a free one.
+        let taken = if let Some(register) = returned[v as usize]
+            .filter(|&register| allowed(register))
+            .filter(|_| !(class == Class::Floating && across_call))
+        {
+            if reg::is_floating(register) {
+                floating.retain(|free| *free != register);
+            } else if CALLEE_SAVED.contains(&register) {
+                callee.retain(|free| *free != register);
+            } else {
+                caller.retain(|free| *free != register);
             }
-            None => match class {
+            Some(register)
+        } else if let Some(register) = inherited {
+            active.retain(|(w, _)| *w != dying);
+            Some(register)
+        } else {
+            match class {
                 Class::Floating if across_call => None,
                 Class::Floating => floating.pop(),
                 // The caller's registers first, from the last, then the callee's.
@@ -284,7 +307,7 @@ pub fn allocate(
                     .rposition(|register| allowed(*register))
                     .map(|at| caller.remove(at))
                     .or_else(|| callee.pop()),
-            },
+            }
         };
         let register = match taken {
             Some(register) => Some(register),

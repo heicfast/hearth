@@ -633,9 +633,18 @@ impl<'f, 'a> Emitter<'f, 'a> {
     /// sixty-four bits as the type `ty` reads it: sign-extended, zero-extended, or by a
     /// thirty-two-bit move of an unsigned value, which zero-extends the upper half.
     fn widen(&mut self, ty: Type, register: u8, from_w: u64) {
+        // Four bytes unsigned are already the sixty-four bits of the value: every
+        // write of a four-byte value here is four bytes wide, and a thirty-two-bit
+        // write of a register zeroes its upper half.
+        if from_w == 4 && !signed(ty) {
+            return;
+        }
         let narrow = Operand::register(register, from_w);
         let wide = Operand::register(register, 8);
-        if from_w == 4 {
+        if from_w == 4 && register == reg::RAX && signed(ty) {
+            // The one-byte form of the signed extension of `%eax`.
+            self.push(inst::Op::Cltq, []);
+        } else if from_w == 4 {
             self.push(
                 if signed(ty) { inst::Op::Movsx } else { inst::Op::Mov },
                 [if signed(ty) { wide } else { narrow }, narrow],
@@ -1131,7 +1140,10 @@ impl<'f, 'a> Emitter<'f, 'a> {
             self.return_value(value)?;
         }
         if self.saved.is_empty() {
-            self.push(inst::Op::Mov, [Operand::register(reg::RSP, 8), Operand::register(reg::RBP, 8)]);
+            // The one-byte form of the move and the pop.
+            self.push(inst::Op::Leave, []);
+            self.push(inst::Op::Ret, []);
+            return Ok(());
         } else {
             self.push(
                 inst::Op::Lea,
@@ -2082,8 +2094,15 @@ impl<'f, 'a> Emitter<'f, 'a> {
             }
             let place = self.place_of(*value)?;
             if place.register != SPILLED && targets.iter().any(|(.., register)| *register == place.register) {
-                let source = self.in_register(*value, 8, reg::R11)?;
-                self.push(inst::Op::Mov, [Operand::at(reg::RBP, self.at(staging) + 8 * index as i64, 8), source]);
+                // Eight bytes staged, a floating value by a floating move.
+                let at = Operand::at(reg::RBP, self.at(staging) + 8 * index as i64, 8);
+                if reg::is_floating(place.register) {
+                    let source = self.float_source(*value, 8)?;
+                    self.push(inst::Op::MoveF(inst::precision(8)), [at, source]);
+                } else {
+                    let source = self.in_register(*value, 8, reg::R11)?;
+                    self.push(inst::Op::Mov, [at, source]);
+                }
                 staged[index] = true;
             }
         }
@@ -2183,8 +2202,10 @@ impl<'f, 'a> Emitter<'f, 'a> {
                 self.push(inst::Op::Mov, [slot, from]);
             }
         } else if floating_type(returns) {
-            self.push(inst::Op::MoveF(inst::precision(w)), [Operand::float(result_place.register), from]);
-        } else {
+            if result_place.register != FLOAT_RETURNS[0] {
+                self.push(inst::Op::MoveF(inst::precision(w)), [Operand::float(result_place.register), from]);
+            }
+        } else if result_place.register != RETURNS[0] {
             self.push(inst::Op::Mov, [Operand::register(result_place.register, w), from]);
         }
         Ok(())

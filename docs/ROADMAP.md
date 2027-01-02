@@ -397,8 +397,10 @@ every call by the System V AMD64 ABI. The IR is the optimizer's input (M7).
       dies at it takes the operand's register, the operand's range extended to the
       result's end (`hearth-emit`, `regalloc::allocate`); a call names its function
       and reads no register; the saved registers are those instructions written hold.
-      The 196-program corpus: 34,856 bytes against 42,286 (GCC's `-O0`: 20,001), the
-      median program 1.78× GCC's, the smallest below it.
+      A call's result takes the ABI's return register, the defining instruction is
+      not within a value's range, `cltq` and `leave` are the short forms. The
+      196-program corpus: 31,089 bytes against 42,286 (GCC's `-O0`: 20,001), the
+      median program 1.56× GCC's, the smallest below it.
 - [ ] A peephole over the records: `movl %eax, %rNd` and `movslq %rNd, %rN` as
       `cltq`, a value loaded again within a block kept in its register; inlining
       passes; source-mapped diagnostics with recovery.

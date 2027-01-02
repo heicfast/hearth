@@ -1028,6 +1028,14 @@ pub fn cdq() -> Instruction {
     Encoder::of(0x99)
 }
 
+/// `CLTQ`: RAX sign-extended from EAX.
+pub fn cltq() -> Instruction {
+    let mut e = Encoder::new();
+    e.byte(0x48);
+    e.byte(0x98);
+    e.finish()
+}
+
 /// `CQO`: RDX:RAX of the signed 64-bit RAX.
 pub fn cqo() -> Instruction {
     let mut e = Encoder::new();
