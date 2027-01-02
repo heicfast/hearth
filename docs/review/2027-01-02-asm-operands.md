@@ -6,7 +6,7 @@ and the qualifiers; the grammar reads them; `BodyErrorKind::DuplicateAsmQualifie
 `hearth_abi::expr` (`Expr::AsmOperand`; the string literal reader returns where it
 stopped), `hearth_abi::sema` (the operands typed and checked: seven error kinds), the
 device comparison (`hearth_frontend::body_gpu`), and the tests `tests/sema.rs`,
-`tests/asm_gcc.rs`, `tests/body_gpu.rs`, `tests/init.rs`.
+`tests/gcc_verdicts.rs`, `tests/body_gpu.rs`, `tests/init.rs`.
 
 ## Correctness
 
@@ -43,7 +43,7 @@ the template's text is the assembler's to judge):
 | a label the function does not define | `label used but not defined` | `UnknownLabel` |
 
 Forty-six units, one construct each, are compiled by GCC and typed by Hearth; the
-verdicts agree (`tests/asm_gcc.rs`). The oracle is one of acceptance: it does not
+verdicts agree (`tests/gcc_verdicts.rs`). The oracle is one of acceptance: it does not
 judge a type, as `typeof` cannot name an operand's; the types are the expression's
 own, as the pass types them everywhere else, and the kernel's thread body types the
 statements as the host does (`tests/body_gpu.rs`: outputs, inputs, a memory output of
