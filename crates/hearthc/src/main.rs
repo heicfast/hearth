@@ -35,6 +35,13 @@ struct Compile {
     /// The C standard the unit is read as, as `-std=` names it to gcc.
     #[arg(long, default_value = "gnu17")]
     standard: String,
+    /// A macro defined before the unit is read, as gcc's `-D`: `NAME`, `NAME=value`
+    /// or `NAME(args)=value`.
+    #[arg(short = 'D', long = "define")]
+    define: Vec<String>,
+    /// A directory searched for headers before the system's, as gcc's `-I`.
+    #[arg(short = 'I', long = "include")]
+    include: Vec<PathBuf>,
 }
 
 #[derive(Subcommand)]
@@ -100,26 +107,27 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 
 /// Compiles the unit and writes what `--emit` chose; a refused unit is its diagnostics.
 fn compile_command(command: &Compile) -> Result<(), Box<dyn std::error::Error>> {
-    let compiled = match compile::compile(&command.file, command.emit, &command.standard) {
-        Ok(compiled) => compiled,
-        Err(compile::Failure::Walk(found)) => return Err(found.into()),
-        Err(compile::Failure::Index(found)) => {
-            return Err(format!("the index of {}: {}", command.file.display(), found.join("; ")).into());
-        }
-        Err(compile::Failure::Emission(found)) => return Err(found.into()),
-        Err(compile::Failure::Diagnostics(found)) => {
-            for diagnostic in &found {
-                eprintln!("{diagnostic}");
+    let compiled =
+        match compile::compile(&command.file, command.emit, &command.standard, &command.define, &command.include) {
+            Ok(compiled) => compiled,
+            Err(compile::Failure::Walk(found)) => return Err(found.into()),
+            Err(compile::Failure::Index(found)) => {
+                return Err(format!("the index of {}: {}", command.file.display(), found.join("; ")).into());
             }
-            return Err(format!(
-                "{}: {} diagnostic{}",
-                command.file.display(),
-                found.len(),
-                if found.len() == 1 { "" } else { "s" }
-            )
-            .into());
-        }
-    };
+            Err(compile::Failure::Emission(found)) => return Err(found.into()),
+            Err(compile::Failure::Diagnostics(found)) => {
+                for diagnostic in &found {
+                    eprintln!("{diagnostic}");
+                }
+                return Err(format!(
+                    "{}: {} diagnostic{}",
+                    command.file.display(),
+                    found.len(),
+                    if found.len() == 1 { "" } else { "s" }
+                )
+                .into());
+            }
+        };
     let output = command.output.clone().unwrap_or_else(|| match command.emit {
         Emission::Assembly => command.file.with_extension("s"),
         Emission::Allocated | Emission::Slotted => command.file.with_extension("o"),

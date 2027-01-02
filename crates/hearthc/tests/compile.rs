@@ -174,3 +174,36 @@ fn an_implicit_function_declaration_is_a_warning_in_the_gnu_modes_and_an_error_o
     assert!(String::from_utf8_lossy(&strict.stderr).contains("error:"), "{:?}", strict);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_defines_and_the_include_directories_reach_the_unit() {
+    let dir = directory("define");
+    let sub = dir.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::write(sub.join("cfg.h"), "#define TWO 2\nint twice(int);\n").unwrap();
+    let c = dir.join("unit.c");
+    std::fs::write(&c, "#include <stdio.h>\n#include \"cfg.h\"\nint twice(int x) { return x * TWO; }\nint main(void) { printf(\"%d %d %d\\n\", twice(21), VALUE, FN(3)); return 0; }\n").unwrap();
+    let object = dir.join("unit.o");
+    let binary = dir.join("unit");
+    let compiled = run(
+        &hearthc(),
+        &[
+            "-c",
+            c.to_str().unwrap(),
+            "--emit",
+            "slotted",
+            "-DVALUE=7",
+            "-DFN(x)=((x)+1)",
+            "--include",
+            sub.to_str().unwrap(),
+            "-o",
+            object.to_str().unwrap(),
+        ],
+    );
+    assert!(compiled.status.success(), "{}", String::from_utf8_lossy(&compiled.stderr));
+    let linked = run(Path::new("gcc"), &["-o", binary.to_str().unwrap(), object.to_str().unwrap()]);
+    assert!(linked.status.success());
+    let executed = run(&binary, &[]);
+    assert_eq!(String::from_utf8_lossy(&executed.stdout).trim(), "42 7 4");
+    let _ = std::fs::remove_dir_all(&dir);
+}

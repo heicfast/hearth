@@ -124,16 +124,36 @@ impl std::fmt::Display for TargetError {
 /// Walks `main` as gcc reads it: through a prologue file of gcc's predefined macros,
 /// with gcc's include directories in its order and gcc's answers to `__has_*`.
 pub fn preprocess_as_gcc(main: &Path, standard: &str) -> Result<(Expansion, HostContext), TargetError> {
+    preprocess_as_gcc_with(main, standard, &[], &[])
+}
+
+/// [`preprocess_as_gcc`] with the command line's macros and directories: each of
+/// `defines` as a `-D` names one (`NAME`, `NAME=value` or `NAME(args)=value`),
+/// defined in the prologue after gcc's own; each of `includes` as an `-I` names a
+/// directory searched for headers before the system's, in the order given.
+pub fn preprocess_as_gcc_with(
+    main: &Path,
+    standard: &str,
+    defines: &[String],
+    includes: &[PathBuf],
+) -> Result<(Expansion, HostContext), TargetError> {
     let main = main.canonicalize().map_err(TargetError::Gcc)?;
     let directories = pp::gcc_include_directories().map_err(TargetError::Gcc)?;
     let target = target(&main, standard, &directories).map_err(TargetError::Gcc)?;
     let work = work_dir(&main, "target");
     std::fs::create_dir_all(&work).map_err(TargetError::Gcc)?;
-    std::fs::write(work.join("predefined.h"), &target.predefined).map_err(TargetError::Gcc)?;
+    // The command line's macros, as gcc's `-D` spells them: a bare name is 1.
+    let mut prologue = target.predefined.clone();
+    for define in defines {
+        let (name, value) = define.split_once('=').map_or((define.as_str(), "1"), |(name, value)| (name, value));
+        prologue.push_str(&format!("#define {name} {value}\n"));
+    }
+    std::fs::write(work.join("predefined.h"), &prologue).map_err(TargetError::Gcc)?;
     let wrapper = work.join("main.c");
     std::fs::write(&wrapper, format!("#include \"predefined.h\"\n#include \"{}\"\n", main.display()))
         .map_err(TargetError::Gcc)?;
     let mut search = vec![work.clone()];
+    search.extend(includes.iter().cloned());
     search.extend(directories);
     let supported: Vec<&str> = target.supported.iter().map(String::as_str).collect();
     let headers = Box::new(DiskHeaders { directories: search });
