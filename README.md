@@ -56,6 +56,10 @@ target/release/hearth-bench lex --input file.c --iterations 50 --verify
 cargo run -p xtask -- gates                 # every gate a change must pass
 ```
 
+The whole unit is the strongest check: SQLite 3.47.2's amalgamation and shell,
+compiled at `-O0` and `-O1`, assembled and linked, print byte for byte what GCC's
+`-O0` build prints on the same SQL, at 1.2 of its running time
+(`docs/BENCHMARKS.md`).
 ## Development
 
 `docs/MASTER_PROMPT.md` is the standing brief, `docs/QUALITY_POLICY.md` defines done,

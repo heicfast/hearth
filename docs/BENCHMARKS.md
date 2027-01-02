@@ -563,6 +563,54 @@ by the emitter:
 | Small objects moved inline; a structure returned into its object | 29,926 bytes | 0.80× / 1.51× / 3.96× |
 | `gcc -std=gnu99 -O0`, the 196 | 20,001 bytes | |
 
+The corpus then grew to 207 programs (the whole unit's reductions, `17edc73` and
+after); over those, by the emitter:
+
+| Emitter, 207 programs | Corpus `.text` | Ours over GCC's `-O0` |
+|---|---|---|
+| Branches on the comparison; displacements in the operands | 29,609 bytes | 1.34× |
+| `gcc -std=gnu99 -O0`, the 207 | 22,119 bytes | |
+
+## The SQLite shell, whole (2027-01-02)
+
+The amalgamation of SQLite 3.47.2 and its shell, each compiled by `hearthc --emit
+assembly` at `-O0` and at `-O1`, assembled by GNU `as --64` and linked with gcc
+(`-ldl -lpthread -lm`) into a shell; the reference is `gcc -std=gnu99 -O0` over the
+same two files, linked the same way. Two scripts run through each shell — a short
+one (version, a table, inserts, an ordered select, aggregates, an update, an
+integrity check, an index and its query plan, a recursive CTE of 100,000 rows) and a
+heavier one (20,000 rows inserted through a recursive CTE, an index, aggregates,
+a `LIKE` scan, a 90-term Fibonacci CTE, an integrity check): the outputs are
+identical, 11 and 15 lines. The running times are medians of seven alternating
+runs of each shell on each script. Host of this sandbox, release build of `hearthc`:
+
+| | GCC `-O0` | Hearth `-O0` | Hearth `-O1` |
+|---|---|---|---|
+| `sqlite3.c` compiled | 3.3 s | 2.9 s | 3.0 s |
+| `shell.c` compiled | 0.8 s | 1.8 s | 1.9 s |
+| `sqlite3.o` `.text` | 929,999 bytes | 1,239,795 bytes | 1,245,207 bytes |
+| The shell's `.text` | 1,160,462 bytes | 1,579,502 bytes | 1,584,926 bytes |
+| Instructions in `sqlite3.o` | 246,878 | 310,173 | not counted |
+| The short script | 63 ms | 76 ms | 76 ms |
+| The heavy script | 76 ms | 89 ms | 88 ms |
+
+The code is 1.34 of GCC's `-O0` size over the amalgamation and 1.36 over the
+shell, and runs at 1.2 of its time. Before the two selections the instruction mix
+showed — a member's offset added to its pointer in an instruction of its own, a
+comparison's result compared with zero again before a branch — the shell ran at
+1.6 of GCC's time with 360,831 instructions in `sqlite3.o`; the first measurement
+that ran to the end (before the fallthrough of a branch's arm was taken) was 1.7. The compile time was 3.9 of GCC's before the fold's two passes were made
+linear (`HEARTH_PROFILE` named them: 11.7 s of the 12 s in the emitter were the
+selection's dead-record pass, which rescanned every record per round, and the pass
+over registers more than one record defines); it is now 0.9 of GCC's for the
+amalgamation, the same as the slotted scheme's (2.4 s), which does no analysis.
+
+The method, with the amalgamation in a directory of its own:
+
+```sh
+scripts/sqlite_differential.sh target/release/hearthc scratch/sqlite-src 7
+```
+
 Every step passed the four emission oracles (the text and the corpus run as GCC's
 binaries, the bytes are `as`'s byte for byte, the object of the bytes links and runs
 for 280 programs). The method:

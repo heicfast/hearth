@@ -409,9 +409,18 @@ every call by the System V AMD64 ABI. The IR is the optimizer's input (M7).
       returned by renaming the call's result to the returned address; repeated until
       no call is taken. Five loop-heavy programs run at 0.81 of GCC's `-O0` time by
       geometric mean, against 0.96 without the pass.
+- [x] The whole unit on the allocated path: SQLite 3.47.2's amalgamation and shell
+      compiled by `hearthc --emit assembly` at `-O0` and `-O1`, assembled and linked,
+      print byte for byte what GCC's `-O0` build prints on two SQL scripts; the
+      shell is 1.36 of GCC's `-O0` size and runs at 1.2 of its time (the instruction
+      mix against GCC's named the two selections: a member's displacement in the
+      operand, a branch on its comparison). Nine defects the unit found are fixed,
+      each with a corpus program that failed first (`docs/review/2027-01-02-x86-emission.md`).
 - [ ] More of the tier: a value loaded again within a block kept in its register;
       a body with branches taken, its labels renumbered; source-mapped diagnostics
-      with recovery.
+      with recovery; the lowering's `||` and `&&` of a comparison compared with zero
+      once more; `__OPTIMIZE__` at `-O1`, which glibc's headers read for their
+      `extern inline` functions.
 
 ## Real-world validation
 
@@ -451,7 +460,8 @@ checked by the project's own smoke command).
       type affinities, `PRAGMA integrity_check` — and on a 200,000-row workload
       (insert, index, group, sort, join, update). Its time there is 5.64 s against
       `gcc -O0`'s 1.21 s and `gcc -O2`'s 0.34 s (best of three): every value still
-      goes through its frame slot, which the allocation tier removes. The amalgamation
+      goes through its frame slot, which the allocation tier removes — on the
+      allocated path the shell runs at 1.2 of `gcc -O0`'s time (M7). The amalgamation
       found nine more defects, each with a program that failed first: a value that is
       no lvalue but of a `const` type (`(const u8 * const)p`) lowered as a place; a
       structure defined in a member declaration with several declarators bound once
