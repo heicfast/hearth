@@ -363,6 +363,31 @@ impl Context {
         Ok(taken)
     }
 
+    /// The limit of a thread's stack the context takes for work that keeps `keep`
+    /// bytes of the device's memory for its own allocations: at most `up_to`. The
+    /// driver keeps the room for the stack across every thread the device holds at
+    /// once — half a megabyte a thread is twenty gigabytes on a T4 — and takes the room
+    /// as the limit is set, so the allocations after a larger limit find none. The room
+    /// is measured rather than supposed: a small limit is set, the free memory is read
+    /// before and after it, and the limit is what leaves `keep` bytes, to a kilobyte
+    /// below. A driver that takes no room at the setting leaves the limit `up_to`.
+    pub fn stack_limit(self: &Arc<Self>, up_to: usize, keep: usize) -> Result<usize> {
+        const PROBE: usize = 16 * 1024;
+        const KILOBYTE: usize = 1024;
+        let free = self.memory()?.free;
+        self.set_stack_size(PROBE)?;
+        let taken = free.saturating_sub(self.memory()?.free);
+        let limit = if taken == 0 {
+            up_to
+        } else {
+            let room = free.saturating_sub(keep) as u128;
+            (room * PROBE as u128 / taken as u128) as usize
+        };
+        let limit = limit.min(up_to).max(KILOBYTE) & !(KILOBYTE - 1);
+        self.set_stack_size(limit)?;
+        self.stack_size()
+    }
+
     /// Records an event, runs `work`, records a second event and returns the driver's
     /// elapsed time between them together with the result of `work`.
     pub fn time<T>(self: &Arc<Self>, work: impl FnOnce() -> Result<T>) -> Result<Timed<T>> {

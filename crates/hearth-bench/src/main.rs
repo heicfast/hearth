@@ -2047,10 +2047,9 @@ struct BodyReport {
     unit_ns: u128,
     /// The bytes of the bodies' regions on the device.
     regions: usize,
-    /// The most stack the device gives a thread, in bytes, and the per-thread stack the
-    /// driver gave the kernel.
-    largest_stack: usize,
-    stack: usize,
+    /// The per-thread stack the reading set for the kernel, in bytes: the most that
+    /// leaves its buffers their room, of the half megabyte asked.
+    stack: Option<usize>,
     /// The depth a thread types to with it.
     max_depth: u32,
     kernels: [&'static str; 2],
@@ -2221,7 +2220,6 @@ fn body(cli: &Cli) -> Result<BodyReport, Box<dyn std::error::Error>> {
         host_ns,
         unit_ns,
         regions,
-        largest_stack: reader.largest_stack(),
         stack: reader.stack(),
         max_depth: reader.typing_depth(),
         kernels,

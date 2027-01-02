@@ -36,11 +36,11 @@ pub const PACK_KERNEL: &CStr = c"hearth_body_pack";
 /// for sm_75. The semantic pass recurses over statements and expressions nested to
 /// [`TYPE_DEPTH`], where a level takes at most as much as a block declaration's binding
 /// does, 7.9 KB: half a megabyte holds the pass's depth with the initializer writer's
-/// 7.5 KB of frames and a margin. A device's driver may take less
-/// ([`Context::largest_stack_size`], asked for this size and never more, as the driver
-/// keeps the room a larger limit takes); the reader then takes the most the device
-/// gives, and its depth follows from it ([`GpuBodyReader::typing_depth`]). The driver's
-/// default on a T4 is a thirty-second of this.
+/// 7.5 KB of frames and a margin. The driver keeps the room of the limit across every
+/// thread the device holds at once, so a reading sets the limit to the most that leaves
+/// its buffers their room ([`Context::stack_limit`]), and its depth follows from it
+/// ([`GpuBodyReader::typing_depth`]). The driver's default on a T4 is a thirty-second
+/// of this.
 pub const BODY_STACK: usize = 512 * 1024;
 
 /// The stack a level of the semantic pass's nesting takes at most, as `ptxas -v`
@@ -63,6 +63,10 @@ pub const fn typing_depth(stack: usize) -> u32 {
 
 /// The typing depth of a thread given the whole of [`BODY_STACK`].
 pub const TYPE_DEPTH: u32 = typing_depth(BODY_STACK);
+
+/// The device's memory a reading leaves free besides its buffers, for the module and
+/// the launches.
+pub const READING_MARGIN: usize = 256 * 1024 * 1024;
 
 /// What went wrong reading the bodies on the device.
 #[derive(Debug)]
@@ -674,26 +678,21 @@ pub struct GpuBodyReader {
     pack: Function,
     packed_at: DeviceBuffer<u32>,
     packed: DeviceBuffer<u8>,
-    /// The most stack the driver gives a thread, and the per-thread stack it set for the
-    /// kernel, in bytes.
-    largest_stack: usize,
-    stack: usize,
+    /// The per-thread stack the last reading set for the kernel, in bytes: the most
+    /// that leaves the reading's buffers their room, of [`BODY_STACK`]. None before a
+    /// reading.
+    stack: Option<usize>,
     /// The depth a thread types to with that stack.
     max_depth: u32,
 }
 
 impl GpuBodyReader {
     pub fn new(context: &Arc<Context>, module: &Arc<Module>) -> hearth_gpu::Result<Self> {
-        // The stack the device gives a thread bounds the depth it types to.
-        let largest_stack = context.largest_stack_size(BODY_STACK)?;
-        context.set_stack_size(BODY_STACK.min(largest_stack))?;
-        let stack = context.stack_size()?;
         let one = context.alloc::<PpToken>(1)?;
         Ok(Self {
             context: Arc::clone(context),
-            largest_stack,
-            stack,
-            max_depth: typing_depth(stack),
+            stack: None,
+            max_depth: 0,
             kernel: module.function(KERNEL)?,
             tokens: one,
             slab: context.alloc::<u8>(1)?,
@@ -711,13 +710,9 @@ impl GpuBodyReader {
         })
     }
 
-    /// The most stack the driver gives a thread, in bytes.
-    pub fn largest_stack(&self) -> usize {
-        self.largest_stack
-    }
-
-    /// The per-thread stack the driver gave the kernel, in bytes.
-    pub fn stack(&self) -> usize {
+    /// The per-thread stack the last reading set for the kernel, in bytes; none
+    /// before a reading.
+    pub fn stack(&self) -> Option<usize> {
         self.stack
     }
 
@@ -755,6 +750,20 @@ impl GpuBodyReader {
         };
         let regions_bytes =
             spans.last().map_or(0, |body| body.region + Layout::of(body.end - body.start).bytes) as usize;
+        // The driver takes the room of the stack limit as the limit is set, across every
+        // thread the device holds at once: the limit is set to what leaves the reading's
+        // buffers their room before they are asked for, and the depth follows it.
+        let keep = regions_bytes
+            + size_of_val(tokens)
+            + bytes
+            + arena.len()
+            + spans.len() * (size_of::<Body>() + RECORDS * 4 + size_of::<Status>() + 16)
+            + READING_MARGIN;
+        let stack = self.context.stack_limit(BODY_STACK, keep).map_err(gpu)?;
+        if self.stack != Some(stack) {
+            self.stack = Some(stack);
+            self.max_depth = typing_depth(stack);
+        }
         grow(&self.context, &mut self.tokens, tokens.len()).map_err(gpu)?;
         grow(&self.context, &mut self.slab, bytes).map_err(gpu)?;
         grow(&self.context, &mut self.starts, starts.len()).map_err(gpu)?;
