@@ -29,9 +29,20 @@ use crate::simt::{block_idx, thread_idx};
 #[cfg(not(feature = "host"))]
 pub const BLOCK: u32 = 64;
 
-/// The most specifier lists, declarators and init-declarators a declaration may hold
-/// for the kernel that finds the typedef names to see the declaration's own, by index.
+/// How many of a declaration's last declarators the kernel that finds the typedef names
+/// keeps: an init-declarator names its declarator, which the grammar pushes just before
+/// it, among the records of a defined structure's members.
 const KEPT: usize = 64;
+
+/// The record `index` of a table that pushed `pushed` records and keeps its last
+/// [`KEPT`] in `ring`; [`None`] when the index is not among them.
+fn kept<T: Copy>(ring: &[T; KEPT], pushed: u32, index: u32) -> Option<T> {
+    let kept = KEPT as u32;
+    if index >= pushed || index + kept < pushed {
+        return None;
+    }
+    Some(ring[index as usize % KEPT])
+}
 
 fn kind_at(p: &DeclareParams, at: u32) -> TokenKind {
     if at >= p.token_count {
@@ -130,15 +141,19 @@ struct Counting {
 }
 
 /// The context of the kernel that finds the typedef names: the records are counted,
-/// and the specifier lists, declarators and init-declarators are kept by index too, so
-/// that the declaration's own, which its record names, give a typedef's storage class
-/// and names.
+/// and the last [`KEPT`] declarators are kept in a ring by index. The grammar pushes a
+/// declaration's specifier list after the records of a structure it defines and before
+/// its declarators: from the list that says `typedef` on, the name of each init-declarator
+/// goes into the shared table as the init-declarator is pushed, so a declaration's names
+/// are not held, however many it declares.
 struct Typedefing {
     shared: Shared,
     counts: [u32; TABLES],
-    specs: [Specifiers; KEPT],
     declarators: [hearth_abi::declare::Declarator; KEPT],
-    init_declarators: [InitDeclarator; KEPT],
+    /// Whether the declaration's specifier list said `typedef`.
+    naming: bool,
+    /// Whether the table held no free slot for a name.
+    full: bool,
 }
 
 /// The counting both contexts share, and the hooks the typedef context fills.
@@ -179,58 +194,35 @@ impl Typedefing {
             attributes: hearth_abi::declare::NO_NODE,
             function: false,
         };
-        Self {
-            shared,
-            counts: [0; TABLES],
-            specs: [Specifiers::EMPTY; KEPT],
-            declarators: [no_declarator; KEPT],
-            init_declarators: [InitDeclarator {
-                declarator: hearth_abi::declare::NO_NODE,
-                initializer: hearth_abi::declare::NO_NODE,
-            }; KEPT],
-        }
+        Self { shared, counts: [0; TABLES], declarators: [no_declarator; KEPT], naming: false, full: false }
     }
 
-    /// The names a typedef declaration declares: its specifier list's storage class
-    /// says whether it is one, and its init-declarators name its declarators. [`None`]
-    /// when the declaration kept more records than [`KEPT`].
-    fn typedef_names(&self, declaration: &hearth_abi::declare::Declaration) -> Option<([u64; KEPT], usize)> {
-        let specs = *self.specs.get(declaration.specs as usize)?;
-        let mut names = [0u64; KEPT];
-        if specs.storage & hearth_abi::declare::TYPEDEF == 0 {
-            return Some((names, 0));
-        }
-        let mut count = 0usize;
-        for at in declaration.declarators.start..declaration.declarators.end {
-            let declarator = *self.declarators.get(self.init_declarators.get(at as usize)?.declarator as usize)?;
-            *names.get_mut(count)? = declarator.name;
-            count += 1;
-        }
-        Some((names, count))
-    }
-
-    /// The specifier list by its index, for the declaration's own.
+    /// A specifier list that says `typedef` starts a typedef declaration. A member's or
+    /// a parameter's list cannot: none takes a storage class.
     fn saw_specifiers(&mut self, record: Specifiers) {
-        // The record was just counted: its index is the count less one.
-        let index = self.counts[Table::Specifiers as usize] as usize - 1;
-        if index < KEPT {
-            self.specs[index] = record;
+        if record.storage & hearth_abi::declare::TYPEDEF != 0 {
+            self.naming = true;
         }
     }
 
-    /// The declarator by its index, for a typedef's names.
+    /// The declarator by its index, in the ring of the last ones.
     fn saw_declarator(&mut self, record: hearth_abi::declare::Declarator) {
+        // The record was just counted: its index is the count less one.
         let index = self.counts[Table::Declarators as usize] as usize - 1;
-        if index < KEPT {
-            self.declarators[index] = record;
-        }
+        self.declarators[index % KEPT] = record;
     }
 
-    /// The init-declarator by its index, for a typedef's declarators.
+    /// A typedef declaration's init-declarator names a typedef: the name goes into the
+    /// shared table. The declarator is among the last [`KEPT`]: the grammar pushes the
+    /// init-declarator right after it, and nothing between them pushes declarators but
+    /// the compound literals of an initializer, which a typedef cannot have.
     fn saw_init_declarator(&mut self, record: InitDeclarator) {
-        let index = self.counts[Table::InitDeclarators as usize] as usize - 1;
-        if index < KEPT {
-            self.init_declarators[index] = record;
+        if !self.naming || self.full {
+            return;
+        }
+        let pushed = self.counts[Table::Declarators as usize];
+        if let Some(declarator) = kept(&self.declarators, pushed, record.declarator) {
+            self.full = !self.shared.typedefs.insert(declarator.name);
         }
     }
 }
@@ -455,10 +447,10 @@ fn shared(p: &DeclareParams, which: u32) -> Shared {
     Shared { p, declaration: which, typedefs: Typedefs { names: p.typedefs, capacity: p.typedef_capacity } }
 }
 
-/// The typedef names of the unit: the thread of the declaration `which` reads it and
-/// inserts the names it declares into the table. A declaration that reads with an
-/// error here may be a typedef of a typedef the table does not hold yet, so the kernel
-/// is launched again until the table grows no more.
+/// The typedef names of the unit: the thread of the declaration `which` reads it, and
+/// the names it declares go into the table as its init-declarators are pushed. A
+/// declaration that reads with an error here may be a typedef of a typedef the table
+/// does not hold yet, so the kernel is launched again until the table grows no more.
 ///
 /// # Safety
 ///
@@ -466,17 +458,9 @@ fn shared(p: &DeclareParams, which: u32) -> Shared {
 pub unsafe fn typedefs_thread(p: &DeclareParams, which: u32) {
     unsafe {
         let shared = shared(p, which);
-        let (context, found) = read(&shared, Typedefing::new);
-        let Ok(found) = &found else { return };
-        let Some(names) = context.typedef_names(found) else {
+        let (context, _found) = read(&shared, Typedefing::new);
+        if context.full {
             p.errors.add(which as usize).write(DeclareParams::pack(shared.error(DeclareErrorKind::OutOfStorage)));
-            return;
-        };
-        for name in &names.0[..names.1] {
-            if !shared.typedefs.insert(*name) {
-                p.errors.add(which as usize).write(DeclareParams::pack(shared.error(DeclareErrorKind::OutOfStorage)));
-                return;
-            }
         }
     }
 }

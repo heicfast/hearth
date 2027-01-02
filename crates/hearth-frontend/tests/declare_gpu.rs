@@ -27,7 +27,8 @@ fn host(source: &'static str) -> (&'static [PpToken], Index, Vec<&'static [u8]>,
 }
 
 /// The declarations as the device's contexts read them, the kernels' thread bodies run
-/// over host arrays as [`hearth_frontend::declare_gpu::GpuDeclarer`] runs the kernels.
+/// over host arrays as [`hearth_frontend::declare_gpu::GpuDeclarer`] runs the kernels,
+/// the typedef kernel's errors included.
 fn device(tokens: &[PpToken], index: &Index, sources: &[&[u8]], arena: &[u8]) -> Declarations {
     let (mut slab, mut starts) = (Vec::new(), Vec::new());
     for source in sources {
@@ -73,11 +74,15 @@ fn device(tokens: &[PpToken], index: &Index, sources: &[&[u8]], arena: &[u8]) ->
         errors: errors.as_mut_ptr(),
         found: found.as_mut_ptr(),
     };
-    // The typedef names, until they settle.
+    // The typedef names, until they settle. A name the table could not take is the
+    // error the host reports.
     let mut known = typedefs.iter().filter(|&&name| name != 0).count();
     for _ in 0..hearth_frontend::declare_gpu::MOST_TYPEDEF_LAUNCHES {
         for which in 0..declarations as u32 {
             unsafe { hearth_device::declare::typedefs_thread(&params, which) };
+        }
+        for (&word, declaration) in errors.iter().zip(0..) {
+            assert!(DeclareParams::unpack(word).is_none(), "the typedef kernel failed on declaration {declaration}");
         }
         let found = typedefs.iter().filter(|&&name| name != 0).count();
         if found == known {
@@ -187,4 +192,27 @@ fn the_amalgamation_reads_the_same_in_both_contexts() {
     );
     let differences = hearth_frontend::declare_gpu::differences(&device, &unit.records);
     assert!(differences.is_empty(), "{:?}", differences);
+}
+
+/// A declaration's own specifier list follows the records of a structure it defines, so
+/// the kernel that finds the typedef names sees its storage class whatever the
+/// structure's size, and a typedef declaration names its typedefs however many it
+/// declares.
+#[test]
+fn the_typedef_names_of_a_large_structure_and_of_many_declarators_are_found() {
+    let members = (0..90).map(|n| format!("int member{n};")).collect::<String>();
+    let names = (0..70).map(|n| format!("name{n}")).collect::<Vec<_>>();
+    let declared = names.iter().map(|name| format!("{name} a_{name};")).collect::<Vec<_>>().join(" ");
+    let source: &'static str = Box::leak(
+        format!(
+            "struct large {{ {members} }}; struct large one;\ntypedef struct {{ {members} }} {} ;\n{declared}\n",
+            names.join(", ")
+        )
+        .into_boxed_str(),
+    );
+    let (tokens, index, files, arena, expected) = host(source);
+    let found = device(tokens, &index, &files, &arena);
+    assert!(found.errors.is_empty(), "{:?}", found.errors);
+    let differences = hearth_frontend::declare_gpu::differences(&found, &expected);
+    assert!(differences.is_empty(), "{differences:#?}");
 }
