@@ -261,3 +261,45 @@ fn the_defines_and_the_include_directories_reach_the_unit() {
     assert_eq!(String::from_utf8_lossy(&executed.stdout).trim(), "42 7 4");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_static_function_is_a_local_symbol_of_its_unit() {
+    // Two units each keep a `static helper` of their own: the objects link, each
+    // exported function reaches its unit's, and `nm` reads the helper as local.
+    let first = "static int helper(int x) { return x + 1; }\nint first(int x) { return helper(x); }\n";
+    let second = "static int helper(int x) { return x * 10; }\nint second(int x) { return helper(x); }\n";
+    let main = "#include <stdio.h>\nint first(int);\nint second(int);\nint main(void) { printf(\"%d %d\\n\", first(4), second(4)); return 0; }\n";
+    for emission in ["allocated", "slotted"] {
+        let dir = directory("static");
+        let objects = [dir.join("first.o"), dir.join("second.o")];
+        for (source, object) in [(first, &objects[0]), (second, &objects[1])] {
+            let c = dir.join(format!("{}.c", object.file_stem().unwrap().to_str().unwrap()));
+            std::fs::write(&c, source).unwrap();
+            let compiled =
+                run(&hearthc(), &["-c", c.to_str().unwrap(), "--emit", emission, "-o", object.to_str().unwrap()]);
+            assert!(compiled.status.success(), "{}", String::from_utf8_lossy(&compiled.stderr));
+            let symbols = run(Path::new("nm"), &[object.to_str().unwrap()]);
+            let symbols = String::from_utf8_lossy(&symbols.stdout);
+            let helper = symbols.lines().find(|line| line.ends_with(" helper")).unwrap_or_else(|| panic!("{symbols}"));
+            // `nm` writes the address, the type and the name; a local symbol's type is `t`.
+            assert_eq!(helper.split_whitespace().nth(1), Some("t"), "{emission}: {helper}");
+        }
+        let main_c = dir.join("main.c");
+        std::fs::write(&main_c, main).unwrap();
+        let binary = dir.join("program");
+        let linked = run(
+            Path::new("gcc"),
+            &[
+                "-o",
+                binary.to_str().unwrap(),
+                main_c.to_str().unwrap(),
+                objects[0].to_str().unwrap(),
+                objects[1].to_str().unwrap(),
+            ],
+        );
+        assert!(linked.status.success(), "{emission}: {}", String::from_utf8_lossy(&linked.stderr));
+        let executed = run(&binary, &[]);
+        assert_eq!(String::from_utf8_lossy(&executed.stdout).trim(), "5 40", "{emission}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
