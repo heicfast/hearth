@@ -16,6 +16,7 @@ use crate::bind::{self, SymbolKind};
 use crate::body::{self, ForInit, NO_STMT, Stmt};
 use crate::declare::{self, NO_NODE, Span};
 use crate::expr::{self, Args, Assign, Binary, Convert, Expr, NO_ARG, Unary};
+use crate::fold::{self, Constant};
 use crate::ir::{self, Ir, IrArg, IrAsm, Label, NO_LABEL, NO_REG, Op, VReg};
 use crate::pp::expand::name_hash;
 use crate::sema::{self, BINDING_FLAGS, ENUMERATOR, NO_BINDING, STATIC_OBJECT};
@@ -133,7 +134,17 @@ struct Lower<'t, T> {
     /// The nesting of the block being lowered, which a statement expression's block is
     /// one deeper than.
     depth: usize,
+    /// The integer constants the latest instructions defined, the most recent at
+    /// `constants` modulo [`CONSTANTS`]: the operands of the operation being lowered,
+    /// which it folds when it reads them there. A constant the ring has dropped is
+    /// left to the instructions.
+    constants: [(VReg, TypeId, u64); CONSTANTS],
+    /// How many constants have been defined.
+    defined: usize,
 }
+
+/// The integer constants the lowering keeps at hand.
+const CONSTANTS: usize = 16;
 
 impl<'t, T: Context> Lower<'t, T> {
     fn new(tables: &'t mut T, statements: u32) -> Self {
@@ -153,6 +164,8 @@ impl<'t, T: Context> Lower<'t, T> {
             scope: 0,
             next_item: NO_REG,
             depth: 0,
+            constants: [(NO_REG, NO_TYPE, 0); CONSTANTS],
+            defined: 0,
         }
     }
 
@@ -207,7 +220,27 @@ impl<'t, T: Context> Lower<'t, T> {
     }
 
     fn constant(&mut self, bits: u64, ty: TypeId) -> Lowered<VReg> {
-        self.emit(Ir::new(Op::Const, ty).with(bits))
+        let a = self.reg();
+        self.constants[self.defined % CONSTANTS] = (a, ty, bits);
+        self.defined += 1;
+        self.define(Ir::new(Op::Const, ty).with(bits), a)?;
+        Ok(a)
+    }
+
+    /// The integer constant the register `register` holds, when the ring still has it.
+    fn held(&self, register: VReg) -> Option<Constant> {
+        self.constants
+            .iter()
+            .take(self.defined.min(CONSTANTS))
+            .find(|(held, ..)| *held == register)
+            .and_then(|(_, ty, bits)| Constant::of(*bits, &self.ty(self.bare(*ty))))
+    }
+
+    /// `left op right` as a constant of the integer type `ty`, when both operands are
+    /// constants the ring holds.
+    fn folded_binary(&self, op: Binary, left: VReg, right: VReg, ty: TypeId) -> Option<u64> {
+        let ty = self.ty(self.bare(ty));
+        fold::binary(op, self.held(left)?, self.held(right)?, &ty)
     }
 
     /// The type `int`.
@@ -270,8 +303,11 @@ impl<'t, T: Context> Lower<'t, T> {
         match bound {
             NO_REG => self.constant(element, self.address()),
             bound => {
-                let element = self.constant(element, self.address())?;
-                self.binary(Binary::Mul, bound, element, self.address())
+                // The bound as the address type counts the bytes: a bound of a narrower
+                // type is converted first, as an operand of pointer arithmetic is.
+                let node = self.ty(self.bare(ty)).record;
+                let bound = self.converted_value(bound, self.tables.typed(node).ty, self.address())?;
+                self.in_bytes(bound, element)
             }
         }
     }
@@ -305,8 +341,26 @@ impl<'t, T: Context> Lower<'t, T> {
     }
 
     /// An integer operation on two operands of the type `ty`.
-    fn binary(&mut self, op: Binary, left: VReg, right: VReg, ty: TypeId) -> Lowered<VReg> {
-        self.emit(Ir::new(Op::Bin, ty).over(left, right).with(ir::binary(op)))
+    fn binary(&mut self, op: Binary, left: VReg, right: VReg, ty_id: TypeId) -> Lowered<VReg> {
+        if let Some(bits) = self.folded_binary(op, left, right, ty_id) {
+            return self.constant(bits, ty_id);
+        }
+        // The identities: a sum or a difference with zero, a product or a quotient by
+        // one, is the other operand — a constant of the operation's own type, so the
+        // operand has been converted to it.
+        let ty = self.ty(self.bare(ty_id));
+        let (zero, one) = (Constant::of(0, &ty), Constant::of(1, &ty));
+        let is = |register: VReg, constant: Option<Constant>| constant.is_some() && self.held(register) == constant;
+        let identity = match op {
+            Binary::Add | Binary::Sub if is(right, zero) => Some(left),
+            Binary::Add if is(left, zero) => Some(right),
+            Binary::Mul | Binary::Div if is(right, one) => Some(left),
+            _ => None,
+        };
+        if let Some(operand) = identity {
+            return Ok(operand);
+        }
+        self.emit(Ir::new(Op::Bin, ty_id).over(left, right).with(ir::binary(op)))
     }
 
     /// The address `base` bytes `offset` further, folded when the offset is zero.
@@ -321,7 +375,7 @@ impl<'t, T: Context> Lower<'t, T> {
     /// The address `base` further by `count` elements of `size` bytes, the count a
     /// value of the type `count_ty`.
     fn scaled(&mut self, base: VReg, count: VReg, count_ty: TypeId, size: u64) -> Lowered<VReg> {
-        let count = self.emit(Ir::converting(self.address(), self.bare(count_ty)).over(count, NO_REG))?;
+        let count = self.converted_value(count, count_ty, self.address())?;
         let bytes = self.constant(size, self.address())?;
         let bytes = self.binary(Binary::Mul, count, bytes, self.address())?;
         self.binary(Binary::Add, base, bytes, self.address())
@@ -1133,6 +1187,11 @@ impl<T: Context> Lower<'_, T> {
             }
             Expr::Unary(op @ (Unary::Minus | Unary::BitNot | Unary::Not), operand) => {
                 let value = self.value(operand)?;
+                // A constant operand gives the constant of the operation.
+                let folded = self.held(value).and_then(|held| fold::unary(op, held, &self.ty(self.bare(ty))));
+                if let Some(bits) = folded {
+                    return self.constant(bits, ty);
+                }
                 self.emit(Ir::new(Op::Un, ty).over(value, NO_REG).with(ir::unary(op)))
             }
             // `+x` is `x` promoted: the integer promotions convert it, and nothing else
@@ -1169,6 +1228,12 @@ impl<T: Context> Lower<'_, T> {
                     _ if self.is_float(self.tables.typed(left).ty) => Op::Fbin,
                     _ => Op::Bin,
                 };
+                // Constants compared give the comparison's constant.
+                if operation == Op::Cmp
+                    && let Some(bits) = self.folded_binary(op, a, b, ty)
+                {
+                    return self.constant(bits, ty);
+                }
                 self.emit(Ir::new(operation, ty).over(a, b).with(ir::binary(op)))
             }
             Expr::Assign(assign, left, right) => self.assignment(assign, left, right),
@@ -1278,7 +1343,7 @@ impl<T: Context> Lower<'_, T> {
         if self.in_memory(ty) || self.bare(before) == self.bare(ty) || self.ty(self.bare(ty)).kind == TypeKind::Void {
             return Ok(value);
         }
-        self.emit(Ir::converting(ty, self.bare(before)).over(value, NO_REG))
+        self.converted_value(value, before, ty)
     }
 
     /// The place of the object the typed node `node` names: a string literal is an
@@ -1329,7 +1394,7 @@ impl<T: Context> Lower<'_, T> {
                 if bound != NO_REG {
                     // An element of a variably modified type: the index times the
                     // bound's value times the element's size.
-                    let index = self.emit(Ir::converting(self.address(), self.bare(index_ty)).over(index, NO_REG))?;
+                    let index = self.converted_value(index, index_ty, self.address())?;
                     let element = self.constant(size, self.address())?;
                     let size = self.binary(Binary::Mul, bound, element, self.address())?;
                     let bytes = self.binary(Binary::Mul, index, size, self.address())?;
@@ -1464,7 +1529,7 @@ impl<T: Context> Lower<'_, T> {
         // The integer operand, of the address type and in bytes.
         let (pointer, integer, pointer_first) = if left_pointer { (a, b, true) } else { (b, a, false) };
         let integer_ty = self.bare(self.tables.typed(if left_pointer { right } else { left }).ty);
-        let integer = self.emit(Ir::converting(self.address(), integer_ty).over(integer, NO_REG))?;
+        let integer = self.converted_value(integer, integer_ty, self.address())?;
         let bytes = self.in_bytes(integer, size)?;
         let (a, b) = if pointer_first { (pointer, bytes) } else { (bytes, pointer) };
         self.emit(Ir::new(Op::Bin, ty).over(a, b).with(ir::binary(op)))
@@ -1474,6 +1539,11 @@ impl<T: Context> Lower<'_, T> {
     fn converted_value(&mut self, value: VReg, from: TypeId, ty: TypeId) -> Lowered<VReg> {
         if self.bare(from) == self.bare(ty) {
             return Ok(value);
+        }
+        // An integer constant converts to the constant of the conversion.
+        let folded = self.held(value).and_then(|held| fold::convert(held, &self.ty(self.bare(ty))));
+        if let Some(bits) = folded {
+            return self.constant(bits, self.bare(ty));
         }
         self.emit(Ir::converting(ty, self.bare(from)).over(value, NO_REG))
     }
@@ -1500,7 +1570,8 @@ impl<T: Context> Lower<'_, T> {
             let size = self
                 .size(self.ty(self.bare(ty)).target)
                 .ok_or(LowerError::Unsupported("arithmetic on a variably modified type"))?;
-            let count = self.emit(Ir::converting(self.address(), self.bare(ty)).over(one, NO_REG))?;
+            // The unit is a constant of the address type, which the product folds.
+            let count = self.constant(1, self.address())?;
             self.in_bytes(count, size)?
         } else {
             one

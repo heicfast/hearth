@@ -10,6 +10,7 @@ pub mod body;
 pub mod builtins;
 pub mod declare;
 pub mod expr;
+pub mod fold;
 pub mod index;
 pub mod init;
 pub mod ir;
