@@ -67,10 +67,12 @@ fn gates() -> Result<(), String> {
             "tools/kaggle/run.py",
             "tools/kaggle/baseline.py",
             "tools/gen/corpus.py",
+            "tools/realworld/realworld.py",
         ],
         &[],
     )?;
     step("python tests", "python3", &["-I", "-m", "unittest", "discover", "-s", "tools/kaggle/tests"], &[])?;
+    step("real-world tests", "python3", &["-I", "-m", "unittest", "discover", "-s", "tools/realworld/tests"], &[])?;
     if ptxas.is_none() {
         return Err(
             "HEARTH_PTXAS is not set: fetch CUDA with tools/cuda/fetch_cuda.py and point HEARTH_PTXAS at its bin/ptxas"

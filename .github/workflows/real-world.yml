@@ -1,0 +1,106 @@
+name: real-world
+
+# Builds real C projects with the host's compilers and boots the Linux kernel in QEMU,
+# timing every compiler call: the baseline Hearth's own builds are measured against,
+# on the same runners and the same pinned sources. Hearth's builds join the same
+# matrix as its emitter covers them (docs/ROADMAP.md, M6); until then this workflow
+# records what the traditional way costs, which is the number to beat.
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Weekly, Monday 03:00 UTC: the baseline drifts with the runners, and is to be
+    # re-read from time to time.
+    - cron: "0 3 * * 1"
+
+permissions: read-all
+
+concurrency:
+  group: real-world-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  targets:
+    name: ${{ matrix.target }} / ${{ matrix.compiler }} ${{ matrix.flags }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [sqlite, busybox, zlib, lua]
+        compiler: [gcc, clang]
+        flags: [-O0, -O2]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Build and time
+        run: |
+          mkdir -p out
+          python3 -I tools/realworld/realworld.py measure --target "${{ matrix.target }}" --compiler "${{ matrix.compiler }}" \
+            --flags=${{ matrix.flags }} --runs 3 --json "out/${{ matrix.target }}-${{ matrix.compiler }}${{ matrix.flags }}.json"
+      - name: Record
+        run: |
+          {
+            echo "| target | compiler | wall (best of 3) | compiler time | calls | objects | binary |"
+            echo "| --- | --- | ---: | ---: | ---: | ---: | ---: |"
+            for record in out/*.json; do
+              python3 -I - "$record" <<'EOF'
+          import json, sys
+          r = json.load(open(sys.argv[1]))
+          print(f"| {r['target']} | {r['compiler']} {r['flags'][-1]} | {r['wall_seconds_best']:.2f} s | {r['compiler_seconds_best']:.2f} s | {r['compiler_calls']} | {r['object_bytes'] >> 10} KiB | {r['binary_bytes'] >> 10} KiB |")
+          EOF
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: real-world-${{ matrix.target }}-${{ matrix.compiler }}${{ matrix.flags }}
+          path: out/*.json
+          if-no-files-found: error
+
+  linux:
+    name: linux 6.12.6 / ${{ matrix.compiler }} ${{ matrix.flags }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc]
+        flags: [-O2]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the kernel's build dependencies and QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bc bison flex libelf-dev libssl-dev qemu-system-x86 cpio
+      - name: Build the kernel and boot it
+        run: |
+          mkdir -p out
+          bash tools/realworld/linux.sh --compiler "${{ matrix.compiler }}" --flags=${{ matrix.flags }} --runs 1 --json out/linux-${{ matrix.compiler }}${{ matrix.flags }}.json
+      - name: Record
+        if: always()
+        run: |
+          {
+            echo "| target | compiler | wall | compiler time | calls | objects | bzImage | boot (kernel uptime, emulated) |"
+            echo "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |"
+            for record in out/*.json; do
+              [ -f "$record" ] || continue
+              python3 -I - "$record" <<'EOF'
+          import json, sys
+          r = json.load(open(sys.argv[1]))
+          boot = r["boot"]["kernel_uptime_seconds_best"]
+          print(f"| linux | {r['compiler']} {r['flags'][-1]} | {r['wall_seconds_best']:.1f} s | {r['compiler_seconds_best']:.1f} s | {r['compiler_calls']} | {r['objects']} | {r['bzimage_bytes'] >> 20} MiB | {boot:.2f} s |" if boot else f"| linux | {r['compiler']} {r['flags'][-1]} | {r['wall_seconds_best']:.1f} s | {r['compiler_seconds_best']:.1f} s | {r['compiler_calls']} | {r['objects']} | {r['bzimage_bytes'] >> 20} MiB | did not boot |")
+          EOF
+            done
+            tail -c 2000 /tmp/hearth-linux/serial-1.log 2>/dev/null
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-world-linux-${{ matrix.compiler }}${{ matrix.flags }}
+          path: |
+            out/*.json
+            /tmp/hearth-linux/serial-*.log
+          if-no-files-found: warn

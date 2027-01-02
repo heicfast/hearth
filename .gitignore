@@ -14,3 +14,6 @@ results/**/sqlite-amalgamation-3470200/
 # Crash dumps of local test runs.
 core
 core.[0-9]*
+
+# The cache of source archives the real-world harness downloads.
+tools/realworld/.cache/
