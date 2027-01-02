@@ -4,7 +4,7 @@
 
 Accepted on 2027-01-02 and implemented in `crates/hearth-elf`: relocatable x86-64
 objects that GNU `ld` links with GCC's objects into programs whose output is known,
-and `readelf` reads as written. The emitter that will feed it is not started.
+and `readelf` reads as written. The emitters that feed it are ADR 0010.
 
 ## Context
 

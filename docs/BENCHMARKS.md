@@ -501,16 +501,21 @@ release build of `hearthc` at the commit named:
 
 With the optimizer tier 1 (`hearthc -O1`: a call to a small function of the unit
 takes that function's records; `docs/review/2027-01-02-x86-emission.md`), the same
-five programs in the same run, GCC's column measured alongside:
+five programs in the same run, GCC's column measured alongside. The first measurement
+of this table was taken with the pass failing to recognise a parameter, so that an
+inlined body read its parameter from a slot of the caller's frame that nothing had
+written (`docs/review/2027-01-02-main-correctness.md`); why these five programs'
+checksums still agreed was not investigated. The table is the pass corrected, measured
+on the same kind of host:
 
 | Program | GCC `-O0` | Hearth `-O1` | Hearth / GCC |
 |---|---|---|---|
-| `intloop` | 82.4 ms | 81.0 ms | 0.98 |
-| `fib` | 6.4 ms | 5.9 ms | 0.91 |
-| `doubleloop` | 57.0 ms | 34.3 ms | 0.60 |
-| `memsum` | 56.2 ms | 55.1 ms | 0.98 |
-| `structs` | 121.8 ms | 81.7 ms | 0.67 |
-| Geometric mean | | | **0.81** |
+| `intloop` | 82.7 ms | 81.1 ms | 0.98 |
+| `fib` | 6.6 ms | 6.0 ms | 0.91 |
+| `doubleloop` | 57.1 ms | 34.3 ms | 0.60 |
+| `memsum` | 56.9 ms | 56.0 ms | 0.98 |
+| `structs` | 115.5 ms | 81.5 ms | 0.71 |
+| Geometric mean | | | **0.82** |
 
 `fib` is recursive and nothing in it is taken; `intloop` and `memsum` call nothing in
 their loops. The two loops with a call per iteration run at three-fifths and

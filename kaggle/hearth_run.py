@@ -138,12 +138,27 @@ def run(name: str, command: list[str], cwd: Path, env: dict | None = None, check
     return subprocess.CompletedProcess(command, process.returncode, output)
 
 
+def retry_run(name: str, command: list[str], cwd: Path, env: dict | None = None, attempts: int = 3, timeout: float | None = None) -> subprocess.CompletedProcess:
+    """Runs a command the container's network serves, as the toolchain downloads are:
+    a failed attempt is run again after `FETCH_RETRY_SECONDS`, `attempts` times at
+    most; the last failure is raised. Each attempt's output is kept in the step's log."""
+    for attempt in range(1, attempts + 1):
+        try:
+            return run(name, command, cwd, env, timeout=timeout)
+        except RuntimeError:
+            if attempt == attempts:
+                raise
+            log(f"{name}: attempt {attempt} failed; running it again in {FETCH_RETRY_SECONDS}s")
+            time.sleep(FETCH_RETRY_SECONDS)
+    raise AssertionError("unreachable")
+
+
 def install_toolchains() -> dict:
     env = {"CARGO_HOME": "/root/.cargo", "RUSTUP_HOME": "/root/.rustup", "PATH": f"{RUSTUP}:{os.environ['PATH']}"}
     if not (RUSTUP / "cargo").exists():
-        run("rustup-init", ["sh", str(SOURCE / "tools" / "bootstrap-rustup.sh")], WORKING, env)
-    run("rust-stable", ["rustup", "toolchain", "install", "1.101.0", "--profile", "minimal", "-c", "rustfmt", "-c", "clippy"], WORKING, env)
-    run("rust-nightly", ["rustup", "toolchain", "install", "nightly-2026-12-29", "--profile", "minimal", "-c", "rust-src", "-c", "llvm-tools", "-c", "llvm-bitcode-linker"], WORKING, env)
+        retry_run("rustup-init", ["sh", str(SOURCE / "tools" / "bootstrap-rustup.sh")], WORKING, env)
+    retry_run("rust-stable", ["rustup", "toolchain", "install", "1.101.0", "--profile", "minimal", "-c", "rustfmt", "-c", "clippy"], WORKING, env)
+    retry_run("rust-nightly", ["rustup", "toolchain", "install", "nightly-2026-12-29", "--profile", "minimal", "-c", "rust-src", "-c", "llvm-tools", "-c", "llvm-bitcode-linker"], WORKING, env)
     versions = {
         "stable": run("rustc-stable-version", ["rustc", "+1.101.0", "--version"], WORKING, env).stdout.strip(),
         "nightly": run("rustc-nightly-version", ["rustc", "+nightly-2026-12-29", "--version"], WORKING, env).stdout.strip(),
@@ -375,7 +390,7 @@ def main() -> int:
             log(f"{name}: skipped by the session's request")
             summary["skipped"].append(name)
 
-        run("cuda-fetch", [sys.executable, "tools/cuda/fetch_cuda.py", "--prefix", str(CUDA_PREFIX)], SOURCE)
+        retry_run("cuda-fetch", [sys.executable, "tools/cuda/fetch_cuda.py", "--prefix", str(CUDA_PREFIX)], SOURCE)
         # Stage names in the log, and a bound on the GPU step so that a hung kernel
         # cannot hold the session.
         build_env = {"HEARTH_PTXAS": str(CUDA_PREFIX / "bin" / "ptxas"), **({"HEARTH_NO_COUNT": "1"} if RUN_CONFIG.get("count") is False else {}), "HEARTH_COMMIT": RUN_CONFIG.get("commit", "unknown"), "HEARTH_TRACE": "1", "HEARTH_RUSTC_VERSION": toolchains["stable"]}

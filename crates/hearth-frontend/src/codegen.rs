@@ -105,6 +105,9 @@ pub fn statics(unit: &Unit<'_>, initializers: &init::Initializers, block: &[init
 struct Lowered {
     name: String,
     ty: TypeId,
+    /// Whether the function has external linkage: a `static` one is a local symbol of
+    /// its unit, whatever another unit defines under the name.
+    global: bool,
     ir: Vec<Ir>,
     args: Vec<IrArg>,
     asm: Vec<IrAsm>,
@@ -143,6 +146,7 @@ pub enum AllocatedError {
 /// when it has no `asm` statement, and the symbols its records name.
 struct Allocated {
     name: String,
+    global: bool,
     pieces: Vec<hearth_emit::inst::Piece>,
     symbols: Vec<String>,
     code: Option<hearth_emit::bytes::Code>,
@@ -162,6 +166,7 @@ fn lowered(unit: &mut Unit<'_>, index: &crate::index::Index) -> Result<Vec<Lower
         let init = unit.records.init_declarators[record.declarators.start as usize];
         let name = unit.records.declarators[init.declarator as usize].name;
         let function = unit.symbol(name).map(|symbol| symbol.ty).unwrap_or(NO_TYPE);
+        let global = unit.symbol(name).is_none_or(|symbol| symbol.storage & hearth_abi::declare::STATIC == 0);
         let body = unit.read_body(open, close).map_err(|error| AllocatedError::Body(which as u32, error))?;
         unit.typing = which as u32;
         unit.type_body(function, body).map_err(|error| AllocatedError::Typed(which as u32, error))?;
@@ -172,6 +177,7 @@ fn lowered(unit: &mut Unit<'_>, index: &crate::index::Index) -> Result<Vec<Lower
         bodies.push(Lowered {
             name: spelled(unit, name),
             ty: function,
+            global,
             ir: std::mem::take(&mut unit.ir),
             args: std::mem::take(&mut unit.ir_args),
             asm: std::mem::take(&mut unit.asm),
@@ -250,7 +256,7 @@ fn allocated(
         };
         let function = hearth_emit::text::Function {
             name,
-            global: true,
+            global: body.global,
             ty: body.ty,
             ir: &body.ir,
             args: &body.args,
@@ -263,9 +269,21 @@ fn allocated(
         let (pieces, symbols) = hearth_emit::text::pieces(&function, &type_of, &allocation, &frame)
             .map_err(|error| AllocatedError::Emitted(body.name.clone(), error))?;
         // An `asm` statement is the assembler's to read: the encoder refuses it, and the
-        // object has no bytes for the function; the assembly does.
-        let code = hearth_emit::bytes::encode(&pieces).ok();
-        functions.push(Allocated { name: body.name, pieces, symbols, code, strings: strings.clone() });
+        // object has no bytes for the function; the assembly does. Any other refusal of
+        // the encoder is the function's error, named as that.
+        let code = match hearth_emit::bytes::encode(&pieces) {
+            Ok(code) => Some(code),
+            Err(hearth_emit::bytes::Error::Asm) => None,
+            Err(error) => return Err(AllocatedError::Encoded(body.name.clone(), error)),
+        };
+        functions.push(Allocated {
+            name: body.name,
+            global: body.global,
+            pieces,
+            symbols,
+            code,
+            strings: strings.clone(),
+        });
     }
     Ok((functions, statics(unit, &initializers, &block)))
 }
@@ -317,7 +335,7 @@ pub fn allocated_object_at(
         };
         encoded.push(hearth_emit::object::Function {
             name: &function.name,
-            global: true,
+            global: function.global,
             code,
             strings: &function.strings,
             symbols,

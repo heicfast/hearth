@@ -133,11 +133,16 @@ code that is already unreadable.
 
 - The time of the declaration pass, the body pass and the lowering on the device at
   a sustained clock on a unit the size of the amalgamation, in the same run as
-  their verification: the passes exist and are verified on the host; the device
-  pass of bodies is not started.
-- Any whole-program number for Hearth: a unit's object is written on the host
-  (`hearth_frontend::codegen::object`), but no real project has been compiled with
-  it, and nothing has been timed.
+  their verification: the declaration and body passes exist and are verified on the
+  host, and the body kernel reads and types the amalgamation on a T4 under the memory
+  checker, but a run that times them at a sustained clock has not completed yet (the
+  body pass's regions filled the device until commit `2f1e992`; the rerun is pending).
+- A whole-build number for Hearth: units of zlib, Lua and SQLite compile on the host
+  (`hearthc -c`), but no project has been built whole through its own build system
+  with Hearth as the compiler, and the compiler's time per project against `gcc` on the
+  same host has not been recorded. The amalgamation's `hearthc -c` takes 7.2 s on the
+  sandbox's two cores, of which the front end's passes are about 0.2 s: the rest is
+  not yet attributed.
 - Whether the T4's PCIe transfer of the source (12 GB/s page-locked) is the floor
   for a single unit, or whether a pipeline of overlapping transfers and kernels
   lowers it.

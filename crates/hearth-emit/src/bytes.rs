@@ -42,8 +42,10 @@ pub enum Relocation {
     /// `S + A - P`: the distance to the symbol's entry in the procedure linkage
     /// table, in a call.
     Plt32,
-    /// `G + GOT + A - P`: the symbol's address read from the global offset table.
-    GotPcRel,
+    /// `G + GOT + A - P`: the symbol's address read from the global offset table by a
+    /// `mov r64, [rip + sym@GOTPCREL]`, which the linker may relax to the symbol's own
+    /// address; the assembler's relocation for that instruction.
+    GotPcRelX,
     /// `S + A - P`: the distance to a string constant of the function, or to an object
     /// the unit defines.
     Pc32,
@@ -214,7 +216,7 @@ fn encoded_len(inst: &Inst) -> usize {
 /// The relocation and the target an operand of `inst` names, when one does.
 fn operand_target(inst: &Inst) -> Option<(Relocation, Target, i64)> {
     inst.operands.iter().find_map(|operand| match operand {
-        Operand::Got(at) => Some((Relocation::GotPcRel, Target::Symbol(*at), 0)),
+        Operand::Got(at) => Some((Relocation::GotPcRelX, Target::Symbol(*at), 0)),
         Operand::Rip(at, displacement, _) => Some((Relocation::Pc32, Target::Symbol(*at), *displacement)),
         Operand::String(at) => Some((Relocation::Pc32, Target::String(*at), 0)),
         Operand::Direct(_) => None,
@@ -417,7 +419,7 @@ mod tests {
         assert_eq!(
             code.fixups,
             vec![
-                Fixup { at: 3, relocation: Relocation::GotPcRel, target: Target::Symbol(3), addend: -4 },
+                Fixup { at: 3, relocation: Relocation::GotPcRelX, target: Target::Symbol(3), addend: -4 },
                 Fixup { at: 8, relocation: Relocation::Plt32, target: Target::Symbol(5), addend: -4 }
             ]
         );

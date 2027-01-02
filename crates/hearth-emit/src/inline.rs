@@ -1,9 +1,10 @@
 //! A call to a small function of the unit takes the place of that function's records:
 //! the parameters are read as the values of the arguments, and every `return` is a
-//! copy to the call's result. A function qualifies when its body is straight-line
-//! and calls nothing — the operations a value is computed and stored by, no label,
-//! no `asm`, no temporary — and no longer than [`LIMIT`] records. A parameter the
-//! body stores into, or whose address it takes, is not replaced: the call stays.
+//! copy to the call's result. A function qualifies when its body is straight-line —
+//! the operations a value is computed, stored and moved by, among them a structure's
+//! copy and a temporary's storage — with no label, no call and no `asm`, and no longer
+//! than [`LIMIT`] records. A parameter the body stores into, or whose address it
+//! takes, is not replaced: the call stays.
 
 use std::collections::{HashMap, HashSet};
 
@@ -171,7 +172,8 @@ fn body_in_place(
         return None;
     }
     // The registers holding the parameters' addresses — a parameter's record comes
-    // once for each use of the parameter. A parameter held in memory is passed as its
+    // once for each use of the parameter, its `bits` the parameter's number in the
+    // unit's table with `PARAMETER` set. A parameter held in memory is passed as its
     // object's address, so the argument's register holds what the parameter's records
     // hold: every read of one is the argument's. A parameter in a register is passed
     // by its value: the loads from its record are the argument, and its address is
@@ -180,11 +182,16 @@ fn body_in_place(
     let mut in_memory: HashSet<VReg> = HashSet::new();
     let mut substituted: HashMap<VReg, VReg> = HashMap::new();
     for record in callee.ir {
-        if record.op == Op::Local && (first..first + count).contains(&(record.bits as u32)) {
-            let index = record.bits as u32 - first;
-            let argument = values[index as usize];
+        if record.op == Op::Local && record.bits as u32 & hearth_abi::sema::PARAMETER != 0 {
+            let index = record.bits as u32 & !hearth_abi::sema::BINDING_FLAGS;
+            if !(first..first + count).contains(&index) {
+                return None;
+            }
+            let argument = values[index as usize - first as usize];
             parameter.insert(record.a, argument);
-            let param = callee.params.get(first as usize + index as usize)?;
+            // The parameter's record is in the unit's table at its number; a function
+            // type that names a record beyond the table is the unit's error.
+            let param = callee.params.get(index as usize)?;
             if held_in_memory(type_of(param.ty)) {
                 in_memory.insert(record.a);
                 substituted.insert(record.a, argument);
@@ -256,10 +263,11 @@ mod tests {
     }
 
     /// `int twice(int x) { return x * 2; }`: the parameter's local, its load, the
-    /// constant, the product, the return.
+    /// constant, the product, the return. The parameter's local carries its number with
+    /// `PARAMETER` set, as the lowering writes it.
     fn twice() -> Vec<Ir> {
         vec![
-            Ir::new(Op::Local, 7).into(0).with(0),
+            Ir::new(Op::Local, 7).into(0).with(u64::from(hearth_abi::sema::PARAMETER)),
             Ir::new(Op::Load, 7).into(1).over(0, NO_REG),
             Ir::new(Op::Const, 7).into(2).with(2),
             Ir::new(Op::Bin, 7).into(3).over(1, 2).with(binary(Binary::Mul)),

@@ -665,7 +665,7 @@ fn spelled(fixup: &hearth_emit::bytes::Fixup, function: &Emitted) -> Relocation 
     use hearth_emit::bytes::{Relocation, Target};
     let kind = match fixup.relocation {
         Relocation::Plt32 => "R_X86_64_PLT32",
-        Relocation::GotPcRel => "R_X86_64_REX_GOTPCRELX",
+        Relocation::GotPcRelX => "R_X86_64_REX_GOTPCRELX",
         Relocation::Pc32 => "R_X86_64_PC32",
     };
     let (symbol, addend) = match fixup.target {
@@ -778,6 +778,47 @@ fn the_object_of_the_bytes_runs_as_gcc_compiles_the_program() {
     }
     eprintln!("the object linked and ran for {linked} programs; {refused} hold an asm statement");
     assert!(disagreements.is_empty(), "{}", disagreements.join("\n"));
+}
+
+#[test]
+fn an_object_outside_the_unit_is_read_by_the_relaxed_relocation() {
+    // The assembler writes `R_X86_64_REX_GOTPCRELX` for a `mov` of a GOT entry, which
+    // lets the linker relax the load into the symbol's own address; the object of the
+    // bytes carries the same type, read from the file as `readelf` reads it.
+    let program: &'static str =
+        Box::leak(program("extern int external; int f(int x) { return external + x; }", "f(1)").into_boxed_str());
+    let compiled = emitted(program);
+    let symbols: Vec<Vec<Symbol>> =
+        compiled.functions.iter().map(|function| function_symbols(&compiled.unit, &function.symbols)).collect();
+    let functions: Vec<hearth_emit::object::Function<'_>> = compiled
+        .functions
+        .iter()
+        .zip(&symbols)
+        .map(|(function, symbols)| hearth_emit::object::Function {
+            name: function.name,
+            global: true,
+            code: function.code.as_ref().unwrap(),
+            strings: &function.strings,
+            symbols,
+        })
+        .collect();
+    let objects = objects(&compiled.unit, &compiled.initializers, &compiled.block);
+    let types = compiled.unit.types.clone();
+    let type_of = move |ty| types[ty as usize];
+    let bytes = hearth_emit::object::object(&functions, &objects, &type_of).unwrap();
+    let dir = directory("relocations");
+    std::fs::create_dir_all(&dir).unwrap();
+    let object = dir.join("unit.o");
+    std::fs::write(&object, &bytes).unwrap();
+    let readelf = Command::new("readelf").args(["-rW"]).arg(&object).output().unwrap();
+    let shown = String::from_utf8_lossy(&readelf.stdout);
+    let kinds: Vec<&str> = shown
+        .lines()
+        .filter(|line| line.contains("external"))
+        .map(|line| line.split_whitespace().nth(2).unwrap())
+        .collect();
+    assert_eq!(kinds, ["R_X86_64_REX_GOTPCRELX"], "{shown}");
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
