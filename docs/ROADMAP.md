@@ -353,9 +353,10 @@ every call by the System V AMD64 ABI. The IR is the optimizer's input (M7).
       out, the addresses left to the object writer; for every function of the 230
       programs of the emission test the bytes `as` makes of the text and the encoder
       makes of the records agree byte for byte, relocations included.
-- [ ] The two emitters joined: the bytes of `hearth-emit` written into the object
-      `hearth-elf` makes, linked and run against GCC's binaries, so that the bytes
-      `ld` links carry the allocated code.
+- [x] The two emitters joined: the bytes of `hearth-emit` written into the object
+      `hearth-elf` makes (`hearth_emit::object`), linked by `gcc` with the library
+      and run against GCC's binaries — 278 programs — so that the bytes `ld` links
+      carry the allocated code.
 - [ ] `asm` statements in the byte emitter, and `__int128` and `long double` there.
 - [ ] The System V ABI's corners: unions and bit-fields as arguments, `_Bool`,
       `long double` (x87), `-mno-sse`, the kernel code model.

@@ -22,6 +22,14 @@ pub struct Object<'a> {
     pub addresses: &'a [Address<'a>],
 }
 
+impl Object<'_> {
+    /// Whether the object holds no byte but zero and no address: a label and a size in
+    /// `.bss`, where no bytes are written.
+    pub fn holds_only_zero(&self) -> bool {
+        self.image.is_none_or(|bytes| bytes.iter().all(|byte| *byte == 0)) && self.addresses.is_empty()
+    }
+}
+
 /// An address an object's image holds: the eight bytes at `offset` hold the address of
 /// `target` plus `addend`.
 #[derive(Clone, Copy)]
@@ -79,7 +87,7 @@ impl Data {
         {
             return Err(Error::Unsupported("an address beyond its object's end"));
         }
-        let zero = object.image.is_none_or(|bytes| bytes.iter().all(|byte| *byte == 0)) && addresses.is_empty();
+        let zero = object.holds_only_zero() && addresses.is_empty();
         let out = &mut self.out;
         out.push_str(if zero { "\t.bss\n" } else { "\t.data\n" });
         let alignment = ty.align.max(1);

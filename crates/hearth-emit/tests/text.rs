@@ -327,52 +327,53 @@ fn lowered(source: &'static str) -> Lowered {
     (unit, ir, args, asm, declarators, initializers, block)
 }
 
-/// The unit's data as assembly: the objects of static storage duration the unit
-/// defines, with their initializers, and those its bodies declare.
-fn data(
+/// The unit's objects of static storage duration as the data writer takes them: the
+/// initialized ones, the objects defined without an initializer, and those its bodies
+/// declare. The names and the images are kept for the program's lifetime, as the
+/// objects borrow them.
+fn objects(
     unit: &Unit<'_>,
     initializers: &hearth_frontend::init::Initializers,
     block: &[hearth_frontend::init::Object],
-    type_of: &dyn Fn(hearth_abi::types::TypeId) -> hearth_abi::types::Type,
-) -> String {
-    use hearth_emit::data::{Address, Data, Object, Target};
+) -> Vec<hearth_emit::data::Object<'static>> {
+    use hearth_emit::data::{Address, Object, Target};
 
-    fn addresses<'a>(
+    fn addresses(
         relocations: &[hearth_frontend::init::Relocation],
-        strings: &'a [Vec<u8>],
+        strings: &'static [Vec<u8>],
         unit: &Unit<'_>,
-    ) -> Vec<Address<'a>> {
-        relocations
-            .iter()
-            .map(|relocation| Address {
-                offset: relocation.offset,
-                target: match relocation.target {
-                    hearth_abi::init::Target::Symbol(name) => Target::Symbol(Box::leak(
-                        String::from_utf8_lossy(unit.text(name)).into_owned().into_boxed_str(),
-                    )),
-                    hearth_abi::init::Target::String(at) => Target::String(&strings[at as usize]),
-                },
-                addend: relocation.addend,
-            })
-            .collect()
+    ) -> &'static [Address<'static>] {
+        Box::leak(
+            relocations
+                .iter()
+                .map(|relocation| Address {
+                    offset: relocation.offset,
+                    target: match relocation.target {
+                        hearth_abi::init::Target::Symbol(name) => {
+                            Target::Symbol(String::from_utf8_lossy(unit.text(name)).into_owned().leak())
+                        }
+                        hearth_abi::init::Target::String(at) => Target::String(&strings[at as usize]),
+                    },
+                    addend: relocation.addend,
+                })
+                .collect::<Vec<_>>()
+                .into_boxed_slice(),
+        )
     }
 
-    let mut data = Data::new();
+    let spelled = |name: u64| -> &'static str { String::from_utf8_lossy(unit.text(name)).into_owned().leak() };
+    let strings: &'static [Vec<u8>] = Box::leak(initializers.strings.clone().into_boxed_slice());
+    let body_strings: &'static [Vec<u8>] = Box::leak(unit.static_data.strings.clone().into_boxed_slice());
+    let mut objects = Vec::new();
     for object in &initializers.objects {
         let symbol = unit.symbol(object.name).expect("an initialized object is a symbol of the unit");
-        let name = String::from_utf8_lossy(unit.text(object.name)).into_owned();
-        let addresses = addresses(&object.relocations, &initializers.strings, unit);
-        data.place(
-            &Object {
-                name: &name,
-                global: symbol.storage & hearth_abi::declare::STATIC == 0,
-                ty: symbol.ty,
-                image: Some(&object.image),
-                addresses: &addresses,
-            },
-            type_of,
-        )
-        .expect("the object is placed");
+        objects.push(Object {
+            name: spelled(object.name),
+            global: symbol.storage & hearth_abi::declare::STATIC == 0,
+            ty: symbol.ty,
+            image: Some(Box::leak(object.image.clone().into_boxed_slice())),
+            addresses: addresses(&object.relocations, strings, unit),
+        });
     }
     for symbol in &unit.symbols {
         if symbol.kind != SymbolKind::Object
@@ -382,40 +383,44 @@ fn data(
         {
             continue;
         }
-        let name = String::from_utf8_lossy(unit.text(symbol.name)).into_owned();
-        data.place(
-            &Object {
-                name: &name,
-                global: symbol.storage & hearth_abi::declare::STATIC == 0,
-                ty: symbol.ty,
-                image: None,
-                addresses: &[],
-            },
-            type_of,
-        )
-        .expect("the object is placed");
+        objects.push(Object {
+            name: spelled(symbol.name),
+            global: symbol.storage & hearth_abi::declare::STATIC == 0,
+            ty: symbol.ty,
+            image: None,
+            addresses: &[],
+        });
     }
     for object in block {
         let ty = unit.block_statics.iter().find(|found| found.name == object.name).expect("the body's object").ty;
-        let addresses = addresses(&object.relocations, &unit.static_data.strings, unit);
-        data.place(
-            &Object {
-                name: object.label.as_deref().expect("a body's object is named"),
-                global: false,
-                ty,
-                image: Some(&object.image),
-                addresses: &addresses,
-            },
-            type_of,
-        )
-        .expect("the body's object is placed");
+        objects.push(Object {
+            name: object.label.as_deref().expect("a body's object is named").to_string().leak(),
+            global: false,
+            ty,
+            image: Some(Box::leak(object.image.clone().into_boxed_slice())),
+            addresses: addresses(&object.relocations, body_strings, unit),
+        });
+    }
+    objects
+}
+
+/// The unit's data as assembly.
+fn data(
+    unit: &Unit<'_>,
+    initializers: &hearth_frontend::init::Initializers,
+    block: &[hearth_frontend::init::Object],
+    type_of: &dyn Fn(hearth_abi::types::TypeId) -> hearth_abi::types::Type,
+) -> String {
+    let mut data = hearth_emit::data::Data::new();
+    for object in objects(unit, initializers, block) {
+        data.place(&object, type_of).expect("the object is placed");
     }
     data.finish()
 }
 
 /// The assembly of the unit's functions.
 fn assembly(source: &'static str) -> String {
-    emitted(source).0
+    emitted(source).text
 }
 
 /// A function of the unit as the emitter made it: its text, and the records and the
@@ -425,10 +430,23 @@ struct Emitted {
     text: String,
     pieces: Vec<hearth_emit::inst::Piece>,
     symbols: Vec<String>,
+    /// The function's bytes, when it has no `asm` statement.
+    code: Option<hearth_emit::bytes::Code>,
+    /// Its string constants by number, each with its zero.
+    strings: Vec<Vec<u8>>,
 }
 
-/// The unit's assembly, and each of its functions.
-fn emitted(source: &'static str) -> (String, Vec<Emitted>) {
+/// A unit as the emitter made it: its assembly, its functions, and what the unit is.
+struct Compiled {
+    text: String,
+    functions: Vec<Emitted>,
+    unit: Unit<'static>,
+    initializers: hearth_frontend::init::Initializers,
+    block: Vec<hearth_frontend::init::Object>,
+}
+
+/// The unit's assembly, its functions and the unit.
+fn emitted(source: &'static str) -> Compiled {
     let (unit, bodies, args, asm, declarators, initializers, block) = lowered(source);
     let types = unit.types.clone();
     let type_of = move |ty| types[ty as usize];
@@ -436,6 +454,7 @@ fn emitted(source: &'static str) -> (String, Vec<Emitted>) {
     let params = unit.params.clone();
     let mut text = String::new();
     let mut functions = Vec::new();
+    let strings = unit.strings.clone();
     for (which, ir) in bodies.iter().enumerate() {
         let allocation = hearth_emit::regalloc::allocate(ir, &args[which], &asm[which], &type_of)
             .unwrap_or_else(|error| panic!("{source}: {error:?}"));
@@ -492,10 +511,24 @@ fn emitted(source: &'static str) -> (String, Vec<Emitted>) {
         let spell = |at: u32| symbols[at as usize].as_str();
         let rendered = hearth_emit::inst::text(&pieces, name, true, &spell, &unit.strings);
         text.push_str(&rendered);
-        functions.push(Emitted { name, text: rendered, pieces, symbols });
+        let code = hearth_emit::bytes::encode(&pieces).ok();
+        functions.push(Emitted { name, text: rendered, pieces, symbols, code, strings: strings.clone() });
     }
     text.push_str(&data(&unit, &initializers, &block, &type_of));
-    (text, functions)
+    Compiled { text, functions, unit, initializers, block }
+}
+
+/// The symbols a function's records name, as the unit's table knows them.
+fn function_symbols<'a>(unit: &Unit<'_>, names: &'a [String]) -> Vec<Symbol<'a>> {
+    names
+        .iter()
+        .map(|name| Symbol {
+            name: name.as_str(),
+            function: unit
+                .symbol(hearth_abi::pp::expand::name_hash(name.as_bytes()))
+                .is_some_and(|found| found.kind == SymbolKind::Function),
+        })
+        .collect()
 }
 
 /// With `TEXT=<directory>`, the assembly of each program is written there under the
@@ -674,6 +707,111 @@ fn spelled(fixup: &hearth_emit::bytes::Fixup, function: &Emitted) -> Relocation 
     (fixup.at, kind.to_string(), symbol, addend)
 }
 
+/// Links the object `bytes` with the library and runs it.
+fn object_output(bytes: &[u8], program: &str) -> String {
+    let dir = directory("object");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("unit.o"), bytes).unwrap();
+    // With `OBJECT=<file>`, the object is kept there, to be read by `readelf`.
+    if let Some(path) = std::env::var_os("OBJECT") {
+        std::fs::write(path, bytes).unwrap();
+    }
+    let binary = dir.join("unit");
+    let linked = Command::new("gcc").arg("-o").arg(&binary).arg(dir.join("unit.o")).output().unwrap();
+    assert!(
+        linked.status.success(),
+        "{program}\n{:?}\n{}\n{}",
+        linked.status,
+        String::from_utf8_lossy(&linked.stdout),
+        String::from_utf8_lossy(&linked.stderr)
+    );
+    let run = Command::new(&binary).output().unwrap();
+    assert!(run.status.success(), "{program}\n{}", String::from_utf8_lossy(&run.stderr));
+    let output = String::from_utf8_lossy(&run.stdout).into_owned();
+    std::fs::remove_dir_all(&dir).unwrap();
+    output
+}
+
+#[test]
+fn the_object_of_the_bytes_runs_as_gcc_compiles_the_program() {
+    let mut programs: Vec<(&str, String)> =
+        PROGRAMS.iter().chain(CALLS).chain(ASM).map(|(source, call)| (*source, call.to_string())).collect();
+    programs.extend(corpus::PROGRAMS.iter().map(|(source, args)| {
+        let arguments = args.iter().map(|argument| argument.to_string()).collect::<Vec<_>>().join(", ");
+        (*source, format!("f({arguments})"))
+    }));
+    let only = std::env::var("RUN").ok();
+    let mut disagreements = Vec::new();
+    let (mut linked, mut refused) = (0, 0);
+    for (source, call) in programs {
+        let program: &'static str = Box::leak(program(source, &call).into_boxed_str());
+        if only.as_deref().is_some_and(|only| !program.contains(only)) {
+            continue;
+        }
+        let compiled = std::panic::catch_unwind(|| emitted(program));
+        let compiled = match compiled {
+            Ok(compiled) => compiled,
+            Err(panic) => {
+                let reason = panic
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| panic.downcast_ref::<&str>().map(|found| found.to_string()))
+                    .unwrap_or_default();
+                disagreements.push(format!("{source}\n  hearth: the emission failed: {reason}"));
+                continue;
+            }
+        };
+        // The only function without bytes is one with an `asm` statement.
+        if let Some(function) = compiled.functions.iter().find(|function| function.code.is_none()) {
+            if source.contains("asm") {
+                refused += 1;
+                continue;
+            }
+            disagreements.push(format!("{source}\n  {}: the function has no bytes", function.name));
+            continue;
+        }
+        let symbols: Vec<Vec<Symbol>> =
+            compiled.functions.iter().map(|function| function_symbols(&compiled.unit, &function.symbols)).collect();
+        let functions: Vec<hearth_emit::object::Function<'_>> = compiled
+            .functions
+            .iter()
+            .zip(&symbols)
+            .map(|(function, symbols)| hearth_emit::object::Function {
+                name: function.name,
+                global: true,
+                code: function.code.as_ref().unwrap(),
+                strings: &function.strings,
+                symbols,
+            })
+            .collect();
+        let objects = objects(&compiled.unit, &compiled.initializers, &compiled.block);
+        let types = compiled.unit.types.clone();
+        let type_of = move |ty| types[ty as usize];
+        let bytes = match hearth_emit::object::object(&functions, &objects, &type_of) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                disagreements.push(format!("{source}\n  hearth: the object was not written: {error}"));
+                continue;
+            }
+        };
+        linked += 1;
+        let hearth = std::panic::catch_unwind(|| object_output(&bytes, program));
+        let gcc = gcc_output(program);
+        let hearth = match hearth {
+            Ok(hearth) => hearth,
+            Err(_) => {
+                disagreements.push(format!("{source}\n  gcc: {}\n  hearth: the object did not run", gcc.trim()));
+                continue;
+            }
+        };
+        if hearth != gcc {
+            disagreements.push(format!("{source}\n  gcc: {}\n  hearth: {}", gcc.trim(), hearth.trim()));
+        }
+    }
+    eprintln!("the object linked and ran for {linked} programs; {refused} hold an asm statement");
+    assert!(disagreements.is_empty(), "{}", disagreements.join("\n"));
+}
+
 #[test]
 fn the_bytes_of_the_records_are_the_bytes_of_the_assembler() {
     let mut programs: Vec<(&str, String)> =
@@ -689,7 +827,7 @@ fn the_bytes_of_the_records_are_the_bytes_of_the_assembler() {
         if only.as_deref().is_some_and(|only| !program.contains(only)) {
             continue;
         }
-        let (_, functions) = match std::panic::catch_unwind(|| emitted(program)) {
+        let functions = match std::panic::catch_unwind(|| emitted(program).functions) {
             Ok(found) => found,
             Err(panic) => {
                 let reason = panic
@@ -703,18 +841,17 @@ fn the_bytes_of_the_records_are_the_bytes_of_the_assembler() {
         };
         for function in functions {
             let name = function.name;
-            let ours = hearth_emit::bytes::encode(&function.pieces);
             // An `asm` statement is the assembler's to read: the encoder refuses it.
             if function.pieces.iter().any(|piece| matches!(piece, hearth_emit::inst::Piece::Asm(_))) {
-                if ours != Err(hearth_emit::bytes::Error::Asm) {
-                    disagreements.push(format!("{source}\n  {name}: an asm statement was not refused: {ours:?}"));
+                if function.code.is_some() {
+                    disagreements.push(format!("{source}\n  {name}: an asm statement was not refused"));
                 }
                 continue;
             }
-            let ours = match ours {
-                Ok(ours) => ours,
-                Err(error) => {
-                    disagreements.push(format!("{source}\n  {name}: the encoding failed: {error}"));
+            let ours = match &function.code {
+                Some(ours) => ours,
+                None => {
+                    disagreements.push(format!("{source}\n  {name}: the encoding failed"));
                     continue;
                 }
             };

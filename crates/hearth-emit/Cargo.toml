@@ -11,6 +11,7 @@ description = "The x86-64 System V backend of Hearth: register allocation and em
 [dependencies]
 hearth-abi.workspace = true
 hearth-x86 = { path = "../hearth-x86" }
+hearth-elf = { path = "../hearth-elf" }
 thiserror.workspace = true
 
 [dev-dependencies]
