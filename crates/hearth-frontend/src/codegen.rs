@@ -25,11 +25,11 @@ pub enum ObjectError {
     #[error("a body could not be read: {0:?}")]
     Body(hearth_abi::body::BodyError),
     /// A body could not be typed: the function's declaration, by position, and the error.
-    #[error("the body of declaration {0} could not be typed: {1:?}")]
+    #[error("the body of the function declared at {0} could not be typed: {1:?}")]
     Typed(u32, hearth_abi::sema::SemaError),
-    /// A body could not be lowered.
-    #[error("a body could not be lowered: {0:?}")]
-    Lowered(hearth_abi::lower::LowerError),
+    /// A body could not be lowered: the function's name, and the error.
+    #[error("the body of `{0}` could not be lowered: {1:?}")]
+    Lowered(String, hearth_abi::lower::LowerError),
     /// The initializers that could not be written, with their errors.
     #[error("{0} initializers could not be written; the first: {1:?}")]
     Initialized(usize, (u64, hearth_abi::init::InitError)),
@@ -381,10 +381,10 @@ pub fn object(unit: &mut Unit<'_>, bound: &Bound, index: &crate::index::Index) -
         unit.ir.clear();
         unit.ir_args.clear();
         unit.asm.clear();
-        hearth_abi::lower::lower(unit, body).map_err(ObjectError::Lowered)?;
+        let spelled = String::from_utf8_lossy(unit.text(name)).into_owned();
+        hearth_abi::lower::lower(unit, body).map_err(|error| ObjectError::Lowered(spelled.clone(), error))?;
         let ir = std::mem::take(&mut unit.ir);
         let args = std::mem::take(&mut unit.ir_args);
-        let spelled = String::from_utf8_lossy(unit.text(name)).into_owned();
         functions.push((spelled, function, ir, args));
     }
     // The bodies' static objects, named as GCC names them once every body is typed.

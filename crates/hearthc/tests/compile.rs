@@ -26,12 +26,20 @@ fn run(command: &Path, arguments: &[&str]) -> Output {
 /// Compiles `source` with `hearthc` as `emission` writes it, links the object with
 /// `gcc`, runs it, and returns the output.
 fn hearth_runs(source: &str, emission: &str) -> Result<String, String> {
+    hearth_runs_as(source, emission, "gnu17")
+}
+
+/// [`hearth_runs`] under the standard `standard`.
+fn hearth_runs_as(source: &str, emission: &str, standard: &str) -> Result<String, String> {
     let dir = directory("run");
     let c = dir.join("unit.c");
     let object = dir.join("unit.o");
     let binary = dir.join("unit");
     std::fs::write(&c, source).map_err(|found| found.to_string())?;
-    let compiled = run(&hearthc(), &["-c", c.to_str().unwrap(), "--emit", emission, "-o", object.to_str().unwrap()]);
+    let compiled = run(
+        &hearthc(),
+        &["-c", c.to_str().unwrap(), "--emit", emission, "--standard", standard, "-o", object.to_str().unwrap()],
+    );
     if !compiled.status.success() {
         return Err(format!("hearthc: {}", String::from_utf8_lossy(&compiled.stderr)));
     }
@@ -128,4 +136,11 @@ fn a_faulty_unit_is_refused_at_its_position() {
     );
     assert!(stderr.contains("    return y + x;\n           ^"), "{stderr}");
     assert!(!dir.join("unit.o").exists(), "no object is written for a refused unit");
+}
+
+#[test]
+fn the_standard_reaches_gcc_s_predefines() {
+    let source = "#include <stdio.h>\nint main(void) { printf(\"%ld\\n\", (long)__STDC_VERSION__); return 0; }\n";
+    assert_eq!(hearth_runs_as(source, "slotted", "gnu17").unwrap(), "201710");
+    assert_eq!(hearth_runs_as(source, "slotted", "gnu99").unwrap(), "199901");
 }

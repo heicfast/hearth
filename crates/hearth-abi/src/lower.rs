@@ -249,7 +249,7 @@ impl<'t, T: Context> Lower<'t, T> {
             return Ok((NO_REG, size));
         }
         let bound = self.bound(bare)?;
-        let element = self.ty(self.ty(bare).target).size;
+        let element = self.ty(self.bare(self.ty(bare).target)).size;
         Ok((bound, element))
     }
 
@@ -1006,7 +1006,7 @@ impl<T: Context> Lower<'_, T> {
                 .filter(|member| member.name != NO_NAME)
                 .map(|member| (*member, index + 1)),
             TypeKind::Array if index < bare.count => {
-                let target = self.ty(bare.target);
+                let target = self.ty(self.bare(bare.target));
                 Some((
                     Member {
                         name: NO_NAME,
@@ -1254,7 +1254,9 @@ impl<T: Context> Lower<'_, T> {
             Expr::Member(object, name, arrow) => {
                 // Through a pointer, the members are the pointed-to type's.
                 let pointed = self.ty(self.bare(self.tables.typed(object).ty));
-                let record = if arrow { self.ty(pointed.target) } else { pointed };
+                // The pointer's target may be qualified (`p->a` of a `const S *`): its
+                // members are the type's without the qualifiers.
+                let record = if arrow { self.ty(self.bare(pointed.target)) } else { pointed };
                 let base = if arrow { self.value(object)? } else { self.place(object)?.address };
                 let members = self.tables.members(record.record, record.record_len);
                 let member = members
@@ -1490,7 +1492,7 @@ impl<T: Context> Lower<'_, T> {
         // decays to, whose target is the function's.
         let mut signature = self.ty(self.bare(function));
         if signature.kind == TypeKind::Pointer {
-            signature = self.ty(signature.target);
+            signature = self.ty(self.bare(signature.target));
         }
         let variadic = u64::from(signature.count & types::VARIADIC != 0);
         let call = Ir::new(Op::Call, ty).over(callee, first_arg).with(variadic);

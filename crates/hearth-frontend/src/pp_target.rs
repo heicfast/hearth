@@ -90,8 +90,13 @@ pub fn supported(main: &Path, directories: &[PathBuf]) -> io::Result<Vec<String>
 
 /// A directory of this process for `main`, under the system's temporary directory.
 fn work_dir(main: &Path, what: &str) -> PathBuf {
+    // Unique to the call: two units of one stem preprocessed at once in a process
+    // (the driver's tests, threads of a build) would otherwise share the directory
+    // one of them removes when it is done.
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let call = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let unit: String = main.file_stem().map_or("unit".into(), |stem| stem.to_string_lossy().into_owned());
-    std::env::temp_dir().join(format!("hearth-{what}-{}-{unit}", std::process::id()))
+    std::env::temp_dir().join(format!("hearth-{what}-{}-{call}-{unit}", std::process::id()))
 }
 
 /// The target gcc describes for `main`: its predefined macros and its answers to the

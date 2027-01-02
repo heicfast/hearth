@@ -287,6 +287,10 @@ pub const PROGRAMS: &[(&str, &[i64])] = &[
     ("int f(void) { static int n = 10; static int m; n += 2; m++; return n * 100 + m; }", &[]),
     ("int f(void) { static int n = 10; n++; { int n = 5; n++; } return n; }", &[]),
     (
+        "int f(int x) { struct S { int a; int b[2]; } s; s.a = x; s.b[1] = x * 2; const struct S *p = &s; return p->a + p->b[1] + sizeof(*p); }",
+        &[7],
+    ),
+    (
         "int f(void) { static char buf[8] = \"ab\"; static int counts[3] = { 1, 2, 7 }; buf[2] = 'c'; counts[1] += counts[0]; return buf[0] + buf[2] + counts[1]; }",
         &[],
     ),

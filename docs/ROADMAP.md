@@ -375,8 +375,9 @@ every call by the System V AMD64 ABI. The IR is the optimizer's input (M7).
       `--emit slotted` for the scheme with every register in a slot, `--emit asm` for
       the assembly GNU `as` takes; a refused unit is diagnostics at `file:line:column`
       with the source line and a caret, and no object is written
-      (`hearthc/tests/compile.rs`: the objects link and run as GCC's binaries).
-      The bodies are read, typed and lowered on the host: the device reads and types
+      (`hearthc/tests/compile.rs`: the objects link and run as GCC's binaries);
+      `--standard` names the standard gcc's predefines and headers follow, `gnu17`
+      by default, gcc's own. The bodies are read, typed and lowered on the host: the device reads and types
       them in the benchmark, and the lowering does not read the device's records yet.
 - [ ] The device's typed bodies lowered: the lowering reads the records the device
       wrote, so that `hearthc -c` runs the front end's passes on the GPU.
@@ -397,9 +398,15 @@ checked by the project's own smoke command).
       in QEMU's emulation with a static BusyBox as init, to its first user process
       (`HEARTH_BOOT_OK uptime=...`). The records are the artifacts of the workflow's
       runs.
-- [ ] A Hearth build of each target in the same matrix, once the emitter covers it
-      (`hearthc -c` on a host with a GPU), with the smoke command's verdict and the
-      objects' sizes beside GCC's.
+- [ ] A Hearth build of each target in the same matrix, with the smoke command's
+      verdict and the objects' sizes beside GCC's. First count, 2027-01-02, zlib 1.3.1
+      with glibc's headers on the host (`hearthc compile`, per file): 12 of 15 units
+      compile to objects; `gzlib.c`, `gzread.c` and `gzwrite.c` stop at the implicit
+      declarations of `lseek`, `read`, `write` and `close`, which the gnu modes allow
+      with a warning and Hearth does not yet; the objects do not link yet because
+      glibc's `<byteswap.h>` calls `__builtin_bswap16`, `32` and `64`, which no pass
+      knows. A lowering bug this found is fixed: a member through a pointer to a
+      qualified type (`desc->stat_desc->static_tree`).
 - [ ] The kernel built with Hearth and booted the same way; its build's compiler time
       against `gcc -j$(nproc)` at the same host and the same clocks.
 - [ ] The binaries' quality: a program built by Hearth against `gcc -O0` on a

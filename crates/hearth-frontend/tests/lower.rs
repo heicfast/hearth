@@ -128,6 +128,20 @@ fn a_static_object_of_a_body_is_a_symbol_of_the_unit_and_an_automatic_one_a_fram
 }
 
 #[test]
+fn a_member_through_a_pointer_to_a_qualified_type_lowers() {
+    // `p->a` of a `const S *`: the pointer's target is qualified, and its members
+    // are the type's own. zlib's `desc->stat_desc->static_tree` is this shape.
+    let (unit, ir) =
+        lowered("typedef struct S { int a; struct S *next; } S;\nint f(const S *p) { return p->a + p->next->a; }\n", 1);
+    let lines = show(&unit, &ir);
+    for line in &lines {
+        eprintln!("{line}");
+    }
+    // The two members are read as `int`s: the pointer's qualifiers did not hide them.
+    assert_eq!(lines.iter().filter(|line| line.starts_with("Load Int")).count(), 2, "{lines:#?}");
+}
+
+#[test]
 fn control_flow_lowers_to_branches_and_labels() {
     let source = "int f(int n) {\n\
                   int s = 0;\n\

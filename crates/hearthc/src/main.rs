@@ -32,6 +32,9 @@ struct Compile {
     /// register in a frame slot, or as assembly for GNU `as`.
     #[arg(long, value_enum, default_value_t = Emission::Allocated)]
     emit: Emission,
+    /// The C standard the unit is read as, as `-std=` names it to gcc.
+    #[arg(long, default_value = "gnu17")]
+    standard: String,
 }
 
 #[derive(Subcommand)]
@@ -97,7 +100,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
 
 /// Compiles the unit and writes what `--emit` chose; a refused unit is its diagnostics.
 fn compile_command(command: &Compile) -> Result<(), Box<dyn std::error::Error>> {
-    let compiled = match compile::compile(&command.file, command.emit) {
+    let compiled = match compile::compile(&command.file, command.emit, &command.standard) {
         Ok(compiled) => compiled,
         Err(compile::Failure::Walk(found)) => return Err(found.into()),
         Err(compile::Failure::Index(found)) => {

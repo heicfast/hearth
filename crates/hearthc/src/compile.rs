@@ -106,9 +106,11 @@ fn line_start(source: &[u8], at: u32) -> usize {
     source[..at as usize].iter().rposition(|byte| *byte == b'\n').map_or(0, |found| found + 1)
 }
 
-/// Compiles the translation unit `path` as `emission` writes it.
-pub fn compile(path: &Path, emission: Emission) -> Result<Compiled, Failure> {
-    let (expansion, walk) = hearth_frontend::pp_target::preprocess_as_gcc(path, "gnu99")
+/// Compiles the translation unit `path` as `emission` writes it, preprocessed as
+/// `gcc -E` preprocesses it under the standard `standard` names (`gnu17` as gcc
+/// names its own default).
+pub fn compile(path: &Path, emission: Emission, standard: &str) -> Result<Compiled, Failure> {
+    let (expansion, walk) = hearth_frontend::pp_target::preprocess_as_gcc(path, standard)
         .map_err(|error| Failure::Walk(error.to_string()))?;
     let read = Read { tokens: &expansion.output, files: walk.file_names(), sources: walk.file_sources() };
     let sources: Vec<&[u8]> = read.sources.clone();
