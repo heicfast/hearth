@@ -577,11 +577,11 @@ impl<'a, T: Tables> Writer<'a, T> {
         let mut buffer = [0u8; 64];
         let (mut written, mut at) = (0u32, tokens.start);
         while at < tokens.end {
-            let mut from = 0;
+            // The literal is read in chunks, each into the image as it is read: the
+            // spelling is borrowed for the reading alone.
+            let mut from = 1;
             loop {
-                // A literal is read in chunks, each into the image as it is read: the
-                // spelling is borrowed for the reading alone.
-                let count = expr::string(self.tables.spelling(at), from, &mut buffer)
+                let (count, next) = expr::string(self.tables.spelling(at), from, &mut buffer)
                     .map_err(|found| self.error(InitErrorKind::String(found), at))?;
                 for &byte in &buffer[..count] {
                     if written < frame.limit {
@@ -589,7 +589,7 @@ impl<'a, T: Tables> Writer<'a, T> {
                     }
                     written += 1;
                 }
-                from += count;
+                from = next;
                 if count < buffer.len() {
                     break;
                 }
@@ -851,14 +851,14 @@ impl<'a, T: Tables> Writer<'a, T> {
         let mut buffer = [0u8; 64];
         let mut literal = span.start;
         while literal < span.end {
-            let mut from = 0;
+            let mut from = 1;
             loop {
-                let count = expr::string(self.tables.spelling(literal), from, &mut buffer)
+                let (count, next) = expr::string(self.tables.spelling(literal), from, &mut buffer)
                     .map_err(|found| self.error(InitErrorKind::String(found), at))?;
                 if let Some(data) = self.data.as_deref_mut() {
                     data.string_bytes(index, &buffer[..count]);
                 }
-                from += count;
+                from = next;
                 if count < buffer.len() {
                     break;
                 }

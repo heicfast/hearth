@@ -600,3 +600,21 @@ fn the_amalgamations_initialized_objects_are_gccs() {
     compare(&unit, &initializers, &block, &mut gcc);
     gcc.remove();
 }
+
+/// A string literal longer than a chunk of the reader, with escapes past the first
+/// chunk: the reader goes on from the literal's byte it stopped at, not from as many
+/// bytes as it wrote, so every byte after the first chunk is GCC's.
+#[test]
+fn a_long_string_literal_with_escapes_writes_gccs_bytes() {
+    let text = format!(
+        "static char long_text[] = \"{}\\n{}\\t\\\\\\\"{}\";\nstatic const char *parts = \"{}\\x41{}\\101\";\n",
+        "a".repeat(70),
+        "b".repeat(70),
+        "c".repeat(70),
+        "d".repeat(63),
+        "z".repeat(65)
+    );
+    let source: &'static str = Box::leak(text.into_boxed_str());
+    let (mut unit, _, initializers) = initialized(source);
+    gcc_agrees(source, &mut unit, &initializers);
+}

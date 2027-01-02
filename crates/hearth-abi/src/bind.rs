@@ -910,9 +910,9 @@ fn string_operand<T: Tables>(tables: &mut T, tokens: declare::Span, at: u32) -> 
         if tables.kind(token) != TokenKind::StringLiteral {
             return Err(Fault { kind: BindErrorKind::Declaration(DeclareErrorKind::UnexpectedToken), at: token });
         }
-        let mut from = 0;
+        let mut from = 1;
         loop {
-            let count = expr::string(tables.spelling(token), from, &mut buffer).map_err(|found| Fault {
+            let (count, next) = expr::string(tables.spelling(token), from, &mut buffer).map_err(|found| Fault {
                 kind: BindErrorKind::Initializer(crate::init::InitErrorKind::String(found)),
                 at,
             })?;
@@ -923,7 +923,7 @@ fn string_operand<T: Tables>(tables: &mut T, tokens: declare::Span, at: u32) -> 
                 name[length] = byte;
                 length += 1;
             }
-            from += count;
+            from = next;
             if count < buffer.len() {
                 break;
             }
@@ -959,9 +959,9 @@ fn assembly_name<T: Tables>(tables: &mut T, head: u32) -> Resolved<u64> {
             if tables.kind(at) != TokenKind::StringLiteral {
                 return Err(Fault { kind: BindErrorKind::Declaration(DeclareErrorKind::UnexpectedToken), at });
             }
-            let mut from = 0;
+            let mut from = 1;
             loop {
-                let count = expr::string(tables.spelling(at), from, &mut buffer).map_err(|found| Fault {
+                let (count, next) = expr::string(tables.spelling(at), from, &mut buffer).map_err(|found| Fault {
                     kind: BindErrorKind::Initializer(crate::init::InitErrorKind::String(found)),
                     at,
                 })?;
@@ -975,7 +975,7 @@ fn assembly_name<T: Tables>(tables: &mut T, head: u32) -> Resolved<u64> {
                     hasher.push(byte);
                     length += 1;
                 }
-                from += count;
+                from = next;
                 if count < buffer.len() {
                     break;
                 }

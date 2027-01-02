@@ -340,10 +340,12 @@ fn escape(body: &[u8], at: usize) -> Option<(u64, usize)> {
         b'e' => simple(27),
         b'\\' | b'\'' | b'"' | b'?' => simple(u64::from(first)),
         b'x' => {
+            // The digits are as many as there are; the value is the low bits of them
+            // all, as a character's is, so the sum wraps rather than failing.
             let mut digits = 1usize;
             let mut hex = 0u64;
             while let Some(digit) = body.get(at + 1 + digits).and_then(|byte| (*byte as char).to_digit(16)) {
-                hex = hex * 16 + u64::from(digit);
+                hex = hex.wrapping_mul(16).wrapping_add(u64::from(digit));
                 digits += 1;
             }
             (digits > 1).then_some((hex, digits + 1))
@@ -414,12 +416,13 @@ pub enum StringError {
     MultiByte,
 }
 
-/// Reads a string literal from the `from`th byte of its content, the quotes and any
-/// `u8` prefix excluded and the escapes decoded, into `out` until it is full or the
-/// literal ends, never parting an escape sequence: the bytes written, which are fewer
-/// than `out`'s length once the literal is whole. A string of wide characters is
-/// reported, not read.
-pub fn string(spelling: &[u8], from: usize, out: &mut [u8]) -> Result<usize, StringError> {
+/// Reads a string literal from its `at`th byte, the quotes and any `u8` prefix
+/// excluded and the escapes decoded, into `out` until it is full or the literal ends,
+/// never parting an escape sequence. Returns the bytes written, which are fewer than
+/// `out`'s length once the literal is whole, and the literal's byte the reading stopped
+/// at, one past the last byte read, from which a longer literal is read on. A string of
+/// wide characters is reported, not read.
+pub fn string(spelling: &[u8], at: usize, out: &mut [u8]) -> Result<(usize, usize), StringError> {
     let body = match spelling.first() {
         Some(b'"') => spelling,
         Some(b'u') if spelling.get(1) == Some(&b'8') => &spelling[2..],
@@ -430,7 +433,7 @@ pub fn string(spelling: &[u8], from: usize, out: &mut [u8]) -> Result<usize, Str
         return Err(StringError::Malformed);
     }
     let end = body.len() - 1;
-    let mut at = from + 1;
+    let mut at = at.max(1);
     let mut written = 0;
     while at < end && written < out.len() {
         if body[at] == b'\\' {
@@ -443,7 +446,7 @@ pub fn string(spelling: &[u8], from: usize, out: &mut [u8]) -> Result<usize, Str
         }
         written += 1;
     }
-    Ok(written)
+    Ok((written, at))
 }
 
 /// The characters of the string literal `spelling`, and the `TypeKind` of its
