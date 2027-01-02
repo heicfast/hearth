@@ -393,11 +393,15 @@ every call by the System V AMD64 ABI. The IR is the optimizer's input (M7).
       identities — leaving a division by zero, an overflowing quotient and a shift
       past the width to the instructions (`hearth_abi::fold`). The corpus's text is
       36,486 bytes against 63,548 before (GCC's `-O0`: 17,224).
-- [ ] The allocation gives an operation's result the register of its first operand
-      where the operand dies there, and the emitter computes in place: the moves
-      between registers, `movl %r9d, %r8d` before an `addl`, are the largest part of
-      the size left against GCC's `-O0`.
-- [ ] Peephole and inlining passes; source-mapped diagnostics with recovery.
+- [x] The allocation coalesces: a copy, an operation or a conversion whose operand
+      dies at it takes the operand's register, the operand's range extended to the
+      result's end (`hearth-emit`, `regalloc::allocate`); a call names its function
+      and reads no register; the saved registers are those instructions written hold.
+      The 196-program corpus: 34,856 bytes against 42,286 (GCC's `-O0`: 20,001), the
+      median program 1.78× GCC's, the smallest below it.
+- [ ] A peephole over the records: `movl %eax, %rNd` and `movslq %rNd, %rN` as
+      `cltq`, a value loaded again within a block kept in its register; inlining
+      passes; source-mapped diagnostics with recovery.
 
 ## Real-world validation
 

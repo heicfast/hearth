@@ -497,8 +497,19 @@ for the reference. Host measurements of this sandbox, by commit:
 | and integer constants as immediates | 41,162 bytes | 1.08× / 2.37× / 4.45× |
 | and the lowering's constant fold and unwritten records | 37,989 bytes | 1.08× / 2.28× / 3.74× |
 | and displacements folded into addresses | 36,486 bytes | 1.08× / 2.20× / 3.43× |
-| `gcc -std=gnu99 -O0` | 17,224 bytes | |
-| `gcc -Os` | 1,505 bytes | |
+| `gcc -std=gnu99 -O0`, the 178 | 17,224 bytes | |
+| `gcc -Os`, the 178 | 1,505 bytes | |
+
+The corpus then grew to 196 programs (`84935db`, the builtins' lowering); over those,
+by the emitter:
+
+| Emitter, 196 programs | Corpus `.text` | Ours over GCC's `-O0`, per program (min / median / max) |
+|---|---|---|
+| `2f1e992` | 42,286 bytes | median not measured; the largest 5.21× |
+| A direct call names its function; its address's record is unwritten | 39,542 bytes | 1.02× / 2.04× / 4.94× |
+| The registers saved are those instructions written hold | 38,366 bytes | 1.00× / 1.97× / 4.83× |
+| A result takes the register of the operand that dies at it, its range extended | 34,856 bytes | 0.88× / 1.78× / 4.50× |
+| `gcc -std=gnu99 -O0`, the 196 | 20,001 bytes | |
 
 Every step passed the four emission oracles (the text and the corpus run as GCC's
 binaries, the bytes are `as`'s byte for byte, the object of the bytes links and runs

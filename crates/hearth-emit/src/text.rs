@@ -400,7 +400,8 @@ const PURE: &[Op] = &[
 
 #[derive(Debug, Clone, Copy)]
 enum Folded {
-    /// A slot of the frame, by its offset from the frame pointer.
+    /// A slot of the frame, by its offset in the frame's own: the saved registers'
+    /// shift is taken as the operand is formed, as the set is decided after the fold.
     Frame(i64),
     /// A string constant of the function, by number.
     String(u32),
@@ -683,13 +684,17 @@ impl<'f, 'a> Emitter<'f, 'a> {
 
     /// The offset from the frame pointer of the slot the instruction at `at` names.
     fn frame_offset(&self, record: Ir, at: usize) -> Result<i64, Error> {
+        Ok(self.at(self.frame_slot(record, at)?))
+    }
+
+    /// The slot of the frame holding the object the record names.
+    fn frame_slot(&self, record: Ir, at: usize) -> Result<Slot, Error> {
         let key = match record.op {
             Op::Local => Key::Local(record.bits as u32),
             Op::Temp => Key::Temp(at),
             _ => return Err(Error::Unsupported("an operation without a frame slot")),
         };
-        let slot = self.frame.slot(key).ok_or(Error::Unsupported("a value without a slot"))?;
-        Ok(self.at(slot))
+        self.frame.slot(key).ok_or(Error::Unsupported("a value without a slot"))
     }
 
     /// Finds the addresses every reader reads through: the address of a slot of the
@@ -713,7 +718,13 @@ impl<'f, 'a> Emitter<'f, 'a> {
                 regalloc::Error::Undefined(register) => Error::Undefined(register),
                 regalloc::Error::Unsupported(_) => Error::Unsupported("a value the allocation refuses"),
             })?;
-            read_all.push(reads.to_vec());
+            // A call to a function the records name directly does not read the register
+            // its address would be in: the instruction names the function itself.
+            let mut reads = reads;
+            if record.op == Op::Call && matches!(self.constant_of(record.b), Some(callee) if callee.op == Op::Symbol) {
+                reads.retain(|read| *read != record.b);
+            }
+            read_all.push(reads.clone());
             if record.op == Op::Copy {
                 copies.insert(record.a, record.b);
             }
@@ -738,14 +749,14 @@ impl<'f, 'a> Emitter<'f, 'a> {
             }
             match record.op {
                 Op::Local if (self.type_of)(record.ty).size != hearth_abi::types::VARIABLE_SIZE => {
-                    let offset = self.frame_offset(record, at)?;
+                    let offset = self.frame_slot(record, at)?.offset;
                     frames.insert(record.a, offset);
                     if !taken.contains(&record.a) {
                         self.folded.insert(record.a, Folded::Frame(offset));
                     }
                 }
                 Op::Temp => {
-                    let offset = self.frame_offset(record, at)?;
+                    let offset = self.frame_slot(record, at)?.offset;
                     frames.insert(record.a, offset);
                     if !taken.contains(&record.a) {
                         self.folded.insert(record.a, Folded::Frame(offset));
@@ -878,6 +889,15 @@ impl<'f, 'a> Emitter<'f, 'a> {
         Ok(())
     }
 
+    /// Whether an instruction that is written defines `register`.
+    fn held(&self, register: VReg) -> bool {
+        let mut definers = self.function.ir.iter().filter(|record| regalloc::defines(**record) == Some(register));
+        match definers.next() {
+            None => true,
+            Some(first) => !self.unwritten(*first) || definers.any(|record| !self.unwritten(*record)),
+        }
+    }
+
     /// Whether the instruction defining `register` is not written: its result is
     /// folded into the instructions reading it, or nothing reads it.
     fn unwritten(&self, record: Ir) -> bool {
@@ -891,7 +911,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
     /// when that address is folded; none when the register is the address.
     fn folded_address(&self, register: VReg, width: u64) -> Option<Operand> {
         match self.folded.get(&register)? {
-            Folded::Frame(offset) => Some(Operand::at(reg::RBP, *offset, width)),
+            Folded::Frame(offset) => Some(Operand::at(reg::RBP, offset - self.shift, width)),
             Folded::String(at) => Some(Operand::String(*at)),
             Folded::Symbol(at, displacement) => Some(Operand::rip_symbol_at(*at, *displacement, width)),
             Folded::Immediate { bits, width: own } => {
@@ -929,6 +949,24 @@ impl<'f, 'a> Emitter<'f, 'a> {
     /// Emits the function.
     fn run(&mut self) -> Result<(), Error> {
         self.fold()?;
+        // The registers the prologue saves: the callee's registers that an instruction
+        // written holds a value in. A register whose every defining instruction is
+        // unwritten holds nothing, and is not saved.
+        let mut saved: Vec<u8> = CALLEE_SAVED
+            .iter()
+            .copied()
+            .filter(|register| {
+                self.allocation
+                    .places
+                    .iter()
+                    .enumerate()
+                    .any(|(value, place)| place.register == *register && self.held(value as VReg))
+            })
+            .collect();
+        saved.sort_unstable();
+        // An odd number of pushed registers leaves the frame eight bytes off its alignment.
+        self.shift = 8 * saved.len() as i64 + if saved.len() % 2 == 1 { 8 } else { 0 };
+        self.saved = saved;
         let function = (self.type_of)(self.function.ty);
         let returns = (self.type_of)(function.target);
         let memory_return =
@@ -2582,14 +2620,6 @@ pub fn pieces(
     allocation: &Allocation,
     frame: &Frame,
 ) -> Result<(Vec<Piece>, Vec<String>), Error> {
-    let mut saved: Vec<u8> = CALLEE_SAVED
-        .iter()
-        .copied()
-        .filter(|register| allocation.places.iter().any(|place| place.register == *register))
-        .collect();
-    saved.sort_unstable();
-    // An odd number of pushed registers leaves the frame eight bytes off its alignment.
-    let shift = 8 * saved.len() as i64 + if saved.len() % 2 == 1 { 8 } else { 0 };
     let mut emitter = Emitter {
         function,
         type_of,
@@ -2597,7 +2627,7 @@ pub fn pieces(
         frame,
         code: Vec::new(),
         symbols: Vec::new(),
-        saved,
+        saved: Vec::new(),
         live: regalloc::live_in(function.ir, function.args, function.asm, type_of).map_err(|error| match error {
             regalloc::Error::Undefined(register) => Error::Undefined(register),
             regalloc::Error::Unsupported(_) => Error::Unsupported("a value the allocation refuses"),
@@ -2607,7 +2637,7 @@ pub fn pieces(
         dead: HashSet::new(),
         objects: HashMap::new(),
         marks: 0,
-        shift,
+        shift: 0,
     };
     emitter.run()?;
     Ok((emitter.code, emitter.symbols))

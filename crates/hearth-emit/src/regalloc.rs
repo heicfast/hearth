@@ -177,6 +177,45 @@ pub fn allocate(
             first[defined as usize] = (first[defined as usize]).min(at);
         }
     }
+    // An instruction extends its operand's range to its own result's end when the
+    // operand's last read is that instruction and the result takes the operand's
+    // register: the operand then takes a register that suits the result too, and the
+    // result takes the operand's — an array's address, copied as the pointer it decays
+    // to and converted to the qualified pointer, lives in one register as long as
+    // the pointer.
+    let read_until = last.clone();
+    loop {
+        let mut extended = false;
+        for &record in ir {
+            let (to, from) = (record.a as usize, record.b as usize);
+            if matches!(record.op, Op::Copy | Op::Bin | Op::Fbin | Op::Un | Op::Convert)
+                && record.b != NO_REG
+                && record.a != NO_REG
+                && classes[from] == classes[to]
+                && read_until[from] == first[to]
+                && last[from] < last[to]
+            {
+                last[from] = last[to];
+                extended = true;
+            }
+        }
+        if !extended {
+            break;
+        }
+    }
+    // The operand whose last read is the instruction defining a value, when that
+    // instruction computes the value from one operand: the value takes the operand's
+    // register where the register suits its range, so that a copy is no instruction
+    // and an operation computes in its operand's place.
+    let mut dies_with = vec![NO_REG; count];
+    for &record in ir {
+        if matches!(record.op, Op::Copy | Op::Bin | Op::Fbin | Op::Un | Op::Convert)
+            && record.a != NO_REG
+            && record.b != NO_REG
+        {
+            dies_with[record.a as usize] = record.b;
+        }
+    }
     let mut order: Vec<VReg> = (0..count as VReg).filter(|v| first[*v as usize] != usize::MAX).collect();
     order.sort_by_key(|v| first[*v as usize]);
     let mut places = vec![Place { register: SPILLED, slot: NO_SLOT }; count];
@@ -222,15 +261,30 @@ pub fn allocate(
         }
         let allowed = |register: u8| !forbidden.contains(&register);
         let class = classes[v as usize];
-        let taken = match class {
-            Class::Floating if across_call => None,
-            Class::Floating => floating.pop(),
-            // The caller's registers first, from the last, then the callee's.
-            Class::Integer => caller
-                .iter()
-                .rposition(|register| allowed(*register))
-                .map(|at| caller.remove(at))
-                .or_else(|| callee.pop()),
+        // The operand dying here gives its register to the value, when both are of one
+        // class and the register suits the value's range.
+        let dying = dies_with[v as usize];
+        let inherited = (dying != NO_REG)
+            .then_some(dying)
+            .filter(|&from| read_until[from as usize] <= start && classes[from as usize] == class)
+            .map(|from| places[from as usize].register)
+            .filter(|&register| register != SPILLED && allowed(register))
+            .filter(|_| !(class == Class::Floating && across_call));
+        let taken = match inherited {
+            Some(register) => {
+                active.retain(|(w, _)| *w != dying);
+                Some(register)
+            }
+            None => match class {
+                Class::Floating if across_call => None,
+                Class::Floating => floating.pop(),
+                // The caller's registers first, from the last, then the callee's.
+                Class::Integer => caller
+                    .iter()
+                    .rposition(|register| allowed(*register))
+                    .map(|at| caller.remove(at))
+                    .or_else(|| callee.pop()),
+            },
         };
         let register = match taken {
             Some(register) => Some(register),
