@@ -373,7 +373,9 @@ the parse tree, the log of the body's bindings and the types the typing binds; a
 table's capacity follows from the tokens, two parse nodes per token where the pass
 parses an initializer's expression again. After reading a body the thread types it
 with the host's pass (`hearth_abi::sema::type_body`), bound in depth by the stack the
-host gives the thread (`hearth_frontend::body_gpu::TYPE_DEPTH`); a static object of
+driver gives the thread (`hearth_frontend::body_gpu::GpuBodyReader::typing_depth`: 48
+levels under the 512 KB the kernel is designed for, fewer under less, which the reader
+measures once by the sizes the driver takes); a static object of
 the body is recorded for the host to write, its initializer checked by the writer as
 the host writes it. The host brings its records to the body's indices when it
 compares (`hearth_frontend::body_gpu`). A region holds each table at its capacity; a

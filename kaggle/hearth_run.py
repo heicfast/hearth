@@ -429,7 +429,11 @@ def main() -> int:
                         # every faulty access, before the driver reports the fault. It
                         # slows the kernel many times over, so only this step runs
                         # under it, and its timings are not the expansion's.
-                        command = [sanitizer, "--tool", "memcheck", "--error-exitcode", "99", *command]
+                        # The results of the driver's calls are checked by the code, which
+                        # returns them as errors; the sanitizer reports memory errors only,
+                        # as a reader measures the device's largest stack by requests the
+                        # driver refuses.
+                        command = [sanitizer, "--tool", "memcheck", "--report-api-errors", "no", "--error-exitcode", "99", *command]
                         summary["expand_memcheck"] = True
                     if gpu_step(name, command, timeout=900):
                         summary[name] = json.loads(expand_json.read_text())
@@ -439,7 +443,7 @@ def main() -> int:
                 command = [bench, "--device", "0", "--trace", "--json", str(index_json), "index", "--input", "tests/data/macros.c"]
                 sanitizer = find_compute_sanitizer()
                 if sanitizer is not None:
-                    command = [sanitizer, "--tool", "memcheck", "--error-exitcode", "99", *command]
+                    command = [sanitizer, "--tool", "memcheck", "--report-api-errors", "no", "--error-exitcode", "99", *command]
                     summary["index_memcheck"] = True
                 if gpu_step("index", command, timeout=900):
                     summary["index"] = json.loads(index_json.read_text())
@@ -448,7 +452,7 @@ def main() -> int:
                 declare_json = WORKING / "declare.json"
                 command = [bench, "--device", "0", "--trace", "--json", str(declare_json), "declare", "--input", "tests/data/macros.c"]
                 if sanitizer is not None:
-                    command = [sanitizer, "--tool", "memcheck", "--error-exitcode", "99", *command]
+                    command = [sanitizer, "--tool", "memcheck", "--report-api-errors", "no", "--error-exitcode", "99", *command]
                     summary["declare_memcheck"] = True
                 if gpu_step("declare", command, timeout=900):
                     summary["declare"] = json.loads(declare_json.read_text())
@@ -459,24 +463,24 @@ def main() -> int:
                     body_json = WORKING / "body-sqlite-memcheck.json"
                     command = [bench, "--device", "0", "--trace", "--json", str(body_json), "body", "--input", str(sqlite), "--iterations", "2"]
                     if sanitizer is not None:
-                        command = [sanitizer, "--tool", "memcheck", "--error-exitcode", "99", *command]
+                        command = [sanitizer, "--tool", "memcheck", "--report-api-errors", "no", "--error-exitcode", "99", *command]
                         summary["body_memcheck"] = True
                     if gpu_step("body-sqlite-memcheck", command, timeout=1800):
                         summary["body-sqlite-memcheck"] = json.loads(body_json.read_text())
-                    # The declaration bench's path, the clock's warm-up before its
-                    # readings, under the memory checker.
-                    warm_json = WORKING / "declare-warm-memcheck.json"
-                    command = [bench, "--device", "0", "--trace", "--json", str(warm_json), "declare", "--input", str(sqlite), "--iterations", "3", "--clock", "warm"]
+                    # The amalgamation's declarations read by the three kernels under
+                    # the memory checker, the bench's warm-up before its readings included.
+                    declare_json = WORKING / "declare-sqlite-memcheck.json"
+                    command = [bench, "--device", "0", "--trace", "--json", str(declare_json), "declare", "--input", str(sqlite), "--iterations", "3", "--clock", "warm"]
                     if sanitizer is not None:
-                        command = [sanitizer, "--tool", "memcheck", "--error-exitcode", "99", *command]
-                    if gpu_step("declare-warm-memcheck", command, timeout=1800):
-                        summary["declare-warm-memcheck"] = json.loads(warm_json.read_text())
+                        command = [sanitizer, "--tool", "memcheck", "--report-api-errors", "no", "--error-exitcode", "99", *command]
+                    if gpu_step("declare-sqlite-memcheck", command, timeout=1800):
+                        summary["declare-sqlite-memcheck"] = json.loads(declare_json.read_text())
                     # The same bodies read and typed by the kernel, every typed node
                     # compared with the host pass's.
                     typed_json = WORKING / "type-sqlite-memcheck.json"
                     command = [bench, "--device", "0", "--trace", "--json", str(typed_json), "body", "--input", str(sqlite), "--iterations", "2", "--typing"]
                     if sanitizer is not None:
-                        command = [sanitizer, "--tool", "memcheck", "--error-exitcode", "99", *command]
+                        command = [sanitizer, "--tool", "memcheck", "--report-api-errors", "no", "--error-exitcode", "99", *command]
                     if gpu_step("type-sqlite-memcheck", command, timeout=1800):
                         summary["type-sqlite-memcheck"] = json.loads(typed_json.read_text())
 

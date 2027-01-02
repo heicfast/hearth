@@ -1,0 +1,8 @@
+fetching cuda_nvcc-linux-x86_64-13.2.51-archive.tar.xz (29 MiB)
+fetching cuda_cudart-linux-x86_64-13.2.51-archive.tar.xz (1 MiB)
+fetching cuda_crt-linux-x86_64-13.2.51-archive.tar.xz (0 MiB)
+fetching cuda_cccl-linux-x86_64-13.2.27-archive.tar.xz (1 MiB)
+fetching libnvvm-linux-x86_64-13.2.51-archive.tar.xz (43 MiB)
+fetching cuda_nvdisasm-linux-x86_64-13.2.51-archive.tar.xz (4 MiB)
+fetching cuda_cuobjdump-linux-x86_64-13.2.51-archive.tar.xz (0 MiB)
+/root/.cache/hearth/cuda

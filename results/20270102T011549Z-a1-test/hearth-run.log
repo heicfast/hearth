@@ -1,0 +1,72 @@
+[{"stream_name":"stdout","time":10.778552055,"data":"[hearth 01:34:26] nvidia-smi: nvidia-smi --query-gpu=name,memory.total,compute_cap,driver_version --format=csv\n"}
+,{"stream_name":"stdout","time":10.817786971,"data":"[hearth 01:34:26] nvidia-smi: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":10.817900293,"data":"[hearth 01:34:26] nvidia-smi-clock-query: nvidia-smi --query-gpu=timestamp,index,clocks.sm,clocks.mem,power.draw,temperature.gpu,utilization.gpu,clocks_throttle_reasons.active --format=csv\n"}
+,{"stream_name":"stdout","time":10.93948135,"data":"[hearth 01:34:26] nvidia-smi-clock-query: exit 0 in 0.1s\n"}
+,{"stream_name":"stdout","time":10.939677704,"data":"[hearth 01:34:26] rustup-init: sh /tmp/hearth/tools/bootstrap-rustup.sh\n"}
+,{"stream_name":"stdout","time":11.512047397,"data":"[hearth 01:34:27] rustup-init: exit 0 in 0.6s\n"}
+,{"stream_name":"stdout","time":11.512076996,"data":"[hearth 01:34:27] rust-stable: rustup toolchain install 1.101.0 --profile minimal -c rustfmt -c clippy\n"}
+,{"stream_name":"stdout","time":23.769361121,"data":"[hearth 01:34:39] rust-stable: exit 0 in 12.3s\n"}
+,{"stream_name":"stdout","time":23.769384548,"data":"[hearth 01:34:39] rust-nightly: rustup toolchain install nightly-2026-12-29 --profile minimal -c rust-src -c llvm-tools -c llvm-bitcode-linker\n"}
+,{"stream_name":"stdout","time":41.707362519,"data":"[hearth 01:34:57] rust-nightly: exit 0 in 17.9s\n"}
+,{"stream_name":"stdout","time":41.707402424,"data":"[hearth 01:34:57] rustc-stable-version: rustc +1.101.0 --version\n"}
+,{"stream_name":"stdout","time":41.721961944,"data":"[hearth 01:34:57] rustc-stable-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":41.72198094,"data":"[hearth 01:34:57] rustc-nightly-version: rustc +nightly-2026-12-29 --version\n"}
+,{"stream_name":"stdout","time":41.737568832,"data":"[hearth 01:34:57] rustc-nightly-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":41.737588786,"data":"[hearth 01:34:57] cuda-fetch: /usr/bin/python3 tools/cuda/fetch_cuda.py --prefix /root/.cache/hearth/cuda\n"}
+,{"stream_name":"stdout","time":58.659883101,"data":"[hearth 01:35:14] cuda-fetch: exit 0 in 16.9s\n"}
+,{"stream_name":"stdout","time":59.086230797,"data":"[hearth 01:35:14] host-tests: cargo test --workspace --release\n"}
+,{"stream_name":"stdout","time":249.460120336,"data":"[hearth 01:38:25] host-tests: exit 0 in 190.4s\n"}
+,{"stream_name":"stdout","time":249.460171787,"data":"[hearth 01:38:25] build: cargo build --workspace --release\n"}
+,{"stream_name":"stdout","time":341.753321059,"data":"[hearth 01:39:57] build: exit 0 in 92.3s\n"}
+,{"stream_name":"stdout","time":341.766407222,"data":"[hearth 01:39:57] bench: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/bench.json --label type-t4-2 lex --input tests/data/boundary.c --input tests/data/boundary_offsets.c --input tests/data/comments_literals.c --input tests/data/whitespace_runs.c --tile 1 --iterations 20 --verify\n"}
+,{"stream_name":"stdout","time":346.73099948,"data":"[hearth 01:40:02] bench: exit 0 in 5.0s\n"}
+,{"stream_name":"stdout","time":346.807505562,"data":"[hearth 01:40:02] slab: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/slab.json slab --input tests/data/boundary.c --input tests/data/boundary_offsets.c --input tests/data/comments_literals.c --input tests/data/whitespace_runs.c --verify\n"}
+,{"stream_name":"stdout","time":347.501426968,"data":"[hearth 01:40:03] slab: exit 0 in 0.7s\n"}
+,{"stream_name":"stdout","time":347.666414517,"data":"[hearth 01:40:03] decode: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/decode.json pp-decode --input tests/data/boundary.c --input tests/data/boundary_offsets.c --input tests/data/comments_literals.c --input tests/data/whitespace_runs.c\n"}
+,{"stream_name":"stdout","time":348.363547353,"data":"[hearth 01:40:04] decode: exit 0 in 0.7s\n"}
+,{"stream_name":"stdout","time":348.528807138,"data":"[hearth 01:40:04] expand8: /usr/local/cuda/bin/compute-sanitizer --tool memcheck --error-exitcode 99 /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/expand8.json pp-expand --input tests/data/macros.c --range 8\n"}
+,{"stream_name":"stdout","time":357.627293182,"data":"[hearth 01:40:13] expand8: exit 0 in 9.1s\n"}
+,{"stream_name":"stdout","time":357.795408305,"data":"[hearth 01:40:13] expand64: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/expand64.json pp-expand --input tests/data/macros.c --range 64\n"}
+,{"stream_name":"stdout","time":361.805661971,"data":"[hearth 01:40:17] expand64: exit 0 in 4.0s\n"}
+,{"stream_name":"stdout","time":361.870919311,"data":"[hearth 01:40:17] expand-input: /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/expand-input.json pp-expand --input tests/data/boundary.c --range 16\n"}
+,{"stream_name":"stdout","time":365.766413831,"data":"[hearth 01:40:21] expand-input: exit 0 in 3.9s\n"}
+,{"stream_name":"stdout","time":365.982208696,"data":"[hearth 01:40:21] index: /usr/local/cuda/bin/compute-sanitizer --tool memcheck --error-exitcode 99 /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/index.json index --input tests/data/macros.c\n"}
+,{"stream_name":"stdout","time":376.609871395,"data":"[hearth 01:40:32] index: exit 0 in 10.6s\n"}
+,{"stream_name":"stdout","time":376.675415233,"data":"[hearth 01:40:32] declare: /usr/local/cuda/bin/compute-sanitizer --tool memcheck --error-exitcode 99 /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/declare.json declare --input tests/data/macros.c\n"}
+,{"stream_name":"stdout","time":406.601868036,"data":"[hearth 01:41:02] declare: exit 0 in 29.9s\n"}
+,{"stream_name":"stdout","time":406.71889193,"data":"[hearth 01:41:02] body-sqlite-memcheck: /usr/local/cuda/bin/compute-sanitizer --tool memcheck --error-exitcode 99 /tmp/hearth/target/release/hearth-bench --device 0 --trace --json /kaggle/working/body-sqlite-memcheck.json body --input /kaggle/working/sqlite-amalgamation-3470200/sqlite3.c --iterations 2\n"}
+,{"stream_name":"stdout","time":459.676055376,"data":"[hearth 01:41:55] body-sqlite-memcheck: exit 99 in 53.0s\n"}
+,{"stream_name":"stdout","time":459.741558304,"data":"[hearth 01:41:55] Traceback (most recent call last):\n"}
+,{"stream_name":"stdout","time":459.741596635,"data":"  File \"/kaggle/src/script.py\", line 464, in main\n"}
+,{"stream_name":"stdout","time":459.741602267,"data":"    if gpu_step(\"body-sqlite-memcheck\", command, timeout=1800):\n"}
+,{"stream_name":"stdout","time":459.741606047,"data":"       ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":459.741609272,"data":"  File \"/kaggle/src/script.py\", line 357, in gpu_step\n"}
+,{"stream_name":"stdout","time":459.741612311,"data":"    run(name, command, SOURCE, build_env, timeout=timeout)\n"}
+,{"stream_name":"stdout","time":459.741615268,"data":"    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":459.741617992,"data":"  File \"/kaggle/src/script.py\", line 137, in run\n"}
+,{"stream_name":"stdout","time":459.741620782,"data":"    raise RuntimeError(f\"{name} failed:\\n{output[-8000:]}\")\n"}
+,{"stream_name":"stdout","time":459.741623732,"data":"RuntimeError: body-sqlite-memcheck failed:\n"}
+,{"stream_name":"stdout","time":459.741626539,"data":"========= COMPUTE-SANITIZER\n"}
+,{"stream_name":"stdout","time":459.741629294,"data":"========= Program hit CUDA_ERROR_INVALID_VALUE (error 1) due to \"invalid argument\" on CUDA API call to cuCtxSetLimit.\n"}
+,{"stream_name":"stdout","time":459.741641711,"data":"=========     Saved host backtrace up to driver entry point at error\n"}
+,{"stream_name":"stdout","time":459.741644251,"data":"=========         Host Frame: _RNvMse_CscJVCaRBfu9p_10hearth_gpuNtB5_7Context14set_stack_size [0x12981d1] in hearth-bench\n"}
+,{"stream_name":"stdout","time":459.741646616,"data":"=========         Host Frame: _RNvMs4_NtCs4WPrlin96cy_15hearth_frontend8body_gpuNtB5_13GpuBodyReader3new [0x11f864e] in hearth-bench\n"}
+,{"stream_name":"stdout","time":459.741648976,"data":"=========         Host Frame: _RNvCs8HwsTeWXar4_12hearth_bench4main [0x119e167] in hearth-bench\n"}
+,{"stream_name":"stdout","time":459.741651349,"data":"=========         Host Frame: _RINvNtNtCsgS5PnzgE3Z5_3std3sys9backtrace28___rust_begin_short_backtraceFENtNtB6_7process8ExitCodeB19_ECs8HwsTeWXar4_12hearth_bench [0x11e4312] in hearth-bench\n"}
+,{"stream_name":"stdout","time":459.74165377,"data":"=========         Host Frame: _RNCINvNtCsgS5PnzgE3Z5_3std2rt10lang_startNtNtB6_7process8ExitCodeE0Cs8HwsTeWXar4_12hearth_bench.llvm.8447931911497140922 [0x11dc4f8] in hearth-bench\n"}
+,{"stream_name":"stdout","time":459.741656205,"data":"=========         Host Frame: _RNvNtCsgS5PnzgE3Z5_3std2rt19lang_start_internal [0x131b877] in hearth-bench\n"}
+,{"stream_name":"stdout","time":459.741658486,"data":"=========         Host Frame: main [0x11ba444] in hearth-bench\n"}
+,{"stream_name":"stdout","time":459.741660787,"data":"========= \n"}
+,{"stream_name":"stdout","time":459.741662949,"data":"hearth-bench: cuCtxSetLimit failed: CUDA_ERROR_INVALID_VALUE (1)\n"}
+,{"stream_name":"stdout","time":459.741665263,"data":"========= Target application returned an error\n"}
+,{"stream_name":"stdout","time":459.741667461,"data":"========= ERROR SUMMARY: 1 error\n"}
+,{"stream_name":"stdout","time":459.741669628,"data":"\n"}
+,{"stream_name":"stdout","time":459.741671707,"data":"\n"}
+,{"stream_name":"stdout","time":459.742981633,"data":"[hearth 01:41:55] done: ok=False in 458.9s\n"}
+,{"stream_name":"stderr","time":462.022154762,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":462.022180073,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":462.279932608,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":462.279958458,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":463.794963002,"data":"[NbConvertApp] Converting notebook __script__.ipynb to html\n"}
+,{"stream_name":"stderr","time":464.844621769,"data":"[NbConvertApp] Writing 422258 bytes to __results__.html\n"}
+]

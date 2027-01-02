@@ -30,25 +30,38 @@ pub const KERNEL: &CStr = c"hearth_body_read";
 /// The kernel that packs each body's records as its lengths say, for the download.
 pub const PACK_KERNEL: &CStr = c"hearth_body_pack";
 
-/// The per-thread stack the kernel needs. The body grammar recurses over statements
-/// nested to its limit of 256 and the expression grammar over operands nested to its
-/// limit of 256, with frames of at most 720 bytes as `ptxas -v` reports for sm_75. The
-/// semantic pass recurses over statements and expressions nested to [`TYPE_DEPTH`],
-/// where a level takes at most as much as a block declaration's binding does, 7.9 KB:
-/// half a megabyte, the most a T4's driver takes (`cuCtxSetLimit` refuses more), holds
-/// the pass's depth with the initializer writer's 7.5 KB of frames and a margin. The
-/// driver's default is a thirty-second of that.
+/// The per-thread stack the kernel is designed for. The body grammar recurses over
+/// statements nested to its limit of 256 and the expression grammar over operands
+/// nested to its limit of 256, with frames of at most 720 bytes as `ptxas -v` reports
+/// for sm_75. The semantic pass recurses over statements and expressions nested to
+/// [`TYPE_DEPTH`], where a level takes at most as much as a block declaration's binding
+/// does, 7.9 KB: half a megabyte holds the pass's depth with the initializer writer's
+/// 7.5 KB of frames and a margin. A device's driver may take less
+/// ([`Context::largest_stack_size`]); the reader then takes the most the device gives,
+/// and its depth follows from it ([`GpuBodyReader::typing_depth`]). The driver's
+/// default on a T4 is a thirty-second of this.
 pub const BODY_STACK: usize = 512 * 1024;
 
-/// The most statements and expressions nested in one another a thread types on the
-/// device ([`hearth_abi::sema::Context::depth_limit`]): the per-thread stack less
-/// 32 KB for the initializer writer's frames, the reading's frames at the root and a
-/// margin, over the 10 KB a level takes at most as `ptxas -v` reports the kernel's
-/// frames for sm_75: a block declaration's binding (7.9 KB) within a statement's
-/// (432 bytes) and an expression's (720 bytes). A body nested deeper is reported
-/// `TooDeep` on the device, and the host types it again; the amalgamation's bodies
-/// nest at most 24.
-pub const TYPE_DEPTH: u32 = ((BODY_STACK - 32 * 1024) / 10_240) as u32;
+/// The stack a level of the semantic pass's nesting takes at most, as `ptxas -v`
+/// reports the kernel's frames for sm_75: a block declaration's binding (7.9 KB) within
+/// a statement's (432 bytes) and an expression's (720 bytes).
+const LEVEL_STACK: usize = 10_240;
+
+/// The stack kept from the levels' for the initializer writer's frames, the reading's
+/// frames at the root and a margin.
+const ROOT_STACK: usize = 32 * 1024;
+
+/// The most statements and expressions nested in one another a thread with `stack`
+/// bytes of stack types on the device
+/// ([`hearth_abi::sema::Context::depth_limit`]): the stack less [`ROOT_STACK`], over
+/// the [`LEVEL_STACK`] a level takes. A body nested deeper is reported `TooDeep` on the
+/// device, and the host types it again; the amalgamation's bodies nest at most 24.
+pub const fn typing_depth(stack: usize) -> u32 {
+    (stack.saturating_sub(ROOT_STACK) / LEVEL_STACK) as u32
+}
+
+/// The typing depth of a thread given the whole of [`BODY_STACK`].
+pub const TYPE_DEPTH: u32 = typing_depth(BODY_STACK);
 
 /// What went wrong reading the bodies on the device.
 #[derive(Debug)]
@@ -647,14 +660,22 @@ pub struct GpuBodyReader {
     pack: Function,
     packed_at: DeviceBuffer<u32>,
     packed: DeviceBuffer<u8>,
+    /// The per-thread stack the driver set, in bytes.
+    stack: usize,
+    /// The depth a thread types to with that stack.
+    max_depth: u32,
 }
 
 impl GpuBodyReader {
     pub fn new(context: &Arc<Context>, module: &Arc<Module>) -> hearth_gpu::Result<Self> {
-        context.set_stack_size(BODY_STACK)?;
+        // The stack the device gives a thread bounds the depth it types to.
+        context.set_stack_size(BODY_STACK.min(context.largest_stack_size()?))?;
+        let stack = context.stack_size()?;
         let one = context.alloc::<PpToken>(1)?;
         Ok(Self {
             context: Arc::clone(context),
+            stack,
+            max_depth: typing_depth(stack),
             kernel: module.function(KERNEL)?,
             tokens: one,
             slab: context.alloc::<u8>(1)?,
@@ -670,6 +691,16 @@ impl GpuBodyReader {
             packed_at: context.alloc::<u32>(1)?,
             packed: context.alloc::<u8>(1)?,
         })
+    }
+
+    /// The per-thread stack the driver gave, in bytes.
+    pub fn stack(&self) -> usize {
+        self.stack
+    }
+
+    /// The depth a thread types to with the stack the driver gave.
+    pub fn typing_depth(&self) -> u32 {
+        self.max_depth
     }
 
     /// Reads the bodies `bodies` of the unit `input` names and returns what was
@@ -730,7 +761,7 @@ impl GpuBodyReader {
             body_count: spans.len() as u32,
             unit: &unit.tables(),
             functions: self.functions.as_ptr(),
-            max_depth: TYPE_DEPTH,
+            max_depth: self.max_depth,
             typing,
             regions: self.regions.as_ptr(),
             lens: self.lens.as_ptr(),
@@ -1267,4 +1298,19 @@ pub fn typed_differences(found: &Bodies, unit: &Unit<'_>, host: &[TypedBody], co
         all.extend(body_differences(which, found, unit, body.ranges, counts));
     }
     all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_typing_depth_follows_the_stack() {
+        assert_eq!(typing_depth(BODY_STACK), TYPE_DEPTH);
+        assert_eq!(typing_depth(256 * 1024), 22);
+        assert_eq!(typing_depth(ROOT_STACK), 0);
+        assert_eq!(typing_depth(0), 0);
+        // A level's stack more is a level more.
+        assert_eq!(typing_depth(BODY_STACK + LEVEL_STACK), TYPE_DEPTH + 1);
+    }
 }

@@ -318,6 +318,40 @@ impl Context {
         self.enter("cuCtxSetLimit", |api| (api.ctx_set_limit(LIMIT_STACK_SIZE, bytes), ()))
     }
 
+    /// The most stack a thread may have on this device, in bytes. The driver tells the
+    /// maximum in no other way than by refusing a larger request with
+    /// `CUDA_ERROR_INVALID_VALUE`, so the sizes are doubled from the context's limit
+    /// until one is refused, and the largest taken is then found between the last taken
+    /// and the first refused. A refusal is the measurement; any other failure is
+    /// returned. The context's limit is left at the largest size taken.
+    pub fn largest_stack_size(&self) -> Result<usize> {
+        const REFUSED: i32 = 1;
+        const MOST: usize = 1 << 26;
+        let mut taken = self.stack_size()?.max(1024);
+        let mut refused = None;
+        while refused.is_none() && taken < MOST {
+            let next = taken * 2;
+            match self.set_stack_size(next) {
+                Ok(()) => taken = next,
+                Err(Error::Driver { code: REFUSED, .. }) => refused = Some(next),
+                Err(error) => return Err(error),
+            }
+        }
+        let Some(mut refused) = refused else {
+            return Ok(taken);
+        };
+        while refused - taken > 1 {
+            let middle = (taken + refused) / 2;
+            match self.set_stack_size(middle) {
+                Ok(()) => taken = middle,
+                Err(Error::Driver { code: REFUSED, .. }) => refused = middle,
+                Err(error) => return Err(error),
+            }
+        }
+        self.set_stack_size(taken)?;
+        Ok(taken)
+    }
+
     /// Records an event, runs `work`, records a second event and returns the driver's
     /// elapsed time between them together with the result of `work`.
     pub fn time<T>(self: &Arc<Self>, work: impl FnOnce() -> Result<T>) -> Result<Timed<T>> {

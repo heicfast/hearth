@@ -2047,7 +2047,11 @@ struct BodyReport {
     unit_ns: u128,
     /// The bytes of the bodies' regions on the device.
     regions: usize,
-    kernels: [&'static str; 1],
+    /// The per-thread stack the driver gave the kernel, in bytes.
+    stack: usize,
+    /// The depth a thread types to with it.
+    max_depth: u32,
+    kernels: [&'static str; 2],
     /// The clock policy and the readings around the first and the last reading.
     clock: ClockReport,
     ok: bool,
@@ -2164,7 +2168,10 @@ fn body(cli: &Cli) -> Result<BodyReport, Box<dyn std::error::Error>> {
     let (settled_mhz, waited_ms) = settle_clock(&bus_id, *clock, &mut || {
         let _ = reader.read(hearth_frontend::body_gpu::UnitInput { ..input }, &spans);
     });
-    let kernels = [hearth_frontend::body_gpu::KERNEL.to_str().expect("the kernel's name is UTF-8")];
+    let kernels = [
+        hearth_frontend::body_gpu::KERNEL.to_str().expect("the kernel's name is UTF-8"),
+        hearth_frontend::body_gpu::PACK_KERNEL.to_str().expect("the kernel's name is UTF-8"),
+    ];
     let (mut differences, mut calls) = (differences, Vec::with_capacity(*iterations as usize));
     let mut regions = 0usize;
     let mut clocks = [None; 4];
@@ -2202,7 +2209,7 @@ fn body(cli: &Cli) -> Result<BodyReport, Box<dyn std::error::Error>> {
     }
     differences.truncate(16);
     Ok(BodyReport {
-        schema: 1,
+        schema: 2,
         path: main.display().to_string(),
         tokens: tokens.len(),
         bodies: spans.len(),
@@ -2212,6 +2219,8 @@ fn body(cli: &Cli) -> Result<BodyReport, Box<dyn std::error::Error>> {
         host_ns,
         unit_ns,
         regions,
+        stack: reader.stack(),
+        max_depth: reader.typing_depth(),
         kernels,
         clock: ClockReport {
             policy: clock_policy_name(*clock),
@@ -2343,10 +2352,15 @@ fn main() -> std::process::ExitCode {
             Err(error) => return failure(error),
         };
         let device = context.device();
+        let stack = match context.largest_stack_size() {
+            Ok(stack) => stack,
+            Err(error) => return failure(error),
+        };
         for line in [
             format!("device {}: {}", device.ordinal(), device.name().unwrap_or_default()),
             format!("compute capability: {:?}", device.compute_capability().unwrap_or_default()),
             format!("multiprocessors: {}", device.multiprocessors().unwrap_or_default()),
+            format!("the most stack a thread may have: {stack} bytes"),
             format!("driver version: {}", device.driver().version().unwrap_or_default()),
             format!("kernel module: PTX for {}, {} bytes", hearth_gpu::TARGET_SM, hearth_gpu::DEVICE_PTX.len()),
         ] {
