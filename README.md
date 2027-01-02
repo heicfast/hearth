@@ -7,7 +7,8 @@ to object code yet.
 
 The kernels are Rust compiled to PTX by rustc; the host side is stable Rust that loads
 the CUDA driver at run time. The design and its constraints are recorded in
-`docs/ARCHITECTURE.md` and the decision records under `docs/adr/`.
+`docs/ARCHITECTURE.md` and the decision records under `docs/adr/`; the research
+brief, with every measurement's record, is `docs/RESEARCH.md`.
 
 ## Status
 
@@ -19,7 +20,8 @@ the CUDA driver at run time. The design and its constraints are recorded in
 | Structural index on the GPU | implemented: the nesting of every token, the partner of every brace and the external declarations with their function bodies, by eight kernels; the host's model of it is tested and indexes the SQLite amalgamation into 7,116 declarations, and the notebook compares the device's index with the model on a T4 (first run pending) |
 | Declaration pass | declarations read on the host by the grammar of `hearth_abi::declare` and bound by `hearth_abi::bind` into types, layouts and symbols; on the SQLite amalgamation with glibc's headers GCC accepts the 5,825 generated static assertions of every size, member offset and enumerator value bound; the static initializers are written as object images, and the 98 initialized objects and 650 relocations of the amalgamation are byte-for-byte GCC's object file. Not yet on the GPU |
 | Semantic analysis of function bodies | every statement of C99 read (`hearth_abi::body`) and every expression typed with each implicit conversion made an explicit node (`hearth_abi::sema`); on the SQLite amalgamation 2,544 bodies type in 53 ms without an error, and GCC's `typeof` confirms the type of all 163,847 expressions the oracle asserts (`tests/sema_gcc.rs`). The device reads the statements and expressions of bodies too, one thread a body (`hearth_device::body`), and types them with the same pass over the unit's tables: its thread body, run over host arrays, reads and types all 2,544 bodies exactly as the host does; on a T4 the kernel reads them under the memory checker without an error |
-| Body pass on the GPU, code generation, ELF emission | not started; see `docs/ROADMAP.md` |
+| Body pass on the GPU, code generation, ELF emission | the x86-64 instruction encoder (`crates/hearth-x86`, 2,838 spellings checked byte for byte against GNU `as`) and the ELF64 object writer (`crates/hearth-elf`, linked with GCC's objects and run in its tests) are in; the emitter between them and the device pass of bodies are not started; see `docs/ROADMAP.md` |
+| Real projects built and compared with the traditional way | `tools/realworld/` builds SQLite, BusyBox, zlib and Lua with GCC and clang on GitHub's runners, times every compiler call, and boots the Linux kernel in QEMU; the baseline is recorded, Hearth's builds join when the emitter covers them |
 
 ## Requirements
 

@@ -1,0 +1,15 @@
+[package]
+name = "hearth-elf"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "The ELF64 relocatable object writer of Hearth: the file GNU ld links, from sections, symbols and relocations"
+
+[dependencies]
+
+[dev-dependencies]
+# The instruction bytes the objects in the tests hold.
+hearth-x86 = { path = "../hearth-x86" }

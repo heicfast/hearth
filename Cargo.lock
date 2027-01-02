@@ -129,6 +129,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-elf"
+version = "0.1.0"
+dependencies = [
+ "hearth-x86",
+]
+
+[[package]]
 name = "hearth-frontend"
 version = "0.1.0"
 dependencies = [

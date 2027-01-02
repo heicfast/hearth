@@ -316,9 +316,34 @@ every call by the System V AMD64 ABI. The IR is the optimizer's input (M7).
 
 ## M6 — ELF64 emission, driver, daemon
 
+- [x] The ELF64 relocatable object writer (`hearth-elf`, ADR 0009): sections, symbols
+      in the ABI's order and the x86-64 relocations, with `.note.GNU-stack`; linked
+      by GNU `ld` with GCC's objects into programs whose output is checked, and read
+      by `readelf` as written.
 - [ ] Objects accepted by GNU `ld`; bit-identical program output against `gcc -O0` on the
       benchmark corpus; resident mode.
 
 ## M7 — Optimizer tier and diagnostics
 
 - [ ] Peephole and inlining passes; source-mapped diagnostics with recovery.
+
+## Real-world validation
+
+The measure of the whole is a build of a real project that works, against the
+traditional way on the same host (`tools/realworld/`, workflow `real-world.yml`;
+the sources pinned by sha256, every compiler call timed through a shim, the result
+checked by the project's own smoke command).
+
+- [x] The baseline: SQLite, BusyBox, zlib and Lua built with GCC and clang at `-O0` and
+      `-O2` on GitHub's runners; the Linux kernel 6.12.6 built defconfig and booted
+      in QEMU's emulation with a static BusyBox as init, to its first user process
+      (`HEARTH_BOOT_OK uptime=...`). The records are the artifacts of the workflow's
+      runs.
+- [ ] A Hearth build of each target in the same matrix, once the emitter covers it
+      (`hearthc -c` on a host with a GPU), with the smoke command's verdict and the
+      objects' sizes beside GCC's.
+- [ ] The kernel built with Hearth and booted the same way; its build's compiler time
+      against `gcc -j$(nproc)` at the same host and the same clocks.
+- [ ] The binaries' quality: a program built by Hearth against `gcc -O0` on a
+      benchmark of its own behaviour (not only its build time) — the time of SQLite's
+      test suite, of zlib's compression of a corpus, of the kernel's boot.
