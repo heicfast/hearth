@@ -133,6 +133,9 @@ pub struct Unit<'a> {
     pub operands: Vec<Operands>,
     /// The typed arguments of each initializer of the body being typed, by initializer.
     pub initializer_types: Vec<hearth_abi::expr::Args>,
+    /// The typed node of each bound of the body being typed that is not an integer
+    /// constant expression, by the array suffix that holds it.
+    pub vla_bounds: Vec<(u32, u32)>,
     /// The function definition being typed, by number of position, for the objects its
     /// body declares.
     pub typing: u32,
@@ -520,6 +523,7 @@ impl<'a> Unit<'a> {
         self.typed_from.clear();
         self.typed_args.clear();
         self.initializer_types.clear();
+        self.vla_bounds.clear();
         hearth_abi::sema::type_body(self, function, body)
     }
 
@@ -559,6 +563,7 @@ impl<'a> Unit<'a> {
             typed_args: Vec::new(),
             operands: Vec::new(),
             initializer_types: Vec::new(),
+            vla_bounds: Vec::new(),
             typing: 0,
             block_statics: Vec::new(),
             static_order: Vec::new(),

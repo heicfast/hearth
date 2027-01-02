@@ -138,7 +138,14 @@ struct Reading<'p> {
     /// Set when the log of the scopes could not hold a mark: the body is then reported
     /// unread, as the host reads it again.
     fault: bool,
+    /// The typed node of each bound of the body that is not an integer constant
+    /// expression, by the array suffix that holds it; a suffix of [`declare::NO_NODE`] is free.
+    bounds: [(u32, u32); BOUNDS],
 }
+
+/// The bounds of the body a thread may record: a declaration's dimensions that are
+/// not integer constant expressions, each a typed node.
+const BOUNDS: usize = 16;
 
 impl Reading<'_> {
     fn out_of_storage(&self) -> BodyError {
@@ -252,6 +259,7 @@ unsafe fn read(p: &BodyParams, which: u32) -> Status {
             open: 0,
             uses: 0,
             fault: false,
+            bounds: [(declare::NO_NODE, 0); BOUNDS],
         };
         let span = reading.span;
         let mut status = match body::Parser::new(&mut reading, span).function() {
@@ -669,6 +677,18 @@ impl Tables for Reading<'_> {
 
     fn initializer(&self, index: u32) -> declare::Initializer {
         self.tables.get(Records::Initializers, index)
+    }
+
+    fn runtime_bound(&self, suffix: u32) -> Option<u32> {
+        self.bounds.iter().find(|(at, _)| *at == suffix).map(|(_, node)| *node)
+    }
+
+    fn set_runtime_bound(&mut self, suffix: u32, node: u32) -> bool {
+        let Some(free) = self.bounds.iter_mut().find(|(at, _)| *at == declare::NO_NODE) else {
+            return false;
+        };
+        *free = (suffix, node);
+        true
     }
 
     fn add_type(&mut self, ty: Type) -> Option<TypeId> {

@@ -27,7 +27,7 @@ use crate::bind::{self, BindErrorKind, Scope, SymbolKind, Tables, unqualified};
 use crate::body::{self, ForInit, Stmt};
 use crate::declare::{self, Declaration, Initializer, NO_NAME, NO_NODE, Span};
 use crate::expr::{self, Arg, Args, Binary, Convert, Expr, NO_ARG, Unary, Value};
-use crate::pp::expand::NameHasher;
+use crate::pp::expand::{NameHasher, name_hash};
 use core::cmp::Ordering;
 
 use crate::types::{self, NO_TYPE, Type, TypeId, TypeKind};
@@ -175,6 +175,10 @@ pub enum SemaErrorKind {
     AsmUnknownOperand(u64),
     /// A template's `%[name` whose `]` does not come.
     AsmUnterminatedName,
+    /// A variably modified object with an initializer that is not empty.
+    VlaInitialized,
+    /// A variably modified object of static storage duration or external linkage.
+    VlaStorage,
 }
 
 type Typed_<T> = Result<T, SemaError>;
@@ -215,6 +219,8 @@ impl SemaErrorKind {
             SemaErrorKind::AsmDuplicateOperand(_) => 28,
             SemaErrorKind::AsmUnknownOperand(_) => 29,
             SemaErrorKind::AsmUnterminatedName => 30,
+            SemaErrorKind::VlaInitialized => 31,
+            SemaErrorKind::VlaStorage => 32,
         }
     }
 }
@@ -394,7 +400,8 @@ pub fn type_expression<T: Context>(tables: &mut T, root: u32) -> Result<TypeId, 
 pub fn expression_size<T: Context>(tables: &mut T, root: u32) -> Option<(u64, u32)> {
     let typed = type_expression(tables, root).ok()?;
     let ty = tables.ty(typed);
-    (ty.size != 0).then_some((ty.size, ty.align))
+    // The size of a variably modified type is computed where the object is declared.
+    (!ty.is_variable() && ty.size != 0).then_some((ty.size, ty.align))
 }
 
 /// An expression as typed so far: its typed node, the parse node it was read from, its
@@ -814,12 +821,29 @@ fn bind_declaration<T: Context>(pass: &mut Pass, tables: &mut T, declaration: u3
     let storage = specs.map_or(0, |specs| specs.storage | (u8::from(specs.register_) * REGISTER))
         & (declare::EXTERN | declare::STATIC | REGISTER);
     let before = tables.enumerator_count();
+    // The bounds of the declaration's arrays that are not constants are typed first:
+    // the binder makes a variably modified type's bound of the typed node.
+    for at in record.declarators.start..record.declarators.end {
+        type_bounds(pass, tables, tables.init_declarator(at).declarator)?;
+    }
     // An initializer the pass cannot type is kept, and reported once the record is
     // bound: the callback cannot stop the binding.
     let mut fault = None;
     bind::bind_record(tables, record, declaration, Scope::Block, &mut |_, _, _| Ok(()), &mut |tables, at, ty| {
         let init = tables.init_declarator(at);
         let name = tables.declarator(init.declarator).name;
+        if !is_typedef && name != NO_NAME && tables.ty(ty).is_variable() {
+            // A variably modified object has automatic storage, and an initializer
+            // only when it is empty.
+            let initializer = init.initializer != NO_NODE
+                && tables.initializer(init.initializer).span.end - tables.initializer(init.initializer).span.start > 2;
+            if storage & (declare::EXTERN | declare::STATIC) != 0 {
+                fault = Some(pass.error(SemaErrorKind::VlaStorage, tables.declarator(init.declarator).span.start));
+            } else if initializer {
+                fault =
+                    Some(pass.error(SemaErrorKind::VlaInitialized, tables.initializer(init.initializer).span.start));
+            }
+        }
         if !is_typedef && name != NO_NAME {
             let local = Local { ty, storage, initializer: init.initializer, declarator: at };
             tables.bind_scoped(name, Scoped::Object(local));
@@ -849,6 +873,41 @@ fn bind_declaration<T: Context>(pass: &mut Pass, tables: &mut T, declaration: u3
         let enumerator = tables.enumerator(index);
         let value = Value { bits: enumerator.value as u64, kind: tables.ty(enumerator.ty).kind as u8 };
         tables.bind_scoped(enumerator.name, Scoped::Constant(value));
+    }
+    Ok(())
+}
+
+/// Types the bounds of the array suffixes of the declarator `declarator` that are not
+/// integer constant expressions, where a variably modified type may be declared: each
+/// is typed as a value of an integer type, and its typed node is recorded for the
+/// suffix, of which the binder makes the type's bound.
+fn type_bounds<T: Context>(pass: &mut Pass, tables: &mut T, declarator: u32) -> Typed_<()> {
+    if declarator == NO_NODE {
+        return Ok(());
+    }
+    let record = tables.declarator(declarator);
+    for layer in record.layers.start..record.layers.end {
+        let layer = tables.layer(layer);
+        for which in layer.suffixes.start..layer.suffixes.end {
+            let suffix = tables.suffix(which);
+            if suffix.kind != declare::SuffixKind::Array
+                || suffix.expr.is_empty()
+                || bind::is_constant(tables, suffix.expr)
+            {
+                continue;
+            }
+            let at = suffix.expr.start;
+            let root = tables
+                .read_expression(suffix.expr)
+                .map_err(|found| pass.error(SemaErrorKind::Expression(found.kind), found.at))?;
+            let value = rvalue(pass, tables, root)?;
+            if !bare(tables, value.ty).is_integer() {
+                return Err(pass.error(SemaErrorKind::NotInteger, at));
+            }
+            if !tables.set_runtime_bound(which, value.node) {
+                return Err(pass.error(SemaErrorKind::OutOfStorage, at));
+            }
+        }
     }
     Ok(())
 }
@@ -1173,6 +1232,20 @@ fn rvalue<T: Context>(pass: &mut Pass, tables: &mut T, from: u32) -> Typed_<Val>
     value_of(pass, tables, value, tables.expr_tokens(from).start)
 }
 
+/// Whether `ty` is the type `__builtin_va_list` names or a pointer to its element: the
+/// two GCC takes as the list of `va_arg`.
+fn is_va_list<T: Tables>(tables: &T, ty: TypeId) -> bool {
+    let Some(list) = tables.typedef(name_hash(b"__builtin_va_list")) else {
+        return false;
+    };
+    let ty = unqualified(tables, ty);
+    if ty == list {
+        return true;
+    }
+    let (found, list) = (tables.ty(ty), tables.ty(list));
+    found.kind == TypeKind::Pointer && unqualified(tables, found.target) == list.target
+}
+
 /// The value of the expression `from`, which must be a scalar: arithmetic or a pointer.
 fn scalar<T: Context>(pass: &mut Pass, tables: &mut T, from: u32) -> Typed_<Val> {
     let value = rvalue(pass, tables, from)?;
@@ -1388,6 +1461,8 @@ fn expression_inner<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, at: 
             put(pass, tables, from, target, false, Expr::Cast(specs, declarator, value.node))
         }
         Expr::SizeofType(specs, declarator) | Expr::AlignofType(specs, declarator) => {
+            // A variably modified type's size is computed from its bound.
+            type_bounds(pass, tables, declarator)?;
             let ty = bind::named_type(tables, specs, declarator)
                 .ok_or_else(|| pass.error(SemaErrorKind::WrongOperand("a type"), at))?;
             if tables.ty(ty).kind == TypeKind::Function
@@ -1466,7 +1541,14 @@ fn expression_inner<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, at: 
             Ok(Val { node: index, from, ty, lvalue: false })
         }
         Expr::VaArg(list, specs, declarator) => {
-            let value = rvalue(pass, tables, list)?;
+            // The list is a `va_list`, as GCC takes one: the type `__builtin_va_list`
+            // names, or a pointer to its element. The operand is the pointer to the
+            // element, as an array's value is.
+            let named = expression(pass, tables, list)?;
+            if !is_va_list(tables, named.ty) {
+                return Err(pass.error(SemaErrorKind::WrongOperand("a va_list"), at));
+            }
+            let value = value_of(pass, tables, named, at)?;
             let ty = bind::named_type(tables, specs, declarator)
                 .ok_or_else(|| pass.error(SemaErrorKind::WrongOperand("a type"), at))?;
             if !tables.ty(ty).is_complete() {

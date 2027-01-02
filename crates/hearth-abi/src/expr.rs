@@ -18,7 +18,7 @@
 use crate::TokenKind;
 use crate::declare::{Context as DeclareContext, DeclareErrorKind, NO_NAME, Parser as DeclareParser, Span};
 use crate::pp::expand::name_hash;
-use crate::types::TypeKind;
+use crate::types::{TypeKind, VARIABLE_SIZE};
 
 /// A unary operator.
 #[repr(u8)]
@@ -1112,6 +1112,8 @@ pub fn evaluate<T: Context + Resolver>(context: &mut T, root: u32) -> Evaluated<
         }
         Expr::SizeofType(specs, declarator) => context
             .type_layout(specs, declarator)
+            // The size of a variably modified type is not a constant.
+            .filter(|(size, _)| *size != VARIABLE_SIZE)
             .map(|(size, _)| Value { bits: size, kind: ULONG })
             .ok_or(EvalError::UnknownType),
         Expr::AlignofType(specs, declarator) => context

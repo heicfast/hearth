@@ -1,10 +1,15 @@
-//! The `asm` statements GCC accepts are the ones Hearth types, and the ones GCC
-//! rejects are the ones Hearth reports: each unit is compiled by GCC and typed by
-//! Hearth, and the two verdicts must agree. GCC's rules for the operands, as these
-//! units measure them: an output is an lvalue that is not read-only and its constraint
-//! begins with `=` or `+`; an input is a value, or an lvalue when every alternative of
-//! its constraint is memory; the symbolic names are the operands' once each and the
-//! template's references among them; the labels are the function's.
+//! The constructs GCC accepts are the ones Hearth types, and the ones GCC rejects are
+//! the ones Hearth reports: each unit is compiled by GCC and typed by Hearth, and the
+//! two verdicts must agree. GCC compiles to assembly, which judges its own rules and
+//! not the assembler's on a template.
+//!
+//! For `asm` statements, the rules as these units measure them: an output is an lvalue
+//! that is not read-only and its constraint begins with `=` or `+`; an input is a value,
+//! or an lvalue when every alternative of its constraint is memory; the symbolic names
+//! are the operands' once each and the template's references among them; the labels are
+//! the function's. For `va_arg`: the list is of the type `__builtin_va_list` names or a
+//! pointer to its element, and the type is complete. For variably modified types, the
+//! units are the constructs of C11 6.7.6.2 that GCC judges one way or another.
 
 use std::collections::HashMap;
 use std::process::Command;
@@ -132,6 +137,82 @@ fn gcc(source: &str) -> Result<(), String> {
 fn gcc_and_hearth_agree_on_asm_statements() {
     let mut disagreements = Vec::new();
     for source in UNITS {
+        let gcc = gcc(source);
+        let hearth = types(source);
+        match (&gcc, &hearth) {
+            (Ok(()), Ok(())) => {}
+            (Err(compiler), Err(found)) => eprintln!("both reject {source}\n  gcc: {compiler}\n  hearth: {found}"),
+            _ => disagreements.push(format!("{source}\n  gcc: {gcc:?}\n  hearth: {hearth:?}")),
+        }
+    }
+    assert!(disagreements.is_empty(), "{}", disagreements.join("\n"));
+}
+
+/// The units with variably modified types. A variably modified member of a structure,
+/// which GCC accepts as an extension, is not among them: Hearth lays a structure's
+/// members out where the structure is defined, and reports the bound as not constant.
+const VLA_UNITS: [&str; 22] = [
+    "int f(int n) { int a[n]; return a[0]; }",
+    "int f(int n) { int a[n] = { 1 }; return a[0]; }",
+    "int f(int n) { int a[n] = {}; return a[0]; }",
+    "int f(int n) { static int a[n]; return 0; }",
+    "int f(int n) { extern int a[n]; return 0; }",
+    "int f(int n) { static int (*p)[n]; return p != 0; }",
+    "int f(int n) { int a[n]; return (int)sizeof a; }",
+    "int f(int n) { return (int)sizeof(int[n]); }",
+    "int f(int n) { return (int)_Alignof(int[n]); }",
+    "int f(int n) { int a[n]; int b[sizeof a]; return b[0] + a[0]; }",
+    "int f(int n) { int a[void]; return 0; }",
+    "int f(int n) { int a[1.5]; return 0; }",
+    "int f(int n) { int a[n++]; return (int)sizeof a; }",
+    "int f(int n) { int a[n][m]; return 0; }",
+    "int f(int n) { int a[-1]; return 0; }",
+    "int f(int n) { int a[n]; a = 0; return 0; }",
+    "int f(int n) { int a[n]; int (*p)[n] = &a; return (*p)[0]; }",
+    "int f(int n) { int a[n]; typedef int T[n]; return (int)sizeof(T); }",
+    "typedef int T[n]; int f(int n) { return 0; }",
+    "int f(int n) { int a[n]; switch (n) { case (int)sizeof a: return 1; } return 0; }",
+    "void f(int n, int a[n]);",
+    "void f(int n, int (*p)[n]) { p = 0; }",
+];
+
+#[test]
+fn gcc_and_hearth_agree_on_variably_modified_types() {
+    let mut disagreements = Vec::new();
+    for source in VLA_UNITS {
+        let gcc = gcc(source);
+        let hearth = types(source);
+        match (&gcc, &hearth) {
+            (Ok(()), Ok(())) => {}
+            (Err(compiler), Err(found)) => eprintln!("both reject {source}\n  gcc: {compiler}\n  hearth: {found}"),
+            _ => disagreements.push(format!("{source}\n  gcc: {gcc:?}\n  hearth: {hearth:?}")),
+        }
+    }
+    assert!(disagreements.is_empty(), "{}", disagreements.join("\n"));
+}
+
+/// The units with `__builtin_va_arg`. The type a `va_arg` is given may be one that the
+/// default argument promotions change, as `char` or `float` are: GCC warns, and a
+/// warning is not a verdict.
+const VA_ARG_UNITS: [&str; 12] = [
+    "typedef __builtin_va_list va_list; int f(void) { va_list ap; return __builtin_va_arg(ap, int); }",
+    "typedef __builtin_va_list va_list; int f(void) { va_list ap; return __builtin_va_arg(ap, char); }",
+    "typedef __builtin_va_list va_list; int f(void) { va_list ap; return __builtin_va_arg(ap, float); }",
+    "typedef __builtin_va_list va_list; struct S { int a; }; int f(void) { va_list ap; struct S s = __builtin_va_arg(ap, struct S); return s.a; }",
+    "typedef __builtin_va_list va_list; int f(void) { va_list ap; return __builtin_va_arg(ap + 0, int); }",
+    "typedef __builtin_va_list va_list; int f(void) { va_list ap; int *p = __builtin_va_arg(ap, int *); return *p; }",
+    "typedef __builtin_va_list va_list; int f(void) { va_list ap; return __builtin_va_arg(ap, const int); }",
+    "typedef __builtin_va_list va_list; int f(void) { int x; return __builtin_va_arg(x, int); }",
+    "typedef __builtin_va_list va_list; int f(void) { va_list ap; void *v = ap; return __builtin_va_arg(v, int); }",
+    "typedef __builtin_va_list va_list; struct S; int f(void) { va_list ap; return __builtin_va_arg(ap, struct S); }",
+    "typedef __builtin_va_list va_list; int f(void) { va_list ap; return __builtin_va_arg(ap, void); }",
+    "typedef __builtin_va_list va_list; int f(void) { va_list ap; return __builtin_va_arg(ap, char *); }",
+];
+
+#[test]
+fn gcc_and_hearth_agree_on_va_arg() {
+    let mut disagreements = Vec::new();
+    for source in VA_ARG_UNITS {
         let gcc = gcc(source);
         let hearth = types(source);
         match (&gcc, &hearth) {

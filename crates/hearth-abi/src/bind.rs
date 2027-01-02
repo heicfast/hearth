@@ -28,7 +28,8 @@ use crate::declare::{
 use crate::expr::{self, ExprParser, Value};
 use crate::pp::expand::{NameHasher, name_hash};
 use crate::types::{
-    self, Enumerator, INCOMPLETE, Member, NO_TYPE, PROTOTYPED, Param, QUAL_ATOMIC, Type, TypeId, TypeKind, VARIADIC,
+    self, Enumerator, INCOMPLETE, Member, NO_BOUND, NO_TYPE, PROTOTYPED, Param, QUAL_ATOMIC, Type, TypeId, TypeKind,
+    VARIADIC,
 };
 
 /// What a name of the unit names.
@@ -182,6 +183,14 @@ pub trait Tables: declare::Context + expr::Context + expr::Resolver {
     fn init_declarator(&self, index: u32) -> InitDeclarator;
     fn initializer(&self, index: u32) -> declare::Initializer;
 
+    /// The typed node of the bound of the array suffix `suffix`, which the typing pass
+    /// records for a bound that is not an integer constant expression in a scope where
+    /// a variably modified type may be declared; [`None`] when it recorded none.
+    fn runtime_bound(&self, suffix: u32) -> Option<u32>;
+    /// Records the typed node `node` of the bound of the array suffix `suffix`; `false`
+    /// when the tables have no room for it.
+    fn set_runtime_bound(&mut self, suffix: u32, node: u32) -> bool;
+
     /// Appends a type; [`None`] when the table has no room.
     fn add_type(&mut self, ty: Type) -> Option<TypeId>;
     fn ty(&self, id: TypeId) -> Type;
@@ -270,7 +279,8 @@ pub fn member_offset<T: Tables>(tables: &mut T, specs: u32, declarator: u32, des
                 let index = expr::evaluate(tables, root).ok()?;
                 ty = unqualified(tables, found.ty);
                 let array = tables.ty(ty);
-                offset += index.as_i128() as u64 * tables.ty(unqualified(tables, array.target)).size;
+                let element = tables.ty(unqualified(tables, array.target)).size;
+                offset = offset.checked_add((index.as_i128() as u64).checked_mul(element)?)?;
                 at = close + 1;
             }
             _ => return None,
@@ -1359,6 +1369,7 @@ pub(crate) fn resolve_declarator<T: Tables>(tables: &mut T, index: u32, base: Ty
     }
     let declarator = tables.declarator(index);
     let at = declarator.span.start;
+    let parameter = role == Role::Parameter;
     let mut ty = base;
     for layer in (declarator.layers.start..declarator.layers.end).rev() {
         let layer = tables.layer(layer);
@@ -1370,10 +1381,10 @@ pub(crate) fn resolve_declarator<T: Tables>(tables: &mut T, index: u32, base: Ty
             ty = add(tables, Type::pointer(pointee), at)?;
             ty = qualified(tables, ty, tables.pointer(pointer) as u8, at)?;
         }
-        for suffix in (layer.suffixes.start..layer.suffixes.end).rev() {
-            let suffix = tables.suffix(suffix);
+        for which in (layer.suffixes.start..layer.suffixes.end).rev() {
+            let suffix = tables.suffix(which);
             ty = match suffix.kind {
-                SuffixKind::Array => array(tables, suffix, ty, at)?,
+                SuffixKind::Array => array(tables, suffix, which, ty, parameter, at)?,
                 SuffixKind::Function => function(tables, &suffix, ty, at)?,
             };
         }
@@ -1396,9 +1407,20 @@ pub(crate) fn resolve_declarator<T: Tables>(tables: &mut T, index: u32, base: Ty
     Ok(ty)
 }
 
-/// An array of the suffix's bound over the `element` type; a bound of zero is the GNU
-/// extension's empty array, no bound an array of unknown size.
-fn array<T: Tables>(tables: &mut T, suffix: Suffix, element: TypeId, at: u32) -> Resolved<TypeId> {
+/// An array of the suffix `which`'s bound over the `element` type; a bound of zero is
+/// the GNU extension's empty array, no bound an array of unknown size. A bound that is
+/// not an integer constant expression makes a variably modified type in a scope where
+/// the typing pass recorded the bound's typed node; a parameter's bound is not
+/// evaluated, and the parameter's type is adjusted as an array's is; elsewhere the
+/// bound is the error the reading of the constant gives.
+fn array<T: Tables>(
+    tables: &mut T,
+    suffix: Suffix,
+    which: u32,
+    element: TypeId,
+    parameter: bool,
+    at: u32,
+) -> Resolved<TypeId> {
     let under = tables.ty(element);
     // An array's element type is complete: not `void`, not a function, not an array of
     // unknown size.
@@ -1408,11 +1430,20 @@ fn array<T: Tables>(tables: &mut T, suffix: Suffix, element: TypeId, at: u32) ->
     let count = if suffix.expr.is_empty() {
         INCOMPLETE
     } else {
-        let bound = constant(tables, suffix.expr)?.as_i128();
-        if !(0..=u32::MAX as i128).contains(&bound) {
-            return Err(Fault { kind: BindErrorKind::InvalidArrayBound, at: suffix.expr.start });
+        match constant(tables, suffix.expr) {
+            Ok(bound) => {
+                let bound = bound.as_i128();
+                if !(0..=u32::MAX as i128).contains(&bound) {
+                    return Err(Fault { kind: BindErrorKind::InvalidArrayBound, at: suffix.expr.start });
+                }
+                bound as u32
+            }
+            Err(_) if parameter => return add(tables, Type::variable_array(element, NO_BOUND, under.align), at),
+            Err(found) => {
+                let bound = tables.runtime_bound(which).ok_or(Fault { kind: found.kind, at: found.at })?;
+                return add(tables, Type::variable_array(element, bound, under.align), at);
+            }
         }
-        bound as u32
     };
     add(tables, Type::array(element, count, under.size, under.align), at)
 }
@@ -1487,6 +1518,12 @@ fn adjusted<T: Tables>(tables: &mut T, ty: TypeId, at: u32) -> Resolved<TypeId> 
 }
 
 /// Reads the tokens of `span` as an expression and evaluates it as an integer constant.
+/// Whether the tokens `span` are an integer constant expression, as an array's bound
+/// must be to be a constant's.
+pub fn is_constant<T: Tables>(tables: &mut T, span: declare::Span) -> bool {
+    constant(tables, span).is_ok()
+}
+
 fn constant<T: Tables>(tables: &mut T, span: declare::Span) -> Resolved<Value> {
     let root = {
         let mut parser = ExprParser::new(tables, span);

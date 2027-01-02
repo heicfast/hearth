@@ -74,6 +74,18 @@ pub const BASIC_TYPES: usize = 21;
 /// An array of unknown size.
 pub const INCOMPLETE: u32 = u32::MAX;
 
+/// The element count of an array whose bound is not an integer constant expression: a
+/// variably modified type, whose size is computed where it is declared, from the
+/// bound's typed node, which the type's `record` names.
+pub const VARIABLE: u32 = u32::MAX - 1;
+
+/// The size of a variably modified type: not a number until its bound is evaluated.
+pub const VARIABLE_SIZE: u64 = u64::MAX;
+
+/// The `record` of a variably modified type whose bound is not evaluated where the type
+/// is declared, as a parameter's is not.
+pub const NO_BOUND: u32 = u32::MAX;
+
 /// `const`.
 pub const QUAL_CONST: u8 = 1;
 /// `volatile`.
@@ -151,7 +163,8 @@ pub struct Type {
     /// ends with `...`.
     pub count: u32,
     /// For a structure, union, enumeration or function: the first entry of its range
-    /// in its table.
+    /// in its table. For a variably modified array: the typed node of its bound, or
+    /// [`NO_BOUND`] when the bound is not evaluated where the type is declared.
     pub record: u32,
     /// For a structure, union or enumeration: the entries of its range; for a
     /// function: the parameters.
@@ -210,6 +223,27 @@ impl Type {
             size: if count == INCOMPLETE { 0 } else { element_size * count as u64 },
             align: element_align,
         }
+    }
+
+    /// An array of a bound that is not an integer constant expression, a variably
+    /// modified type: its size is computed where it is declared from the typed node
+    /// `bound` of its bound.
+    pub const fn variable_array(target: TypeId, bound: u32, element_align: u32) -> Type {
+        Type {
+            kind: TypeKind::Array,
+            qualifiers: 0,
+            target,
+            count: VARIABLE,
+            record: bound,
+            record_len: 0,
+            size: VARIABLE_SIZE,
+            align: element_align,
+        }
+    }
+
+    /// Whether the type is an array whose bound is evaluated where it is declared.
+    pub const fn is_variable(&self) -> bool {
+        self.kind as u8 == TypeKind::Array as u8 && self.count == VARIABLE
     }
 
     /// Whether an object of the type can exist: not `void` or a function, and of a
@@ -305,7 +339,8 @@ pub fn layout(members: &mut [Member], type_of: impl Fn(TypeId) -> Type, union: b
         // but its alignment. The member's own attributes pack it or raise its
         // alignment above its type's.
         let packed = packed || member.packed;
-        let (bytes, alignment) = (ty.size * 8, (ty.align.max(member.align).max(1) as u64) * 8);
+        let bytes = ty.size.saturating_mul(8);
+        let alignment = (ty.align.max(member.align).max(1) as u64) * 8;
         if member.bit_width != 0 || member.bit_offset == BIT_FIELD {
             // A bit-field: declared with a width, or with the width zero.
             let named = member.name != NO_NAME;

@@ -261,6 +261,10 @@ fn the_device_types_the_bodies_as_the_host_does() {
            asm(\"\" : \"+m\"(counter)); asm(\"nop\"); __asm__ __volatile__ (\"\");\n\
            asm goto(\"jmp %l0\" : : : : asm_label); asm_label: n += 1;\n\
            n += ({ asm(\"\" : \"=r\"(ax)); ax; });\n\
+           int vla[n & 3]; vla[0] = n; n += (int)sizeof vla + (int)sizeof(int[n & 1]);\n\
+           int grid[n & 1][2]; grid[0][1] = 1; n += (int)(sizeof grid / sizeof grid[0]);\n\
+           { typedef int Vla[n & 7]; Vla v = {}; n += (int)sizeof v; }\n\
+           int (*to_vla)[n & 3] = &vla; n += (*to_vla)[0] + (to_vla == 0);\n\
            counter = n; ptr = &counter;\n\
            out: return n + (int)d + c + (int)u + (int)l + (int)big + (q == r) + (w != 0);\n\
          }\n",

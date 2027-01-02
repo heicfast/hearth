@@ -217,13 +217,26 @@ walk is the reference for the GPU passes.
       statement expression's value was corrected on the way: it was typed again outside
       the block's scope, so a declaration inside the expression was unbound. The T4 run
       of the typing kernel is in the notebook's test and bench modes.
-- [ ] `va_arg` beyond its type; VLAs. Compound literals are typed with their initializer
+- [x] `va_arg`'s list operand typed by GCC's rule: the type `__builtin_va_list` names,
+      or a pointer to its element; a type that is incomplete is refused
+      (`tests/gcc_verdicts.rs`, 12 units).
+- [x] Variably modified types typed with their bounds: an array whose bound is not an
+      integer constant expression, declared in a block, has the bound's typed node for
+      its record, evaluated where the type is declared (a typedef's where the typedef
+      is, as a run of GCC's compiled program measures); `sizeof` of it is not a
+      constant; an object of it has automatic storage and no initializer but an empty
+      one; a parameter's bound is not evaluated and the parameter is adjusted as an
+      array's (`tests/gcc_verdicts.rs`, 22 units; `tests/body_gpu.rs`;
+      `docs/review/2027-01-02-variably-modified.md`). A structure member with such a
+      bound, which GCC accepts as an extension, is refused; a jump into the scope of a
+      variably modified type (C11 6.8.6.1) is not checked yet.
+- [ ] Compound literals are typed with their initializer
       lists, as GCC's `typeof` agrees (`tests/sema_gcc.rs`).
 - [x] The operands of `asm` statements read and typed: the statement's template, output
       and input operands with their names and constraints, clobbers, labels and
       qualifiers are read by the body grammar where its tokens were kept, and the
       semantic pass types each operand by GCC's rules, measured on 46 units it compiles
-      or rejects and Hearth types or reports the same way (`tests/asm_gcc.rs`;
+      or rejects and Hearth types or reports the same way (`tests/gcc_verdicts.rs`;
       `docs/review/2027-01-02-asm-operands.md`). A string literal reader's resume
       past an escape was corrected on the way (`tests/init.rs`).
 - [x] The typedef names of a declaration found whatever it declares: the grammar pushes

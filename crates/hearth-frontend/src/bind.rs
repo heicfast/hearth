@@ -89,6 +89,15 @@ impl Tables for Unit<'_> {
         self.records.initializers[index as usize]
     }
 
+    fn runtime_bound(&self, suffix: u32) -> Option<u32> {
+        self.vla_bounds.iter().find(|(at, _)| *at == suffix).map(|(_, node)| *node)
+    }
+
+    fn set_runtime_bound(&mut self, suffix: u32, node: u32) -> bool {
+        self.vla_bounds.push((suffix, node));
+        true
+    }
+
     fn add_type(&mut self, ty: Type) -> Option<TypeId> {
         Some(self.insert_type(ty))
     }

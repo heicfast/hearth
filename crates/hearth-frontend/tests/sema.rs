@@ -289,3 +289,54 @@ fn the_operands_of_asm_are_typed_and_checked() {
         .collect();
     assert_eq!(operands, [(true, TypeKind::Int), (false, TypeKind::Int), (true, TypeKind::Int)]);
 }
+
+/// A variably modified type — an array whose bound is not an integer constant
+/// expression, declared in a block — is typed with its bound: the bound's typed node
+/// is the type's, `sizeof` of the type is not a constant, and an object of the type has
+/// automatic storage and no initializer but an empty one, as GCC's rules are.
+#[test]
+fn variably_modified_types_are_typed_with_their_bounds() {
+    use hearth_abi::sema::SemaErrorKind as Kind;
+    let accepted = [
+        "int f(int n) { int a[n]; return a[0] + (int)sizeof a; }\n",
+        "int f(int n) { int a[n][3]; return (int)sizeof a[0] + (int)(sizeof a / sizeof a[0]); }\n",
+        "int f(int n, int m) { int a[n][m]; return (int)sizeof a[0][1]; }\n",
+        "int f(int n) { typedef int T[n]; T t; return (int)sizeof t + t[0]; }\n",
+        "int f(int n) { int a[n]; int (*p)[n] = &a; return (*p)[0]; }\n",
+        "int f(int n) { int a[n++]; return (int)sizeof a; }\n",
+        "int f(int n) { return (int)sizeof(int[n]) + (int)_Alignof(int[n]); }\n",
+        "int f(int n) { int a[n] = {}; return a[0]; }\n",
+        "int f(int n) { int a[n]; int b[sizeof a]; return b[0]; }\n",
+        "int f(int n) { static int (*p)[n]; return p != 0; }\n",
+        "void f(int n, int a[n]);\nvoid g(int n, int (*p)[n]) { p = 0; }\n",
+    ];
+    for source in accepted {
+        let (mut unit, index) = unit(source);
+        let which = index.declarations.iter().position(|d| d.body != hearth_abi::index::NO_TOKEN).unwrap_or(0);
+        typed(&mut unit, &index, which).unwrap_or_else(|error| panic!("{source}: {error:?}"));
+    }
+    let rejected = [
+        ("int f(int n) { int a[n] = { 1 }; return a[0]; }\n", Kind::VlaInitialized),
+        ("int f(int n) { static int a[n]; return 0; }\n", Kind::VlaStorage),
+        ("int f(int n) { extern int a[n]; return 0; }\n", Kind::VlaStorage),
+        ("int f(int n) { int a[1.5]; return 0; }\n", Kind::NotInteger),
+        ("int f(int n) { int a[n][m]; return 0; }\n", Kind::Unbound(name_hash(b"m"))),
+        ("int f(int n) { int a[n]; switch (n) { case (int)sizeof a: return 1; } return 0; }\n", Kind::BadCase),
+    ];
+    for (source, kind) in rejected {
+        let (mut unit, index) = unit(source);
+        let which = index.declarations.iter().position(|d| d.body != hearth_abi::index::NO_TOKEN).unwrap_or(0);
+        let error = typed(&mut unit, &index, which).expect_err(source);
+        assert_eq!(error.kind, kind, "{source}");
+    }
+
+    // The bound's typed node is the type's record, and the object's type is the
+    // variably modified array of it.
+    let (mut unit, index) = unit("int f(int n) { int a[n]; return a[0]; }\n");
+    typed(&mut unit, &index, 0).unwrap();
+    let arrays: Vec<(u32, u32)> =
+        unit.types.iter().filter(|ty| ty.is_variable()).map(|ty| (ty.count, ty.record)).collect();
+    assert_eq!(arrays.len(), 1, "one variably modified type");
+    assert_eq!(arrays[0].0, hearth_abi::types::VARIABLE);
+    assert!(arrays[0].1 != hearth_abi::types::NO_BOUND, "the bound is typed");
+}
