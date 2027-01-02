@@ -2,7 +2,8 @@
 //! functions are lowered, allocated, laid out and written as assembly, which GNU `as`
 //! assembles and the linker links with the library; the program runs, and its output is
 //! the output of the program GCC compiles from the same source. `RUN=<text>` keeps the
-//! programs containing the text; `SHOW=1` prints their assembly.
+//! programs containing the text; `SHOW=1` prints their assembly; `TEXT=<directory>`
+//! writes every program's assembly there, under the hash of its text.
 
 use std::collections::HashMap;
 use std::process::Command;
@@ -28,6 +29,11 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("int f(int a, int b) { int c = a + b * 2; return c - a; }", "f(7, 3)"),
     ("long g(long x) { return x + 1; } int f(int a) { return (int)g(a); }", "f(7)"),
     ("int f(int a) { return (long long)a * 2; }", "f(7)"),
+    ("int f(unsigned a) { return (int)(unsigned long)a * 3; }", "f(4000000000u)"),
+    (
+        "unsigned long f(unsigned short a, unsigned char b) { return (unsigned long)a << 24 | (unsigned long)b; }",
+        "f(65535, 200)",
+    ),
     ("int g = 5; int f(void) { g += 2; return g; }", "f()"),
     ("int g; static int s = 3; int f(int a) { s += a; g = s * 2; return g + s; }", "f(4)"),
     ("int a[3] = { 1, 2, 3 }; int f(void) { a[1] = a[0] + a[2]; return a[1]; }", "f()"),
@@ -204,6 +210,14 @@ const CALLS: &[(&str, &str)] = &[
     ),
     (
         "int sum(int n, ...) { __builtin_va_list ap; __builtin_va_start(ap, n); int s = 0; for (int i = 0; i < n; i++) s += __builtin_va_arg(ap, int); __builtin_va_end(ap); return s; } int f(void) { return sum(5, 1, 2, 3, 4, 5) * 10 + sum(2, 10, 20); }",
+        "f()",
+    ),
+    (
+        "int sum9(int n, ...) { __builtin_va_list ap; __builtin_va_start(ap, n); int s = 0; for (int i = 0; i < n; i++) s += __builtin_va_arg(ap, int); __builtin_va_end(ap); return s; } int f(void) { return sum9(9, 1, 2, 3, 4, 5, 6, 7, 8, 9); }",
+        "f()",
+    ),
+    (
+        "unsigned long product(int n, ...) { __builtin_va_list ap; __builtin_va_start(ap, n); unsigned long p = 1; for (int i = 0; i < n; i++) p *= __builtin_va_arg(ap, unsigned int); __builtin_va_end(ap); return p; } int f(void) { return (int)product(9, 3u, 5u, 7u, 11u, 13u, 17u, 19u, 23u, 29u); }",
         "f()",
     ),
     (
@@ -466,6 +480,17 @@ fn assembly(source: &'static str) -> String {
     text
 }
 
+/// With `TEXT=<directory>`, the assembly of each program is written there under the
+/// hash of its text, beside the program, so that two versions of the emitter are
+/// compared instruction by instruction.
+fn keep(program: &str, text: &str) {
+    let Some(dir) = std::env::var_os("TEXT") else { return };
+    let base =
+        std::path::Path::new(&dir).join(format!("{:016x}", hearth_abi::pp::expand::name_hash(program.as_bytes())));
+    std::fs::write(base.with_extension("c"), program).expect("the program is written");
+    std::fs::write(base.with_extension("s"), text).expect("the assembly is written");
+}
+
 /// The number of the next directory of a compiled program, so that the tests' programs
 /// do not write over one another's.
 static DIRECTORIES: AtomicU32 = AtomicU32::new(0);
@@ -538,6 +563,7 @@ fn the_lowering_s_programs_run_as_gcc_compiles_them() {
                 continue;
             }
         };
+        keep(program, &text);
         let hearth = std::panic::catch_unwind(|| hearth_output(&text, program));
         let gcc = gcc_output(program);
         let hearth = match hearth {
@@ -578,6 +604,7 @@ fn the_emitted_assembly_runs_as_gcc_compiles_the_program() {
         if std::env::var_os("SHOW").is_some() {
             eprintln!("{text}");
         }
+        keep(program, &text);
         let hearth = std::panic::catch_unwind(|| hearth_output(&text, program));
         let gcc = gcc_output(program);
         let hearth = match hearth {

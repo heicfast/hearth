@@ -1,10 +1,14 @@
-//! The emission of a function's IR as x86-64 assembly in the AT&T syntax GNU `as`
-//! takes, by the System V AMD64 ABI: every object in its frame slot, every value in
-//! the register the allocation gave it or in a slot, every call with its arguments in
-//! the ABI's registers and stack, a variably modified object's storage taken from the
-//! stack under its scope and given back at its block's end, a variadic function's
-//! register save area for `va_start`, and `asm` statements with their operands in the
-//! registers their constraints name.
+//! The emission of a function's IR as x86-64 code by the System V AMD64 ABI: every
+//! object in its frame slot, every value in the register the allocation gave it or in a
+//! slot, every call with its arguments in the ABI's registers and stack, a variably
+//! modified object's storage taken from the stack under its scope and given back at its
+//! block's end, a variadic function's register save area for `va_start`, and `asm`
+//! statements with their operands in the registers their constraints name.
+//!
+//! The emitter decides; it does not write. Its decisions are records of instructions
+//! ([`inst`]), which the text writer renders as the AT&T assembly GNU `as` takes, and a
+//! byte writer encodes through `hearth-x86`; the two forms of one selection are then
+//! compared by the bytes `as` makes and the encoder makes.
 //!
 //! A register holds a narrow value in its low bytes; an instruction that reads it names
 //! its width by its type, so that the bytes above never count. A structure's, a union's
@@ -20,8 +24,11 @@ use hearth_abi::expr::{Binary, Unary};
 use hearth_abi::ir::{Ir, IrArg, IrAsm, NO_REG, Op, VReg};
 use hearth_abi::pp::expand::name_hash;
 use hearth_abi::types::{Member, NO_TYPE, Param, Type, TypeId, TypeKind, VARIADIC};
+use hearth_x86::operand::{Cond, Reg, Size};
+use hearth_x86::sse::Precision;
 
 use crate::frame::{Frame, Key, Slot};
+use crate::inst::{self, Inst, Label, Operand, Piece};
 use crate::regalloc::{self, Allocation, Place, SPILLED, reg};
 
 /// What the emission refuses.
@@ -196,60 +203,6 @@ fn width(ty: Type) -> u64 {
     if address_type(ty) { 8 } else { ty.size.max(1) }
 }
 
-const DWORDS: [&str; 16] = [
-    "eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi", "r8d", "r9d", "r10d", "r11d", "r12d", "r13d", "r14d",
-    "r15d",
-];
-const WORDS: [&str; 16] =
-    ["ax", "cx", "dx", "bx", "sp", "bp", "si", "di", "r8w", "r9w", "r10w", "r11w", "r12w", "r13w", "r14w", "r15w"];
-const BYTES: [&str; 16] =
-    ["al", "cl", "dl", "bl", "spl", "bpl", "sil", "dil", "r8b", "r9b", "r10b", "r11b", "r12b", "r13b", "r14b", "r15b"];
-
-/// The name of the integer register `register` as an operand `width` bytes wide takes
-/// it, with its percent.
-fn r(register: u8, width: u64) -> String {
-    let at = register as usize;
-    assert!(at < 16, "an integer register {register}");
-    format!(
-        "%{}",
-        match width {
-            8 => reg::NAMES[at],
-            4 => DWORDS[at],
-            2 => WORDS[at],
-            _ => BYTES[at],
-        }
-    )
-}
-
-/// The name of the floating register `register`, with its percent.
-fn floating(register: u8) -> String {
-    assert!(reg::is_floating(register), "a floating register {register}");
-    format!("%{}", reg::FLOAT_NAMES[(register - reg::XMM0) as usize])
-}
-
-/// The suffix of an instruction for an operand of `width` bytes.
-fn suffix(width: u64) -> &'static str {
-    match width {
-        8 => "q",
-        4 => "l",
-        2 => "w",
-        _ => "b",
-    }
-}
-
-/// The suffix of a move or a convert to a sixty-four-bit integer from a value of
-/// `width` bytes, extended as `signed` reads it.
-fn extending(width: u64, signed: bool) -> &'static str {
-    match (width, signed) {
-        (1, true) => "movsbq",
-        (1, false) => "movzbq",
-        (2, true) => "movswq",
-        (2, false) => "movzwq",
-        (_, true) => "movslq",
-        _ => "movl",
-    }
-}
-
 /// Whether the integer type reads its value signed.
 fn signed(ty: Type) -> bool {
     matches!(
@@ -274,23 +227,6 @@ fn floating_type(ty: Type) -> bool {
 /// function's or a pointer's.
 fn address_type(ty: Type) -> bool {
     matches!(ty.kind, TypeKind::Struct | TypeKind::Union | TypeKind::Array | TypeKind::Function | TypeKind::Pointer)
-}
-
-/// The condition of an integer comparison as a `set` mnemonic's suffix.
-fn condition(op: Binary, signed: bool) -> &'static str {
-    match (op, signed) {
-        (Binary::Less, true) => "l",
-        (Binary::Less, false) => "b",
-        (Binary::Greater, true) => "g",
-        (Binary::Greater, false) => "a",
-        (Binary::LessEq, true) => "le",
-        (Binary::LessEq, false) => "be",
-        (Binary::GreaterEq, true) => "ge",
-        (Binary::GreaterEq, false) => "ae",
-        (Binary::Eq, _) => "e",
-        (Binary::NotEq, _) => "ne",
-        _ => panic!("a comparison {op:?}"),
-    }
 }
 
 /// How many of the eightbytes before `eightbyte` of a passing take a register of
@@ -402,9 +338,9 @@ fn clobbered(name: &[u8]) -> Result<Option<u8>, Error> {
             return Ok(Some(index as u8));
         }
     }
-    for (index, found) in DWORDS.iter().enumerate() {
-        if name == found.as_bytes() {
-            return Ok(Some(index as u8));
+    for register in Reg::ALL {
+        if name == register.name(Size::Dword).as_bytes() {
+            return Ok(Some(register.number()));
         }
     }
     for (index, found) in reg::FLOAT_NAMES.iter().enumerate() {
@@ -419,13 +355,18 @@ fn clobbered(name: &[u8]) -> Result<Option<u8>, Error> {
     Err(Error::Unsupported("an asm clobber the emitter has not"))
 }
 
-/// The emitter of one function.
-struct Emitter<'a, 'o> {
+/// The emitter of one function: its decisions are records of instructions
+/// ([`Piece`]), which the text writer renders and the byte writer encodes.
+struct Emitter<'a> {
     function: &'a Function<'a>,
     type_of: &'a dyn Fn(TypeId) -> Type,
     allocation: &'a Allocation,
     frame: &'a Frame,
-    out: &'o mut String,
+    /// The function's code, as it is chosen.
+    code: Vec<Piece>,
+    /// The symbols of the unit the code names, by their index, each as the IR's symbol
+    /// table spells it.
+    symbols: Vec<&'a str>,
     /// The callee-saved integer registers the function uses, which the prologue pushes.
     saved: Vec<u8>,
     /// The registers live into each instruction.
@@ -433,34 +374,42 @@ struct Emitter<'a, 'o> {
     /// The scopes whose stack pointer an emitted alloca saved.
     saved_scopes: HashSet<u64>,
     /// The number of the emitter's next label of its own.
-    label: u32,
+    marks: u32,
     /// The bytes between the saved frame pointer and the frame's slots: the callee's
     /// registers the prologue pushed, and the padding that keeps the frame's
     /// sixteen-byte alignment where a slot aligned so expects it.
     shift: i64,
 }
 
-impl<'a, 'o> Emitter<'a, 'o> {
-    fn line(&mut self, text: &str) {
-        self.out.push('\t');
-        self.out.push_str(text);
-        self.out.push('\n');
+impl<'a> Emitter<'a> {
+    /// Adds an instruction.
+    fn push(&mut self, op: inst::Op, operands: impl IntoIterator<Item = Operand>) {
+        self.code.push(Piece::Instruction(Inst::new(op, operands)));
     }
 
-    /// A label of the emitter's own, in the function's name space.
-    fn mark(&mut self) -> String {
-        self.label += 1;
-        format!(".L{}_v{}", self.function.name, self.label)
+    /// A label of the emitter's own, not yet placed.
+    fn mark(&mut self) -> Label {
+        self.marks += 1;
+        Label::Mark(self.marks)
+    }
+
+    /// Places `label` where the code stands.
+    fn place(&mut self, label: Label) {
+        self.code.push(Piece::Label(label));
     }
 
     /// The label of the statement `label` of the body.
-    fn statement_label(&self, label: u32) -> String {
-        format!(".L{}_{}", self.function.name, label)
+    fn statement_label(&self, label: u32) -> Label {
+        Label::Statement(label)
     }
 
-    /// The label of the string constant `at`.
-    fn string_label(&self, at: u32) -> String {
-        format!(".LC{}_{}", self.function.name, at)
+    /// The index of the symbol `name` in the code's symbol table.
+    fn symbol(&mut self, name: &'a str) -> u32 {
+        if let Some(at) = self.symbols.iter().position(|found| *found == name) {
+            return at as u32;
+        }
+        self.symbols.push(name);
+        (self.symbols.len() - 1) as u32
     }
 
     /// The offset of the slot from the frame pointer.
@@ -468,7 +417,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
         slot.offset - self.shift
     }
 
-    fn place(&self, register: VReg) -> Result<Place, Error> {
+    fn place_of(&self, register: VReg) -> Result<Place, Error> {
         self.allocation.places.get(register as usize).copied().ok_or(Error::Unplaced(register))
     }
 
@@ -505,59 +454,61 @@ impl<'a, 'o> Emitter<'a, 'o> {
         self.frame.slot(Key::Temp(at)).ok_or(Error::Unsupported("a temporary without a slot"))
     }
 
-    /// The memory operand of a spilled register's slot.
-    fn spilled(&self, place: Place) -> Result<String, Error> {
+    /// The memory operand of a spilled register's slot, `width` bytes wide.
+    fn spilled(&self, place: Place, width: u64) -> Result<Operand, Error> {
         let slot =
             self.frame.slot(Key::Spill(place.slot)).ok_or(Error::Unsupported("a spilled register without a slot"))?;
-        Ok(format!("{}(%rbp)", self.at(slot)))
+        Ok(Operand::at(reg::RBP, self.at(slot), width))
     }
 
     /// The memory operand of the object or temporary the instruction at `at` names.
-    fn frame_operand(&self, record: Ir, at: usize) -> Result<String, Error> {
+    fn frame_operand(&self, record: Ir, at: usize) -> Result<Operand, Error> {
         let key = match record.op {
             Op::Local => Key::Local(record.bits as u32),
             Op::Temp => Key::Temp(at),
             _ => return Err(Error::Unsupported("an operation without a frame slot")),
         };
         let slot = self.frame.slot(key).ok_or(Error::Unsupported("a value without a slot"))?;
-        Ok(format!("{}(%rbp)", self.at(slot)))
+        Ok(Operand::at(reg::RBP, self.at(slot), 8))
     }
 
     /// The operand an instruction reads the register's value through, `width` bytes
     /// wide: its register, or its slot.
-    fn source(&self, register: VReg, width: u64) -> Result<String, Error> {
-        let place = self.place(register)?;
+    fn source(&self, register: VReg, width: u64) -> Result<Operand, Error> {
+        let place = self.place_of(register)?;
         if place.register == SPILLED {
-            return self.spilled(place);
+            return self.spilled(place, width);
         }
-        Ok(r(place.register, width))
+        Ok(Operand::register(place.register, width))
     }
 
-    /// The operand a floating instruction reads the register's value through.
-    fn float_source(&self, register: VReg) -> Result<String, Error> {
-        let place = self.place(register)?;
+    /// The operand a floating instruction reads the register's value through, of a
+    /// value `width` bytes wide.
+    fn float_source(&self, register: VReg, width: u64) -> Result<Operand, Error> {
+        let place = self.place_of(register)?;
         if place.register == SPILLED {
-            return self.spilled(place);
+            return self.spilled(place, width);
         }
-        Ok(floating(place.register))
+        Ok(Operand::float(place.register))
     }
 
     /// The register holding the address the register `address` holds: its own, or
     /// the scratch `scratch` with the address loaded from its slot.
-    fn base(&mut self, address: VReg, scratch: u8) -> Result<String, Error> {
-        let place = self.place(address)?;
+    fn base(&mut self, address: VReg, scratch: u8) -> Result<u8, Error> {
+        let place = self.place_of(address)?;
         if place.register == SPILLED {
-            let slot = self.spilled(place)?;
-            self.line(&format!("movq {slot}, {}", r(scratch, 8)));
-            return Ok(r(scratch, 8));
+            let slot = self.spilled(place, 8)?;
+            self.push(inst::Op::Mov, [Operand::register(scratch, 8), slot]);
+            return Ok(scratch);
         }
-        Ok(r(place.register, 8))
+        Ok(place.register)
     }
 
-    /// The memory operand of the object at the address the register `address` holds.
-    fn indirect(&mut self, address: VReg) -> Result<String, Error> {
+    /// The memory operand of the `width` bytes at the address the register `address`
+    /// holds.
+    fn indirect(&mut self, address: VReg, width: u64) -> Result<Operand, Error> {
         let base = self.base(address, regalloc::SCRATCH[0])?;
-        Ok(format!("({base})"))
+        Ok(Operand::at(base, 0, width))
     }
 
     /// The string constant `at` without its zero.
@@ -570,23 +521,66 @@ impl<'a, 'o> Emitter<'a, 'o> {
     /// Moves the register's value, `width` bytes wide, into the integer register `to`,
     /// unless it is there.
     fn move_into(&mut self, register: VReg, to: u8, width: u64) -> Result<(), Error> {
-        let place = self.place(register)?;
+        let place = self.place_of(register)?;
         if place.register == to {
             return Ok(());
         }
         let source = self.source(register, width)?;
-        self.line(&format!("mov{} {source}, {}", suffix(width), r(to, width)));
+        self.push(inst::Op::Mov, [Operand::register(to, width), source]);
         Ok(())
     }
 
     /// Moves the floating register's value into the floating register `to`.
     fn move_float_into(&mut self, register: VReg, to: u8, width: u64) -> Result<(), Error> {
-        let place = self.place(register)?;
+        let place = self.place_of(register)?;
         if place.register == to {
             return Ok(());
         }
-        let source = self.float_source(register)?;
-        self.line(&format!("{} {source}, {}", if width == 4 { "movss" } else { "movsd" }, floating(to)));
+        let source = self.float_source(register, width)?;
+        self.push(inst::Op::MoveF(inst::precision(width)), [Operand::float(to), source]);
+        Ok(())
+    }
+
+    /// Widens the value `from_w` bytes wide in the integer register `register` to
+    /// sixty-four bits as the type `ty` reads it: sign-extended, zero-extended, or by a
+    /// thirty-two-bit move of an unsigned value, which zero-extends the upper half.
+    fn widen(&mut self, ty: Type, register: u8, from_w: u64) {
+        let narrow = Operand::register(register, from_w);
+        let wide = Operand::register(register, 8);
+        if from_w == 4 {
+            self.push(
+                if signed(ty) { inst::Op::Movsx } else { inst::Op::Mov },
+                [if signed(ty) { wide } else { narrow }, narrow],
+            );
+        } else {
+            self.push(if signed(ty) { inst::Op::Movsx } else { inst::Op::Movzx }, [wide, narrow]);
+        }
+    }
+
+    /// Stores the value `to` holds, of the type `ty`, into the register's slot when the
+    /// register has no register of its own.
+    fn define(
+        &mut self,
+        register: VReg,
+        ty: Type,
+        compute: impl FnOnce(&mut Self, u8) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let place = self.place_of(register)?;
+        let floating_value = floating_type(ty);
+        let to = match place.register {
+            SPILLED if floating_value => regalloc::FLOAT_SCRATCH,
+            SPILLED => regalloc::SCRATCH[0],
+            register => register,
+        };
+        compute(self, to)?;
+        if place.register == SPILLED {
+            let slot = self.spilled(place, width(ty))?;
+            if floating_value {
+                self.push(inst::Op::MoveF(inst::precision(width(ty))), [slot, Operand::float(to)]);
+            } else {
+                self.push(inst::Op::Mov, [slot, Operand::register(to, width(ty))]);
+            }
+        }
         Ok(())
     }
 
@@ -600,57 +594,23 @@ impl<'a, 'o> Emitter<'a, 'o> {
         self.define(register, Type::pointer(NO_TYPE), compute)
     }
 
-    /// Computes the register `register`'s value, of the type `ty`, in the register
-    /// `compute` is given — the register's own when it has one, a scratch otherwise —
-    /// and stores it to its slot in that case.
-    fn define(
-        &mut self,
-        register: VReg,
-        ty: Type,
-        compute: impl FnOnce(&mut Self, u8) -> Result<(), Error>,
-    ) -> Result<(), Error> {
-        let place = self.place(register)?;
-        let floating_value = floating_type(ty);
-        let to = match place.register {
-            SPILLED if floating_value => regalloc::FLOAT_SCRATCH,
-            SPILLED => regalloc::SCRATCH[0],
-            register => register,
-        };
-        compute(self, to)?;
-        if place.register == SPILLED {
-            let slot = self.spilled(place)?;
-            if floating_value {
-                let mnemonic = if width(ty) == 4 { "movss" } else { "movsd" };
-                self.line(&format!("{mnemonic} {}, {slot}", floating(to)));
-            } else {
-                self.line(&format!("mov{} {}, {slot}", suffix(width(ty)), r(to, width(ty))));
-            }
-        }
-        Ok(())
-    }
-
     /// Emits the function.
     fn run(&mut self) -> Result<(), Error> {
         let function = (self.type_of)(self.function.ty);
         let returns = (self.type_of)(function.target);
         let memory_return =
             returns.kind != TypeKind::Void && Passing::of(returns, self.function.members, self.type_of).in_memory();
-        if self.function.global {
-            let text = format!("\t.globl {}\n\t.type {}, @function\n", self.function.name, self.function.name);
-            self.out.push_str(&text);
-        }
-        let text = format!("{}:\n\tpushq %rbp\n\tmovq %rsp, %rbp\n", self.function.name);
-        self.out.push_str(&text);
+        self.push(inst::Op::Push, [Operand::register(reg::RBP, 8)]);
+        self.push(inst::Op::Mov, [Operand::register(reg::RBP, 8), Operand::register(reg::RSP, 8)]);
         for index in 0..self.saved.len() {
-            let text = format!("pushq {}", r(self.saved[index], 8));
-            self.line(&text);
+            self.push(inst::Op::Push, [Operand::register(self.saved[index], 8)]);
         }
         // The stack is sixteen-byte aligned at every call: the bytes below the pushed
         // registers — the padding in the shift and the frame — make a multiple of
         // sixteen with them.
         let below = (self.shift - 8 * self.saved.len() as i64) as u64 + self.frame.size;
         if below != 0 {
-            self.line(&format!("subq ${below}, %rsp"));
+            self.push(inst::Op::Sub, [Operand::register(reg::RSP, 8), Operand::immediate(below as i64)]);
         }
         if function.count & VARIADIC != 0 {
             self.save_registers()?;
@@ -660,13 +620,12 @@ impl<'a, 'o> Emitter<'a, 'o> {
             let slot =
                 self.frame.slot(Key::ReturnPointer).ok_or(Error::Unsupported("a return in memory without its slot"))?;
             // The hidden pointer to the caller's place is the first argument.
-            self.line(&format!("movq %rdi, {}(%rbp)", self.at(slot)));
+            self.push(inst::Op::Mov, [Operand::at(reg::RBP, self.at(slot), 8), Operand::register(reg::RDI, 8)]);
         }
         let records = self.function.ir;
         for (at, &record) in records.iter().enumerate() {
             if record.op == Op::Label {
-                let text = format!("{}:\n", self.statement_label(record.label()));
-                self.out.push_str(&text);
+                self.place(self.statement_label(record.label()));
             } else {
                 self.instruction(record, at)?;
             }
@@ -681,18 +640,20 @@ impl<'a, 'o> Emitter<'a, 'o> {
         let slot =
             self.frame.slot(Key::RegisterSave).ok_or(Error::Unsupported("a variadic function without a save area"))?;
         let skip = self.mark();
-        self.line("testb %al, %al");
-        self.line(&format!("je {skip}"));
+        self.push(inst::Op::Test, [Operand::register(reg::RAX, 1), Operand::register(reg::RAX, 1)]);
+        self.code.push(Piece::Instruction(Inst::to(inst::Op::Jcc(Cond::Zero), skip)));
         for at in 0..8 {
-            let text =
-                format!("movaps {}, {}(%rbp)", floating(reg::XMM0 + at as u8), self.at(slot) + 48 + 16 * at as i64);
-            self.line(&text);
+            self.push(
+                inst::Op::MoveAligned,
+                [Operand::at(reg::RBP, self.at(slot) + 48 + 16 * at as i64, 16), Operand::float(reg::XMM0 + at as u8)],
+            );
         }
-        let text = format!("{skip}:\n");
-        self.out.push_str(&text);
+        self.place(skip);
         for (at, register) in ARGUMENTS.iter().enumerate() {
-            let text = format!("movq {}, {}(%rbp)", r(*register, 8), self.at(slot) + 8 * at as i64);
-            self.line(&text);
+            self.push(
+                inst::Op::Mov,
+                [Operand::at(reg::RBP, self.at(slot) + 8 * at as i64, 8), Operand::register(*register, 8)],
+            );
         }
         Ok(())
     }
@@ -714,24 +675,28 @@ impl<'a, 'o> Emitter<'a, 'o> {
                     for (eightbyte, class) in passing.classes.iter().enumerate() {
                         let offset = self.at(slot) + 8 * eightbyte as i64;
                         let size = (ty.size - 8 * eightbyte as u64).clamp(1, 8);
-                        let text = match class {
-                            Class::Integer => format!(
-                                "mov{} {}, {}(%rbp)",
-                                suffix(size),
-                                r(ARGUMENTS[integers + count_before(&passing, eightbyte, Class::Integer)], size),
-                                offset
+                        match class {
+                            Class::Integer => self.push(
+                                inst::Op::Mov,
+                                [
+                                    Operand::at(reg::RBP, offset, size),
+                                    Operand::register(
+                                        ARGUMENTS[integers + count_before(&passing, eightbyte, Class::Integer)],
+                                        size,
+                                    ),
+                                ],
                             ),
-                            Class::Sse => {
-                                format!(
-                                    "{} {}, {}(%rbp)",
-                                    if size == 4 { "movss" } else { "movsd" },
-                                    floating(FLOAT_ARGUMENTS[floats + count_before(&passing, eightbyte, Class::Sse)]),
-                                    offset
-                                )
-                            }
-                            Class::Memory => continue,
-                        };
-                        self.line(&text);
+                            Class::Sse => self.push(
+                                inst::Op::MoveF(inst::precision(size)),
+                                [
+                                    Operand::at(reg::RBP, offset, size),
+                                    Operand::float(
+                                        FLOAT_ARGUMENTS[floats + count_before(&passing, eightbyte, Class::Sse)],
+                                    ),
+                                ],
+                            ),
+                            Class::Memory => {}
+                        }
                     }
                 }
                 integers += needed_integers;
@@ -743,13 +708,20 @@ impl<'a, 'o> Emitter<'a, 'o> {
                 if let Some(slot) = slot {
                     for offset in (0..bytes).step_by(8) {
                         let size = (ty.size - offset).clamp(1, 8);
-                        self.line(&format!("mov{} {}(%rbp), {}", suffix(size), 16 + stack + offset, r(reg::R10, size)));
-                        self.line(&format!(
-                            "mov{} {}, {}(%rbp)",
-                            suffix(size),
-                            r(reg::R10, size),
-                            self.at(slot) + offset as i64
-                        ));
+                        self.push(
+                            inst::Op::Mov,
+                            [
+                                Operand::register(reg::R10, size),
+                                Operand::at(reg::RBP, (16 + stack + offset) as i64, size),
+                            ],
+                        );
+                        self.push(
+                            inst::Op::Mov,
+                            [
+                                Operand::at(reg::RBP, self.at(slot) + offset as i64, size),
+                                Operand::register(reg::R10, size),
+                            ],
+                        );
                     }
                 }
                 stack += bytes;
@@ -763,11 +735,20 @@ impl<'a, 'o> Emitter<'a, 'o> {
                 .frame
                 .slot(Key::RegisterSave)
                 .ok_or(Error::Unsupported("a variadic function without a save area"))?;
-            self.line(&format!("movl ${}, {}(%rbp)", 8 * integers, self.at(slot)));
-            self.line(&format!("movl ${}, {}(%rbp)", 48 + 16 * floats, self.at(slot) + 4));
-            self.line(&format!("movq ${}, {}(%rbp)", 16 + stack, self.at(slot) + 8));
-            self.line(&format!("leaq {}(%rbp), %rax", self.at(save)));
-            self.line(&format!("movq %rax, {}(%rbp)", self.at(slot) + 16));
+            self.push(
+                inst::Op::Mov,
+                [Operand::at(reg::RBP, self.at(slot), 4), Operand::immediate(8 * integers as i64)],
+            );
+            self.push(
+                inst::Op::Mov,
+                [Operand::at(reg::RBP, self.at(slot) + 4, 4), Operand::immediate(48 + 16 * floats as i64)],
+            );
+            // The overflow area is an address: the first argument the caller laid on
+            // the stack, past the return address and the saved frame pointer.
+            self.push(inst::Op::Lea, [Operand::register(reg::RAX, 8), Operand::at(reg::RBP, 16 + stack as i64, 8)]);
+            self.push(inst::Op::Mov, [Operand::at(reg::RBP, self.at(slot) + 8, 8), Operand::register(reg::RAX, 8)]);
+            self.push(inst::Op::Lea, [Operand::register(reg::RAX, 8), Operand::at(reg::RBP, self.at(save), 8)]);
+            self.push(inst::Op::Mov, [Operand::at(reg::RBP, self.at(slot) + 16, 8), Operand::register(reg::RAX, 8)]);
         }
         Ok(())
     }
@@ -779,15 +760,18 @@ impl<'a, 'o> Emitter<'a, 'o> {
             self.return_value(value)?;
         }
         if self.saved.is_empty() {
-            self.line("movq %rbp, %rsp");
+            self.push(inst::Op::Mov, [Operand::register(reg::RSP, 8), Operand::register(reg::RBP, 8)]);
         } else {
-            self.line(&format!("leaq -{}(%rbp), %rsp", 8 * self.saved.len()));
+            self.push(
+                inst::Op::Lea,
+                [Operand::register(reg::RSP, 8), Operand::at(reg::RBP, -(8 * self.saved.len() as i64), 8)],
+            );
         }
         for index in (0..self.saved.len()).rev() {
-            let text = format!("popq {}", r(self.saved[index], 8));
-            self.line(&text);
+            self.push(inst::Op::Pop, [Operand::register(self.saved[index], 8)]);
         }
-        self.out.push_str("\tpopq %rbp\n\tretq\n");
+        self.push(inst::Op::Pop, [Operand::register(reg::RBP, 8)]);
+        self.push(inst::Op::Ret, []);
         Ok(())
     }
 
@@ -806,8 +790,8 @@ impl<'a, 'o> Emitter<'a, 'o> {
                     .slot(Key::ReturnPointer)
                     .ok_or(Error::Unsupported("a return in memory without its slot"))?;
                 let base = self.source(value, 8)?;
-                self.copy_memory(format!("{}(%rbp)", self.at(slot)), base, returns.size)?;
-                self.line(&format!("movq {}(%rbp), %rax", self.at(slot)));
+                self.copy_memory(Operand::at(reg::RBP, self.at(slot), 8), base, returns.size)?;
+                self.push(inst::Op::Mov, [Operand::register(reg::RAX, 8), Operand::at(reg::RBP, self.at(slot), 8)]);
                 return Ok(());
             }
             let base = self.base(value, regalloc::SCRATCH[0])?;
@@ -815,55 +799,53 @@ impl<'a, 'o> Emitter<'a, 'o> {
             for (eightbyte, class) in passing.classes.iter().enumerate() {
                 let offset = 8 * eightbyte as u64;
                 let size = (returns.size - offset).clamp(1, 8);
-                let operand = if offset == 0 { format!("({base})") } else { format!("{offset}({base})") };
-                let text = match class {
+                let operand = Operand::at(base, offset as i64, size);
+                match class {
                     Class::Integer => {
-                        let text = format!("mov{} {operand}, {}", suffix(size), r(RETURNS[integers], size));
+                        self.push(inst::Op::Mov, [Operand::register(RETURNS[integers], size), operand]);
                         integers += 1;
-                        text
                     }
                     Class::Sse => {
-                        let text = format!(
-                            "{} {operand}, {}",
-                            if size == 4 { "movss" } else { "movsd" },
-                            floating(FLOAT_RETURNS[floats])
+                        self.push(
+                            inst::Op::MoveF(inst::precision(size)),
+                            [Operand::float(FLOAT_RETURNS[floats]), operand],
                         );
                         floats += 1;
-                        text
                     }
-                    Class::Memory => continue,
-                };
-                self.line(&text);
+                    Class::Memory => {}
+                }
             }
             return Ok(());
         }
         // A scalar: its value in the first register of its class.
         let w = width(returns);
         if floating_type(returns) {
-            let source = self.float_source(value)?;
-            let text = format!("{} {source}, {}", if w == 4 { "movss" } else { "movsd" }, floating(FLOAT_RETURNS[0]));
-            self.line(&text);
+            let source = self.float_source(value, w)?;
+            self.push(inst::Op::MoveF(inst::precision(w)), [Operand::float(FLOAT_RETURNS[0]), source]);
             return Ok(());
         }
         let source = self.source(value, w)?;
-        let text = if w == 8 || !signed(returns) && w == 4 {
-            format!("mov{suffix} {source}, {}", r(RETURNS[0], w), suffix = suffix(w))
+        if w == 8 || !signed(returns) && w == 4 {
+            self.push(inst::Op::Mov, [Operand::register(RETURNS[0], w), source]);
         } else {
             // Narrower values are extended as the type reads them, so that a caller
             // reading the whole register reads the value.
-            format!("{} {source}, {}", extending(w, signed(returns)), r(RETURNS[0], 8))
-        };
-        self.line(&text);
+            self.push(
+                if signed(returns) { inst::Op::Movsx } else { inst::Op::Movzx },
+                [Operand::register(RETURNS[0], 8), source],
+            );
+        }
         Ok(())
     }
 
     /// Copies `size` bytes from the object at the address the operand `from` holds to
     /// the object at the address the memory operand `to` holds, by the library's copy.
-    fn copy_memory(&mut self, to: String, from: String, size: u64) -> Result<(), Error> {
-        self.line(&format!("movq {from}, %rsi"));
-        self.line(&format!("movq {to}, %rdi"));
-        self.line(&format!("movq ${size}, %rdx"));
-        self.line("call memcpy@PLT");
+    fn copy_memory(&mut self, to: Operand, from: Operand, size: u64) -> Result<(), Error> {
+        self.push(inst::Op::Mov, [Operand::register(reg::RSI, 8), from]);
+        self.push(inst::Op::Mov, [Operand::register(reg::RDI, 8), to]);
+        self.push(inst::Op::Mov, [Operand::register(reg::RDX, 8), Operand::immediate(size as i64)]);
+        let copy = self.symbol("memcpy");
+        self.code.push(Piece::Instruction(Inst::call(copy)));
         Ok(())
     }
 
@@ -881,26 +863,30 @@ impl<'a, 'o> Emitter<'a, 'o> {
                 let (bits, w) = (record.bits, width(ty));
                 if floating_type(ty) {
                     self.define(record.a, ty, |this, to| {
-                        let scratch = r(regalloc::SCRATCH[0], w);
-                        this.line(&format!("mov{} ${bits}, {scratch}", suffix(w)));
-                        this.line(&format!("mov{} {scratch}, {}", if w == 4 { "d" } else { "q" }, floating(to)));
+                        let scratch = Operand::register(regalloc::SCRATCH[0], w);
+                        this.push(inst::Op::Mov, [scratch, Operand::immediate(bits as i64)]);
+                        this.push(inst::Op::IntToXmm, [Operand::float(to), scratch]);
                         Ok(())
                     })?;
                 } else {
                     self.define(record.a, ty, |this, to| {
-                        let name = r(to, w);
-                        let text = if w == 8 && bits > i32::MAX as u64 && bits <= u32::MAX as u64 {
+                        if w == 8 && bits > i32::MAX as u64 && bits <= u32::MAX as u64 {
                             // Thirty-two bits, zero-extended by a thirty-two-bit move.
-                            format!("movl ${bits}, {}", r(to, 4))
+                            this.push(
+                                inst::Op::Mov,
+                                [Operand::register(to, 4), Operand::immediate(bits as i32 as i64)],
+                            );
                         } else if w == 8 && bits > u32::MAX as u64 {
-                            format!("movabsq ${bits}, {name}")
+                            this.push(inst::Op::Movabs, [Operand::register(to, 8), Operand::immediate(bits as i64)]);
                         } else if w == 8 {
-                            format!("movq ${bits}, {name}")
+                            this.push(inst::Op::Mov, [Operand::register(to, 8), Operand::immediate(bits as i64)]);
                         } else {
                             let mask = (1u64 << (8 * w)) - 1;
-                            format!("mov{} ${}, {}", suffix(w), bits & mask, name)
-                        };
-                        this.line(&text);
+                            this.push(
+                                inst::Op::Mov,
+                                [Operand::register(to, w), Operand::immediate((bits & mask) as i64)],
+                            );
+                        }
                         Ok(())
                     })?;
                 }
@@ -920,32 +906,33 @@ impl<'a, 'o> Emitter<'a, 'o> {
             Op::Local | Op::Temp => {
                 let operand = self.frame_operand(record, at)?;
                 self.define_address(record.a, |this, to| {
-                    this.line(&format!("leaq {operand}, {}", r(to, 8)));
+                    this.push(inst::Op::Lea, [Operand::register(to, 8), operand]);
                     Ok(())
                 })?;
             }
             Op::Symbol => {
-                let symbol = self.symbol_of(record.bits)?;
-                if UNADDRESSED.contains(&symbol.name) {
+                let symbol = self.symbol_of(record.bits)?.name;
+                if UNADDRESSED.contains(&symbol) {
                     // The ABI's own functions have no address; the call that reads the
                     // register gives the statement its code.
                     return self.define_address(record.a, |this, to| {
-                        this.line(&format!("xorl {low}, {low}", low = r(to, 4)));
+                        let low = Operand::register(to, 4);
+                        this.push(inst::Op::Xor, [low, low]);
                         Ok(())
                     });
                 }
                 // Through the global offset table, which the linker turns back into a
                 // plain address where the unit defines the symbol: a position-independent
                 // object may address no other way an external function.
+                let index = self.symbol(symbol);
                 self.define_address(record.a, |this, to| {
-                    this.line(&format!("movq {}@GOTPCREL(%rip), {}", symbol.name, r(to, 8)));
+                    this.push(inst::Op::Mov, [Operand::register(to, 8), Operand::Got(index)]);
                     Ok(())
                 })?;
             }
             Op::String => {
-                let label = self.string_label(record.bits as u32);
                 self.define_address(record.a, |this, to| {
-                    this.line(&format!("leaq {label}(%rip), {}", r(to, 8)));
+                    this.push(inst::Op::Lea, [Operand::register(to, 8), Operand::String(record.bits as u32)]);
                     Ok(())
                 })?;
             }
@@ -977,26 +964,27 @@ impl<'a, 'o> Emitter<'a, 'o> {
             Op::Br => {
                 let w = width(self.type_of_register(record.a)?);
                 let source = self.source(record.a, w)?;
-                let (then, otherwise) =
-                    (self.statement_label(record.label()), self.statement_label(record.otherwise()));
-                self.line(&format!("cmp{} $0, {source}", suffix(w)));
-                self.line(&format!("je {otherwise}"));
-                self.line(&format!("jmp {then}"));
+                self.push(inst::Op::Cmp, [source, Operand::immediate(0)]);
+                self.code.push(Piece::Instruction(Inst::to(
+                    inst::Op::Jcc(Cond::Zero),
+                    self.statement_label(record.otherwise()),
+                )));
+                self.code.push(Piece::Instruction(Inst::to(inst::Op::Jmp, self.statement_label(record.label()))));
             }
             Op::Jmp => {
-                let label = self.statement_label(record.label());
-                self.line(&format!("jmp {label}"));
+                self.code.push(Piece::Instruction(Inst::to(inst::Op::Jmp, self.statement_label(record.label()))));
             }
             Op::Ret => return self.epilogue((record.a != NO_REG).then_some(record.a)),
             Op::Memcpy => {
                 // The library copies: the operands are the addresses, the size constant.
                 let from = self.source(record.b, 8)?;
-                self.line(&format!("movq {from}, %r10"));
+                self.push(inst::Op::Mov, [Operand::register(reg::R10, 8), from]);
                 let to = self.source(record.a, 8)?;
-                self.line(&format!("movq {to}, %rdi"));
-                self.line("movq %r10, %rsi");
-                self.line(&format!("movq ${}, %rdx", record.bits));
-                self.line("call memcpy@PLT");
+                self.push(inst::Op::Mov, [Operand::register(reg::RDI, 8), to]);
+                self.push(inst::Op::Mov, [Operand::register(reg::RSI, 8), Operand::register(reg::R10, 8)]);
+                self.push(inst::Op::Mov, [Operand::register(reg::RDX, 8), Operand::immediate(record.bits as i64)]);
+                let copy = self.symbol("memcpy");
+                self.code.push(Piece::Instruction(Inst::call(copy)));
             }
             Op::Alloca => {
                 // The scope's first alloca keeps the stack pointer for its frees.
@@ -1004,22 +992,21 @@ impl<'a, 'o> Emitter<'a, 'o> {
                 if self.saved_scopes.insert(scope)
                     && let Some(slot) = self.frame.slot(Key::Scope(scope))
                 {
-                    let text = format!("movq %rsp, {}(%rbp)", self.at(slot));
-                    self.line(&text);
+                    self.push(inst::Op::Mov, [Operand::at(reg::RBP, self.at(slot), 8), Operand::register(reg::RSP, 8)]);
                 }
                 self.define_address(record.a, |this, to| {
                     this.move_into(record.b, to, 8)?;
-                    let name = r(to, 8);
-                    this.line(&format!("addq $15, {name}"));
-                    this.line(&format!("andq $-16, {name}"));
-                    this.line(&format!("subq {name}, %rsp"));
-                    this.line(&format!("movq %rsp, {name}"));
+                    let name = Operand::register(to, 8);
+                    this.push(inst::Op::Add, [name, Operand::immediate(15)]);
+                    this.push(inst::Op::And, [name, Operand::immediate(-16)]);
+                    this.push(inst::Op::Sub, [Operand::register(reg::RSP, 8), name]);
+                    this.push(inst::Op::Mov, [name, Operand::register(reg::RSP, 8)]);
                     Ok(())
                 })?;
             }
             Op::Free => {
                 if let Some(slot) = self.frame.slot(Key::Scope(record.bits)) {
-                    self.line(&format!("movq {}(%rbp), %rsp", self.at(slot)));
+                    self.push(inst::Op::Mov, [Operand::register(reg::RSP, 8), Operand::at(reg::RBP, self.at(slot), 8)]);
                 }
             }
             Op::Call => self.call(record)?,
@@ -1030,43 +1017,46 @@ impl<'a, 'o> Emitter<'a, 'o> {
     }
 
     /// Loads the value of the type `ty` at the address the register `from` holds into
-    /// the register `to`, extended as the type reads it.
+    /// the register `to`, extended as the type reads it. An address kept in a slot is
+    /// read into a scratch first: the assembler takes no address within an address.
     fn load(&mut self, from: VReg, to: u8, ty: Type) -> Result<(), Error> {
-        let address = self.source(from, 8)?;
+        let base = self.base(from, regalloc::SCRATCH[0])?;
         let w = width(ty);
-        let text = if floating_type(ty) {
-            format!("{} ({address}), {}", if w == 4 { "movss" } else { "movsd" }, floating(to))
+        if floating_type(ty) {
+            self.push(inst::Op::MoveF(inst::precision(w)), [Operand::float(to), Operand::at(base, 0, w)]);
         } else if address_type(ty) || w == 8 {
-            format!("movq ({address}), {}", r(to, 8))
+            self.push(inst::Op::Mov, [Operand::register(to, 8), Operand::at(base, 0, 8)]);
         } else if w == 4 {
-            format!("movl ({address}), {}", r(to, 4))
+            self.push(inst::Op::Mov, [Operand::register(to, 4), Operand::at(base, 0, 4)]);
         } else {
-            format!("{} ({address}), {}", extending(w, signed(ty)), r(to, 8))
-        };
-        self.line(&text);
+            self.push(
+                if signed(ty) { inst::Op::Movsx } else { inst::Op::Movzx },
+                [Operand::register(to, 8), Operand::at(base, 0, w)],
+            );
+        }
         Ok(())
     }
 
     /// Stores the register `value`'s value of the type `ty` at the address the register
     /// `address` holds.
     fn store(&mut self, value: VReg, address: VReg, ty: Type) -> Result<(), Error> {
-        let target = self.source(address, 8)?;
         let w = width(ty);
+        let target = self.base(address, regalloc::SCRATCH[0])?;
+        let target = Operand::at(target, 0, w);
         if floating_type(ty) {
-            let mnemonic = if w == 4 { "movss" } else { "movsd" };
-            let place = self.place(value)?;
+            let place = self.place_of(value)?;
             let source = if place.register == SPILLED {
-                let slot = self.spilled(place)?;
-                let scratch = floating(regalloc::FLOAT_SCRATCH);
-                self.line(&format!("{mnemonic} {slot}, {scratch}"));
+                let slot = self.spilled(place, w)?;
+                let scratch = Operand::float(regalloc::FLOAT_SCRATCH);
+                self.push(inst::Op::MoveF(inst::precision(w)), [scratch, slot]);
                 scratch
             } else {
-                floating(place.register)
+                Operand::float(place.register)
             };
-            self.line(&format!("{mnemonic} {source}, ({target})"));
+            self.push(inst::Op::MoveF(inst::precision(w)), [target, source]);
         } else {
             let source = self.source(value, w)?;
-            self.line(&format!("mov{} {source}, ({target})", suffix(w)));
+            self.push(inst::Op::Mov, [target, source]);
         }
         Ok(())
     }
@@ -1081,43 +1071,46 @@ impl<'a, 'o> Emitter<'a, 'o> {
             Binary::Div | Binary::Rem => self.divide(record, w, signed),
             Binary::Shl | Binary::Shr => {
                 let (from, count) = (record.b, record.c);
-                let (count_at, count_w) = (self.place(count)?, width(self.type_of_register(count)?));
+                let (count_at, count_w) = (self.place_of(count)?, width(self.type_of_register(count)?));
                 // The count is in `%rcx`; a result bound for `%rcx` is computed in the
                 // other scratch and moved.
-                let bound = self.place(record.a)?.register == reg::RCX;
+                let bound = self.place_of(record.a)?.register == reg::RCX;
                 self.define(record.a, ty, |this, to| {
                     let to = if bound { regalloc::SCRATCH[1] } else { to };
                     this.move_into(from, to, w)?;
                     if count_at.register != reg::RCX {
                         this.move_into(count, reg::RCX, count_w)?;
                     }
-                    let mnemonic = match op {
-                        Binary::Shl => "sal",
-                        Binary::Shr if signed => "sar",
-                        _ => "shr",
-                    };
-                    this.line(&format!("{mnemonic} %cl, {}", r(to, w)));
+                    let name = Operand::register(to, w);
+                    this.push(
+                        match op {
+                            Binary::Shl => inst::Op::Shl,
+                            Binary::Shr if signed => inst::Op::Sar,
+                            _ => inst::Op::Shr,
+                        },
+                        [name, Operand::register(reg::RCX, 1)],
+                    );
                     if bound {
-                        this.line(&format!("mov{} {}, {}", suffix(w), r(to, w), r(reg::RCX, w)));
+                        this.push(inst::Op::Mov, [Operand::register(reg::RCX, w), name]);
                     }
                     Ok(())
                 })
             }
             _ => {
                 let (from, other) = (record.b, record.c);
-                let mnemonic = match op {
-                    Binary::Add => "add",
-                    Binary::Sub => "sub",
-                    Binary::Mul => "imul",
-                    Binary::BitAnd => "and",
-                    Binary::BitOr => "or",
-                    Binary::BitXor => "xor",
+                let op = match op {
+                    Binary::Add => inst::Op::Add,
+                    Binary::Sub => inst::Op::Sub,
+                    Binary::Mul => inst::Op::Imul,
+                    Binary::BitAnd => inst::Op::And,
+                    Binary::BitOr => inst::Op::Or,
+                    Binary::BitXor => inst::Op::Xor,
                     _ => return Err(Error::Unsupported("an operation as an integer instruction")),
                 };
                 self.define(record.a, ty, |this, to| {
                     this.move_into(from, to, w)?;
                     let source = this.source(other, w)?;
-                    this.line(&format!("{mnemonic}{suffix} {source}, {}", r(to, w), suffix = suffix(w)));
+                    this.push(op, [Operand::register(to, w), source]);
                     Ok(())
                 })
             }
@@ -1132,59 +1125,54 @@ impl<'a, 'o> Emitter<'a, 'o> {
         let changes =
             |place: Place| place.register != SPILLED && (place.register == reg::RAX || place.register == reg::RDX);
         let mut from = self.source(record.b, w)?;
-        if changes(self.place(record.b)?) {
-            let scratch = r(regalloc::SCRATCH[0], w);
-            self.line(&format!("mov{} {from}, {scratch}", suffix(w)));
+        if changes(self.place_of(record.b)?) {
+            let scratch = Operand::register(regalloc::SCRATCH[0], w);
+            self.push(inst::Op::Mov, [scratch, from]);
             from = scratch;
         }
         let mut by = self.source(record.c, w)?;
-        if changes(self.place(record.c)?) {
-            let scratch = r(regalloc::SCRATCH[1], w);
-            self.line(&format!("mov{} {by}, {scratch}", suffix(w)));
+        if changes(self.place_of(record.c)?) {
+            let scratch = Operand::register(regalloc::SCRATCH[1], w);
+            self.push(inst::Op::Mov, [scratch, by]);
             by = scratch;
         }
-        let (to, extended, divide) = match (w == 8, signed) {
-            (true, true) => ("%rax", "cqto", "idivq"),
-            (true, false) => ("%rax", "xorl %edx, %edx", "divq"),
-            (false, true) => ("%eax", "cltd", "idivl"),
-            (false, false) => ("%eax", "xorl %edx, %edx", "divl"),
-        };
-        self.line(&format!("mov{} {from}, {to}", suffix(w)));
-        self.line(extended);
-        self.line(&format!("{divide} {by}"));
-        let result = if quotient { reg::RAX } else { reg::RDX };
-        let place = self.place(record.a)?;
-        let from = r(result, w);
-        let text = if place.register == SPILLED {
-            let slot = self.spilled(place)?;
-            format!("mov{} {from}, {slot}", suffix(w))
+        let (to, wide) =
+            if w == 8 { (Operand::register(reg::RAX, 8), true) } else { (Operand::register(reg::RAX, 4), false) };
+        self.push(inst::Op::Mov, [to, from]);
+        if signed {
+            self.push(if wide { inst::Op::Cqo } else { inst::Op::Cdq }, []);
         } else {
-            format!("mov{} {from}, {}", suffix(w), r(place.register, w))
-        };
-        self.line(&text);
+            let edx = Operand::register(reg::RDX, 4);
+            self.push(inst::Op::Xor, [edx, edx]);
+        }
+        self.push(if signed { inst::Op::Idiv } else { inst::Op::Div }, [by]);
+        let result = if quotient { reg::RAX } else { reg::RDX };
+        let place = self.place_of(record.a)?;
+        let from = Operand::register(result, w);
+        if place.register == SPILLED {
+            let slot = self.spilled(place, w)?;
+            self.push(inst::Op::Mov, [slot, from]);
+        } else {
+            self.push(inst::Op::Mov, [Operand::register(place.register, w), from]);
+        }
         Ok(())
     }
 
     /// A floating operation `a = b op c`.
     fn float_binary(&mut self, record: Ir) -> Result<(), Error> {
         let ty = (self.type_of)(record.ty);
-        let single = ty.kind == TypeKind::Float;
-        let mnemonic = match (record.operation(), single) {
-            (Some(Binary::Add), true) => "addss",
-            (Some(Binary::Add), false) => "addsd",
-            (Some(Binary::Sub), true) => "subss",
-            (Some(Binary::Sub), false) => "subsd",
-            (Some(Binary::Mul), true) => "mulss",
-            (Some(Binary::Mul), false) => "mulsd",
-            (Some(Binary::Div), true) => "divss",
-            (Some(Binary::Div), false) => "divsd",
+        let op = match record.operation() {
+            Some(Binary::Add) => inst::Op::AddF(inst::precision(width(ty))),
+            Some(Binary::Sub) => inst::Op::SubF(inst::precision(width(ty))),
+            Some(Binary::Mul) => inst::Op::MulF(inst::precision(width(ty))),
+            Some(Binary::Div) => inst::Op::DivF(inst::precision(width(ty))),
             _ => return Err(Error::Unsupported("an operation as a floating instruction")),
         };
         let (from, other) = (record.b, record.c);
         self.define(record.a, ty, |this, to| {
             this.move_float_into(from, to, width(ty))?;
-            let source = this.float_source(other)?;
-            this.line(&format!("{mnemonic} {source}, {}", floating(to)));
+            let source = this.float_source(other, width(ty))?;
+            this.push(op, [Operand::float(to), source]);
             Ok(())
         })
     }
@@ -1202,51 +1190,61 @@ impl<'a, 'o> Emitter<'a, 'o> {
                 Binary::Less | Binary::LessEq => (record.c, record.b),
                 _ => (record.b, record.c),
             };
-            let place = self.place(record.a)?;
+            let place = self.place_of(record.a)?;
             let to = match place.register {
                 SPILLED => regalloc::SCRATCH[0],
                 register => register,
             };
-            self.move_float_into(first, regalloc::FLOAT_SCRATCH, width(left))?;
-            let second = self.float_source(second)?;
-            self.line(&format!(
-                "{} {second}, {}",
-                if left.kind == TypeKind::Float { "comiss" } else { "comisd" },
-                floating(regalloc::FLOAT_SCRATCH)
-            ));
-            let (low, other) = (r(to, 1), r(regalloc::SCRATCH[1], 1));
-            match op {
-                Binary::Less | Binary::Greater => self.line(&format!("seta {low}")),
-                Binary::LessEq | Binary::GreaterEq => self.line(&format!("setae {low}")),
-                Binary::Eq => {
-                    self.line(&format!("sete {low}"));
-                    self.line(&format!("setnp {other}"));
-                    self.line(&format!("andb {other}, {low}"));
-                }
-                Binary::NotEq => {
-                    self.line(&format!("setne {low}"));
-                    self.line(&format!("setp {other}"));
-                    self.line(&format!("orb {other}, {low}"));
-                }
+            let w = width(left);
+            self.move_float_into(first, regalloc::FLOAT_SCRATCH, w)?;
+            let second = self.float_source(second, w)?;
+            self.push(
+                inst::Op::CompareF { ordered: true, precision: inst::precision(w) },
+                [Operand::float(regalloc::FLOAT_SCRATCH), second],
+            );
+            let low = Operand::register(to, 1);
+            let other = Operand::register(regalloc::SCRATCH[1], 1);
+            let (set, other_set, join) = match op {
+                Binary::Less | Binary::Greater => (Cond::Above, None, None),
+                Binary::LessEq | Binary::GreaterEq => (Cond::NoCarry, None, None),
+                Binary::Eq => (Cond::Zero, Some(Cond::ParityOdd), Some(inst::Op::And)),
+                Binary::NotEq => (Cond::NotZero, Some(Cond::ParityEven), Some(inst::Op::Or)),
                 _ => return Err(Error::Unsupported("a comparison")),
+            };
+            self.push(inst::Op::Setcc(set), [low]);
+            if let (Some(other_set), Some(join)) = (other_set, join) {
+                self.push(inst::Op::Setcc(other_set), [other]);
+                self.push(join, [low, other]);
             }
-            self.line(&format!("movzbl {low}, {}", r(to, 4)));
+            self.push(inst::Op::Movzx, [Operand::register(to, 4), low]);
             if place.register == SPILLED {
-                let slot = self.spilled(place)?;
-                self.line(&format!("movl {}, {slot}", r(to, 4)));
+                let slot = self.spilled(place, 4)?;
+                self.push(inst::Op::Mov, [slot, Operand::register(to, 4)]);
             }
             return Ok(());
         }
         let signed = signed(left) && !address_type(left);
         let w = width(left);
+        let cond = match (op, signed) {
+            (Binary::Less, true) => Cond::Less,
+            (Binary::Less, false) => Cond::Carry,
+            (Binary::Greater, true) => Cond::Greater,
+            (Binary::Greater, false) => Cond::Above,
+            (Binary::LessEq, true) => Cond::LessOrEqual,
+            (Binary::LessEq, false) => Cond::CarryOrZero,
+            (Binary::GreaterEq, true) => Cond::GreaterOrEqual,
+            (Binary::GreaterEq, false) => Cond::NoCarry,
+            (Binary::Eq, _) => Cond::Zero,
+            (Binary::NotEq, _) => Cond::NotZero,
+            _ => return Err(Error::Unsupported("a comparison")),
+        };
         self.define(record.a, result, |this, to| {
             this.move_into(record.b, to, w)?;
             let source = this.source(record.c, w)?;
-            let name = r(to, w);
-            this.line(&format!("cmp{} {source}, {name}", suffix(w)));
-            let low = r(to, 1);
-            this.line(&format!("set{} {low}", condition(op, signed)));
-            this.line(&format!("movzbl {low}, {}", r(to, 4)));
+            this.push(inst::Op::Cmp, [Operand::register(to, w), source]);
+            let low = Operand::register(to, 1);
+            this.push(inst::Op::Setcc(cond), [low]);
+            this.push(inst::Op::Movzx, [Operand::register(to, 4), low]);
             Ok(())
         })
     }
@@ -1266,32 +1264,33 @@ impl<'a, 'o> Emitter<'a, 'o> {
             (Unary::Minus, true) => self.define(record.a, ty, |this, to| {
                 this.move_float_into(from, to, w)?;
                 // The sign bit alone, made without a constant: all ones shifted.
-                let scratch = floating(regalloc::FLOAT_SCRATCH);
-                this.line(&format!("pcmpeqd {scratch}, {scratch}"));
-                this.line(&format!("pslld $31, {scratch}"));
+                let scratch = Operand::float(regalloc::FLOAT_SCRATCH);
+                let precision = inst::precision(w);
+                this.push(inst::Op::AllOnes, [scratch, scratch]);
+                this.push(inst::Op::ShiftLeftD, [scratch, Operand::immediate(31)]);
                 if w == 8 {
-                    this.line(&format!("psllq $32, {scratch}"));
+                    this.push(inst::Op::ShiftLeftQ, [scratch, Operand::immediate(32)]);
                 }
-                this.line(&format!("xorps {scratch}, {}", floating(to)));
+                this.push(inst::Op::XorF(precision), [Operand::float(to), scratch]);
                 Ok(())
             }),
             (Unary::Minus, false) => self.define(record.a, ty, |this, to| {
                 this.move_into(from, to, w)?;
-                this.line(&format!("neg{} {}", suffix(w), r(to, w)));
+                this.push(inst::Op::Neg, [Operand::register(to, w)]);
                 Ok(())
             }),
             (Unary::BitNot, _) => self.define(record.a, ty, |this, to| {
                 this.move_into(from, to, w)?;
-                this.line(&format!("not{} {}", suffix(w), r(to, w)));
+                this.push(inst::Op::Not, [Operand::register(to, w)]);
                 Ok(())
             }),
             (Unary::Not, _) => self.define(record.a, ty, |this, to| {
                 this.move_into(from, to, w)?;
-                let name = r(to, w);
-                this.line(&format!("cmp{} $0, {name}", suffix(w)));
-                let low = r(to, 1);
-                this.line(&format!("sete {low}"));
-                this.line(&format!("movzbl {low}, {}", r(to, 4)));
+                let name = Operand::register(to, w);
+                let low = Operand::register(to, 1);
+                this.push(inst::Op::Cmp, [name, Operand::immediate(0)]);
+                this.push(inst::Op::Setcc(Cond::Zero), [low]);
+                this.push(inst::Op::Movzx, [Operand::register(to, 4), low]);
                 Ok(())
             }),
             _ => Err(Error::Unsupported("an operation as a unary instruction")),
@@ -1308,46 +1307,44 @@ impl<'a, 'o> Emitter<'a, 'o> {
         match (floating_type(from), floating_type(to)) {
             (false, false) if to.kind == TypeKind::Bool => self.define(record.a, to, |this, target| {
                 this.move_into(source, target, from_w)?;
-                let name = r(target, from_w);
-                this.line(&format!("cmp{} $0, {name}", suffix(from_w)));
-                let low = r(target, 1);
-                this.line(&format!("setne {low}"));
-                this.line(&format!("movzbl {low}, {}", r(target, 4)));
+                let name = Operand::register(target, from_w);
+                let low = Operand::register(target, 1);
+                this.push(inst::Op::Cmp, [name, Operand::immediate(0)]);
+                this.push(inst::Op::Setcc(Cond::NotZero), [low]);
+                this.push(inst::Op::Movzx, [Operand::register(target, 4), low]);
                 Ok(())
             }),
             (false, false) => self.define(record.a, to, |this, target| {
                 this.move_into(source, target, from_w)?;
                 if to_w > from_w && from_w < 8 {
                     // Narrower to wider: extended as the source type reads it.
-                    let (narrow, wide) = (r(target, from_w), r(target, 8));
-                    this.line(&format!("{} {narrow}, {wide}", extending(from_w, signed(from))));
+                    this.widen(from, target, from_w);
                 }
                 Ok(())
             }),
             (true, false) if to.kind == TypeKind::Bool => self.define(record.a, to, |this, target| {
                 this.move_float_into(source, regalloc::FLOAT_SCRATCH, from_w)?;
-                let scratch = floating(regalloc::FLOAT_SCRATCH);
-                let single = from_w == 4;
+                let scratch = Operand::float(regalloc::FLOAT_SCRATCH);
+                let precision = inst::precision(from_w);
                 // Zero compared with the value: not equal, or unordered, is true.
-                this.line(&format!("{} {scratch}, {scratch}", if single { "xorps" } else { "xorpd" }));
-                this.line(&format!("{} {scratch}, {scratch}", if single { "ucomiss" } else { "ucomisd" }));
-                let (low, other) = (r(target, 1), r(regalloc::SCRATCH[1], 1));
-                this.line(&format!("setne {low}"));
-                this.line(&format!("setp {other}"));
-                this.line(&format!("orb {other}, {low}"));
-                this.line(&format!("movzbl {low}, {}", r(target, 4)));
+                this.push(inst::Op::XorF(precision), [scratch, scratch]);
+                this.push(inst::Op::CompareF { ordered: false, precision }, [scratch, scratch]);
+                let low = Operand::register(target, 1);
+                let other = Operand::register(regalloc::SCRATCH[1], 1);
+                this.push(inst::Op::Setcc(Cond::NotZero), [low]);
+                this.push(inst::Op::Setcc(Cond::ParityEven), [other]);
+                this.push(inst::Op::Or, [low, other]);
+                this.push(inst::Op::Movzx, [Operand::register(target, 4), low]);
                 Ok(())
             }),
             (true, false) => self.define(record.a, to, |this, target| {
                 // Truncated toward zero, as a floating value converts to an integer.
                 this.move_float_into(source, regalloc::FLOAT_SCRATCH, from_w)?;
-                let scratch = floating(regalloc::FLOAT_SCRATCH);
+                let scratch = Operand::float(regalloc::FLOAT_SCRATCH);
                 // To sixty-four bits whatever the integer's width: the value is in the low bytes.
-                let mnemonic = if from_w == 4 { "cvttss2siq" } else { "cvttsd2siq" };
-                this.line(&format!("{mnemonic} {scratch}, {}", r(target, 8)));
+                this.push(inst::Op::FloatToInt(inst::precision(from_w)), [Operand::register(target, 8), scratch]);
                 if to_w < 4 {
-                    let (narrow, wide) = (r(target, to_w), r(target, 8));
-                    this.line(&format!("{} {narrow}, {wide}", extending(to_w, signed(to))));
+                    this.widen(to, target, to_w);
                 }
                 Ok(())
             }),
@@ -1356,49 +1353,54 @@ impl<'a, 'o> Emitter<'a, 'o> {
                     // An unsigned sixty-four-bit integer to floating, in halves, as no
                     // instruction converts it whole.
                     this.move_into(source, regalloc::SCRATCH[0], 8)?;
-                    let low = r(regalloc::SCRATCH[0], 8);
-                    let low_d = r(regalloc::SCRATCH[0], 4);
-                    let high = r(regalloc::SCRATCH[1], 8);
-                    let (convert, add) = if to_w == 4 { ("cvtsi2ss", "addss") } else { ("cvtsi2sd", "addsd") };
+                    let low = Operand::register(regalloc::SCRATCH[0], 8);
+                    let low_d = Operand::register(regalloc::SCRATCH[0], 4);
+                    let high = Operand::register(regalloc::SCRATCH[1], 8);
+                    let precision = inst::precision(to_w);
                     let (negative, done) = (this.mark(), this.mark());
-                    let name = floating(target);
-                    this.line(&format!("testq {low}, {low}"));
-                    this.line(&format!("js {negative}"));
-                    this.line(&format!("{convert} {low}, {name}"));
-                    this.line(&format!("jmp {done}"));
-                    this.out.push_str(&format!("{negative}:\n"));
-                    this.line(&format!("movq {low}, {high}"));
-                    this.line(&format!("andl $1, {low_d}"));
-                    this.line(&format!("shrq $1, {high}"));
-                    this.line(&format!("orq {low}, {high}"));
-                    this.line(&format!("{convert} {high}, {name}"));
-                    this.line(&format!("{add} {name}, {name}"));
-                    this.out.push_str(&format!("{done}:\n"));
+                    let name = Operand::float(target);
+                    this.push(inst::Op::Test, [low, low]);
+                    this.code.push(Piece::Instruction(Inst::to(inst::Op::Jcc(Cond::Sign), negative)));
+                    this.push(inst::Op::IntToFloat(precision), [name, low]);
+                    this.code.push(Piece::Instruction(Inst::to(inst::Op::Jmp, done)));
+                    this.place(negative);
+                    this.push(inst::Op::Mov, [high, low]);
+                    this.push(inst::Op::And, [low_d, Operand::immediate(1)]);
+                    this.push(inst::Op::Shr, [high, Operand::immediate(1)]);
+                    this.push(inst::Op::Or, [high, low]);
+                    this.push(inst::Op::IntToFloat(precision), [name, high]);
+                    this.push(
+                        match precision {
+                            Precision::Single => inst::Op::AddF(Precision::Single),
+                            Precision::Double => inst::Op::AddF(Precision::Double),
+                        },
+                        [name, name],
+                    );
+                    this.place(done);
                     Ok(())
                 })
             }
             (false, true) => self.define(record.a, to, |this, target| {
-                let name = floating(target);
-                let convert = if to_w == 4 { "cvtsi2ss" } else { "cvtsi2sd" };
+                let name = Operand::float(target);
+                let convert = inst::Op::IntToFloat(inst::precision(to_w));
                 if from_w == 4 && signed(from) {
                     // A signed thirty-two-bit integer: the instruction converts it whole.
                     this.move_into(source, regalloc::SCRATCH[0], 4)?;
-                    this.line(&format!("{convert} {}, {name}", r(regalloc::SCRATCH[0], 4)));
+                    this.push(convert, [name, Operand::register(regalloc::SCRATCH[0], 4)]);
                 } else {
                     // Otherwise extended to sixty-four bits as its type reads it.
                     this.move_into(source, regalloc::SCRATCH[0], from_w)?;
                     if from_w < 4 {
-                        let (narrow, wide) = (r(regalloc::SCRATCH[0], from_w), r(regalloc::SCRATCH[0], 8));
-                        this.line(&format!("{} {narrow}, {wide}", extending(from_w, signed(from))));
+                        this.widen(from, regalloc::SCRATCH[0], from_w);
                     }
-                    this.line(&format!("{convert} {}, {name}", r(regalloc::SCRATCH[0], 8)));
+                    this.push(convert, [name, Operand::register(regalloc::SCRATCH[0], 8)]);
                 }
                 Ok(())
             }),
             (true, true) => self.define(record.a, to, |this, target| {
                 this.move_float_into(source, target, from_w)?;
-                let name = floating(target);
-                this.line(&format!("{} {name}, {name}", if to_w == 4 { "cvtsd2ss" } else { "cvtss2sd" }));
+                let name = Operand::float(target);
+                this.push(inst::Op::Convert(inst::precision(to_w)), [name, name]);
                 Ok(())
             }),
         }
@@ -1434,7 +1436,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
         if memory_return && !aggregate {
             return Err(Error::Unsupported("a value returned in memory that a register holds"));
         }
-        let result_place = self.place(record.a)?;
+        let result_place = self.place_of(record.a)?;
         let result_slot = if aggregate { Some(self.temporary(record.a)?) } else { None };
         // Each argument's type, how it passes, whether in registers, its place on the
         // stack, and the first register of each kind it takes.
@@ -1461,7 +1463,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
         }
         let stack = stack.div_ceil(16) * 16;
         if stack != 0 {
-            self.line(&format!("subq ${stack}, %rsp"));
+            self.push(inst::Op::Sub, [Operand::register(reg::RSP, 8), Operand::immediate(stack as i64)]);
         }
         // The arguments in memory: a value written, an object copied, to the stack area
         // at its offset.
@@ -1470,22 +1472,27 @@ impl<'a, 'o> Emitter<'a, 'o> {
                 continue;
             }
             if held_in_memory(*ty) {
-                let base = self.base(*value, reg::R11)?;
+                let base = self.base(*value, reg::R10)?;
                 for offset in (0..ty.size.div_ceil(8) * 8).step_by(8) {
                     let size = (ty.size - offset).clamp(1, 8);
-                    let operand = if offset == 0 { format!("({base})") } else { format!("{offset}({base})") };
-                    self.line(&format!("mov{} {operand}, {}", suffix(size), r(reg::R11, size)));
-                    self.line(&format!("mov{} {}, {}(%rsp)", suffix(size), r(reg::R11, size), at + offset));
+                    self.push(
+                        inst::Op::Mov,
+                        [Operand::register(reg::R11, size), Operand::at(base, offset as i64, size)],
+                    );
+                    self.push(
+                        inst::Op::Mov,
+                        [Operand::at(reg::RSP, (at + offset) as i64, size), Operand::register(reg::R11, size)],
+                    );
                 }
+            } else if floating_type(*ty) {
+                let source = self.float_source(*value, width(*ty))?;
+                self.push(
+                    inst::Op::MoveF(inst::precision(width(*ty))),
+                    [Operand::at(reg::RSP, *at as i64, width(*ty)), source],
+                );
             } else {
-                let text = if floating_type(*ty) {
-                    let source = self.float_source(*value)?;
-                    format!("{} {source}, {}(%rsp)", if width(*ty) == 4 { "movss" } else { "movsd" }, at)
-                } else {
-                    let source = self.source(*value, width(*ty))?;
-                    format!("mov{} {source}, {}(%rsp)", suffix(width(*ty)), at)
-                };
-                self.line(&text);
+                let source = self.source(*value, width(*ty))?;
+                self.push(inst::Op::Mov, [Operand::at(reg::RSP, *at as i64, width(*ty)), source]);
             }
         }
         // The registers the arguments are loaded into.
@@ -1516,18 +1523,21 @@ impl<'a, 'o> Emitter<'a, 'o> {
             if !in_registers {
                 continue;
             }
-            let place = self.place(*value)?;
+            let place = self.place_of(*value)?;
             if place.register != SPILLED && targets.iter().any(|(.., register)| *register == place.register) {
-                let source =
-                    if reg::is_floating(place.register) { self.float_source(*value)? } else { self.source(*value, 8)? };
-                self.line(&format!("movq {source}, {}(%rbp)", self.at(staging) + 8 * index as i64));
+                let source = if reg::is_floating(place.register) {
+                    self.float_source(*value, 8)?
+                } else {
+                    self.source(*value, 8)?
+                };
+                self.push(inst::Op::Mov, [Operand::at(reg::RBP, self.at(staging) + 8 * index as i64, 8), source]);
                 staged[index] = true;
             }
         }
         let hidden = self.at(staging) + staging.size as i64 - 8;
         if memory_return {
             let pointer = self.source(record.a, 8)?;
-            self.line(&format!("movq {pointer}, {hidden}(%rbp)"));
+            self.push(inst::Op::Mov, [Operand::at(reg::RBP, hidden, 8), pointer]);
         }
         for (index, eightbyte, size, register) in targets {
             let (ty, value) = (plan[index].0, values[index]);
@@ -1535,37 +1545,39 @@ impl<'a, 'o> Emitter<'a, 'o> {
                 // The object's address: staged in the frame, or in its register or slot.
                 if staged[index] {
                     let at = self.at(staging) + 8 * index as i64;
-                    self.line(&format!("movq {at}(%rbp), %r11"));
+                    self.push(inst::Op::Mov, [Operand::register(reg::R11, 8), Operand::at(reg::RBP, at, 8)]);
                 }
-                let base = if staged[index] { r(reg::R11, 8) } else { self.base(value, reg::R11)? };
-                if eightbyte == 0 { format!("({base})") } else { format!("{}({base})", 8 * eightbyte) }
+                let base = if staged[index] { reg::R11 } else { self.base(value, reg::R11)? };
+                Operand::at(base, (8 * eightbyte) as i64, 8)
             } else if staged[index] {
-                format!("{}(%rbp)", self.at(staging) + 8 * index as i64)
+                Operand::at(reg::RBP, self.at(staging) + 8 * index as i64, 8)
             } else if floating_type(ty) {
-                self.float_source(value)?
+                self.float_source(value, width(ty))?
             } else {
                 self.source(value, width(ty))?
             };
-            let text = if reg::is_floating(register) {
-                format!("{} {source}, {}", if size == 4 { "movss" } else { "movsd" }, floating(register))
+            if reg::is_floating(register) {
+                self.push(inst::Op::MoveF(inst::precision(size)), [Operand::float(register), source]);
             } else {
-                format!("mov{} {source}, {}", suffix(size), r(register, size))
-            };
-            self.line(&text);
+                self.push(inst::Op::Mov, [Operand::register(register, size), source]);
+            }
         }
         if memory_return {
-            self.line(&format!("movq {hidden}(%rbp), %rdi"));
+            self.push(inst::Op::Mov, [Operand::register(reg::RDI, 8), Operand::at(reg::RBP, hidden, 8)]);
         }
         // A variadic callee reads the number of floating registers used from `%al`.
         if record.bits != 0 {
-            self.line(&format!("movl ${floats}, %eax"));
+            self.push(inst::Op::Mov, [Operand::register(reg::RAX, 4), Operand::immediate(floats as i64)]);
         }
         match name {
-            Some(name) => self.line(&format!("call {name}@PLT")),
-            None => self.line("call *%r10"),
+            Some(name) => {
+                let symbol = self.symbol(name);
+                self.code.push(Piece::Instruction(Inst::call(symbol)));
+            }
+            None => self.push(inst::Op::Call, [Operand::register(reg::R10, 8)]),
         }
         if stack != 0 {
-            self.line(&format!("addq ${stack}, %rsp"));
+            self.push(inst::Op::Add, [Operand::register(reg::RSP, 8), Operand::immediate(stack as i64)]);
         }
         if returns.kind == TypeKind::Void {
             return Ok(());
@@ -1576,69 +1588,67 @@ impl<'a, 'o> Emitter<'a, 'o> {
                 let (mut integers, mut floats) = (0, 0);
                 for (eightbyte, class) in passing.classes.iter().enumerate() {
                     let size = (returns.size - 8 * eightbyte as u64).clamp(1, 8);
-                    let operand = format!("{}(%rbp)", self.at(slot) + 8 * eightbyte as i64);
-                    let text = match class {
+                    let operand = Operand::at(reg::RBP, self.at(slot) + 8 * eightbyte as i64, size);
+                    match class {
                         Class::Integer => {
+                            self.push(inst::Op::Mov, [operand, Operand::register(RETURNS[integers], size)]);
                             integers += 1;
-                            format!("mov{} {}, {}", suffix(size), r(RETURNS[integers - 1], size), operand)
                         }
                         Class::Sse => {
+                            self.push(
+                                inst::Op::MoveF(inst::precision(size)),
+                                [operand, Operand::float(FLOAT_RETURNS[floats])],
+                            );
                             floats += 1;
-                            format!(
-                                "{} {}, {}",
-                                if size == 4 { "movss" } else { "movsd" },
-                                floating(FLOAT_RETURNS[floats - 1]),
-                                operand
-                            )
                         }
-                        Class::Memory => continue,
-                    };
-                    self.line(&text);
+                        Class::Memory => {}
+                    }
                 }
             }
             // The result is the temporary's address, which the call's registers no
             // longer hold.
+            let address = Operand::at(reg::RBP, self.at(slot), 8);
             if result_place.register != SPILLED {
-                self.line(&format!("leaq {}(%rbp), {}", self.at(slot), r(result_place.register, 8)));
+                self.push(inst::Op::Lea, [Operand::register(result_place.register, 8), address]);
             } else {
-                let spill = self.spilled(result_place)?;
-                self.line(&format!("leaq {}(%rbp), %r10", self.at(slot)));
-                self.line(&format!("movq %r10, {spill}"));
+                let spill = self.spilled(result_place, 8)?;
+                self.push(inst::Op::Lea, [Operand::register(reg::R10, 8), address]);
+                self.push(inst::Op::Mov, [spill, Operand::register(reg::R10, 8)]);
             }
             return Ok(());
         }
         // A scalar's value in the first register of its class.
-        if floating_type(returns) {
-            let name = floating(FLOAT_RETURNS[0]);
-            let mnemonic = if width(returns) == 4 { "movss" } else { "movsd" };
-            if result_place.register == SPILLED {
-                let slot = self.spilled(result_place)?;
-                self.line(&format!("{mnemonic} {name}, {slot}"));
+        let w = width(returns);
+        let from =
+            if floating_type(returns) { Operand::float(FLOAT_RETURNS[0]) } else { Operand::register(RETURNS[0], w) };
+        if result_place.register == SPILLED {
+            let slot = self.spilled(result_place, w)?;
+            if floating_type(returns) {
+                self.push(inst::Op::MoveF(inst::precision(w)), [slot, from]);
             } else {
-                self.line(&format!("{mnemonic} {name}, {}", floating(result_place.register)));
+                self.push(inst::Op::Mov, [slot, from]);
             }
-            return Ok(());
-        }
-        let from = r(RETURNS[0], width(returns));
-        let text = if result_place.register == SPILLED {
-            let slot = self.spilled(result_place)?;
-            format!("mov{} {from}, {slot}", suffix(width(returns)))
+        } else if floating_type(returns) {
+            self.push(inst::Op::MoveF(inst::precision(w)), [Operand::float(result_place.register), from]);
         } else {
-            format!("mov{} {from}, {}", suffix(width(returns)), r(result_place.register, width(returns)))
-        };
-        self.line(&text);
+            self.push(inst::Op::Mov, [Operand::register(result_place.register, w), from]);
+        }
         Ok(())
     }
 
     /// `va_start(ap)`: the list's four fields, which the prologue wrote for the named
     /// arguments into the frame, written to the list.
     fn va_start(&mut self, values: &[VReg]) -> Result<(), Error> {
-        let list = self.source(*values.first().ok_or(Error::Unsupported("a va_start without its list"))?, 8)?;
+        let list =
+            self.base(*values.first().ok_or(Error::Unsupported("a va_start without its list"))?, regalloc::SCRATCH[1])?;
         let slot =
             self.frame.slot(Key::VaStart).ok_or(Error::Unsupported("va_start in a function that is not variadic"))?;
         for offset in [0, 8, 16] {
-            self.line(&format!("movq {}(%rbp), %r10", self.at(slot) + offset));
-            self.line(&format!("movq %r10, {offset}({list})"));
+            self.push(
+                inst::Op::Mov,
+                [Operand::register(reg::R10, 8), Operand::at(reg::RBP, self.at(slot) + offset, 8)],
+            );
+            self.push(inst::Op::Mov, [Operand::at(list, offset, 8), Operand::register(reg::R10, 8)]);
         }
         Ok(())
     }
@@ -1653,42 +1663,53 @@ impl<'a, 'o> Emitter<'a, 'o> {
             return Err(Error::Unsupported("a va_arg of a value wider than a register"));
         };
         let list = self.source(record.b, 8)?;
-        self.line(&format!("movq {list}, %r11"));
+        self.push(inst::Op::Mov, [Operand::register(reg::R11, 8), list]);
         let (overflow, done) = (self.mark(), self.mark());
         let (offset, limit, stride) = match class {
-            Class::Integer => (0u64, 48u64, 8u64),
-            Class::Sse => (4u64, 48 + 16 * 8, 16u64),
+            Class::Integer => (0i64, 48i64, 8i64),
+            Class::Sse => (4i64, 48 + 16 * 8, 16i64),
             Class::Memory => return Err(Error::Unsupported("a va_arg of a value passed in memory")),
         };
-        self.line(&format!("movl {offset}(%r11), %eax"));
-        self.line(&format!("cmpl ${limit}, %eax"));
-        self.line(&format!("jae {overflow}"));
-        self.line("movq 16(%r11), %r10");
-        self.line("addq %rax, %r10");
-        self.line(&format!("addl ${stride}, {offset}(%r11)"));
-        self.line(&format!("jmp {done}"));
-        self.out.push_str(&format!("{overflow}:\n"));
-        self.line("movq 8(%r11), %r10");
-        self.line(&format!("addq ${stride}, 8(%r11)"));
-        self.out.push_str(&format!("{done}:\n"));
+        let eax = Operand::register(reg::RAX, 4);
+        self.push(inst::Op::Mov, [eax, Operand::at(reg::R11, offset, 4)]);
+        self.push(inst::Op::Cmp, [eax, Operand::immediate(limit)]);
+        self.code.push(Piece::Instruction(Inst::to(inst::Op::Jcc(Cond::NoCarry), overflow)));
+        self.push(inst::Op::Mov, [Operand::register(reg::R10, 8), Operand::at(reg::R11, 16, 8)]);
+        self.push(inst::Op::Add, [Operand::register(reg::R10, 8), Operand::register(reg::RAX, 8)]);
+        self.push(inst::Op::Add, [Operand::at(reg::R11, offset, 4), Operand::immediate(stride)]);
+        self.code.push(Piece::Instruction(Inst::to(inst::Op::Jmp, done)));
+        self.place(overflow);
+        self.push(inst::Op::Mov, [Operand::register(reg::R10, 8), Operand::at(reg::R11, 8, 8)]);
+        self.push(inst::Op::Add, [Operand::at(reg::R11, 8, 8), Operand::immediate(stride)]);
+        self.place(done);
         // The argument's value: loaded from its address, unless the type is held in
         // memory, whose value the address is.
-        let address = "%r10";
+        let address = reg::R10;
         if held_in_memory(ty) {
             self.define_address(record.a, |this, to| {
-                this.line(&format!("movq {address}, {}", r(to, 8)));
+                this.push(inst::Op::Mov, [Operand::register(to, 8), Operand::register(address, 8)]);
                 Ok(())
             })
         } else if floating_type(ty) {
+            let w = width(ty);
             self.define(record.a, ty, |this, to| {
-                this.line(&format!("{} ({address}), {}", if width(ty) == 4 { "movss" } else { "movsd" }, floating(to)));
+                this.push(inst::Op::MoveF(inst::precision(w)), [Operand::float(to), Operand::at(address, 0, w)]);
                 Ok(())
             })
         } else {
+            // Sixty-four bits whatever the width, the narrower extended as the type
+            // reads them; a thirty-two-bit move zero-extends its own.
             let w = width(ty);
-            let mnemonic = if w == 8 { "movq".to_string() } else { extending(w, signed(ty)).to_string() };
+            let op = match w {
+                8 => inst::Op::Mov,
+                4 if signed(ty) => inst::Op::Movsx,
+                4 => inst::Op::Mov,
+                _ if signed(ty) => inst::Op::Movsx,
+                _ => inst::Op::Movzx,
+            };
+            let to_width = if w == 4 && !signed(ty) { 4 } else { 8 };
             self.define(record.a, ty, |this, to| {
-                this.line(&format!("{mnemonic} ({address}), {}", r(to, 8)));
+                this.push(op, [Operand::register(to, to_width), Operand::at(address, 0, w)]);
                 Ok(())
             })
         }
@@ -1727,13 +1748,13 @@ impl<'a, 'o> Emitter<'a, 'o> {
         let mut reserved: Vec<u8> = Vec::new();
         let mut saved: Vec<u8> = Vec::new();
         for register in &self.live[at] {
-            let place = self.place(*register)?;
+            let place = self.place_of(*register)?;
             if place.register != SPILLED {
                 reserved.push(place.register);
             }
         }
         for operand in &operands {
-            let place = self.place(operand.value)?;
+            let place = self.place_of(operand.value)?;
             if place.register != SPILLED {
                 reserved.push(place.register);
             }
@@ -1806,13 +1827,12 @@ impl<'a, 'o> Emitter<'a, 'o> {
                                     self.constant_of(operand.value).filter(|ir| ir.op == Op::Const).map(|ir| ir.bits)
                                 {
                                     chosen = Some(Bound::Immediate(immediate(bits, ty)?));
-                                    break 'alternatives;
                                 }
                             }
                             Some(Ask::Register(candidates)) if !held_in_memory(ty) => {
                                 // A value's own register is its own to take; the register holding an
                                 // object's address is not, as the statement's load and store read it.
-                                let own = if address_held { SPILLED } else { self.place(operand.value)?.register };
+                                let own = if address_held { SPILLED } else { self.place_of(operand.value)?.register };
                                 let taken = candidates.into_iter().find(|register| {
                                     (!reserved.contains(register) || *register == own)
                                         && !used.contains(register)
@@ -1847,7 +1867,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
         saved.sort_unstable();
         saved.dedup();
         for &register in &saved {
-            self.line(&format!("pushq {}", r(register, 8)));
+            self.push(inst::Op::Push, [Operand::register(register, 8)]);
         }
         // The operands the statement reads into registers: an output's object, when the
         // output reads and writes it, and the inputs' values.
@@ -1859,27 +1879,23 @@ impl<'a, 'o> Emitter<'a, 'o> {
             if index < outputs && !read[index] {
                 continue;
             }
-            match &bounds[index] {
-                Some(Bound::Register(register)) if index >= outputs => {
-                    let text = if floating_type(ty) {
-                        let source = self.float_source(operand.value)?;
-                        format!("{} {source}, {}", if w == 4 { "movss" } else { "movsd" }, floating(*register))
+            if let Some(Bound::Register(register)) = &bounds[index] {
+                let target = if reg::is_floating(*register) {
+                    Operand::float(*register)
+                } else {
+                    Operand::register(*register, w)
+                };
+                let op = if reg::is_floating(*register) { inst::Op::MoveF(inst::precision(w)) } else { inst::Op::Mov };
+                let source = if index >= outputs {
+                    if floating_type(ty) {
+                        self.float_source(operand.value, w)?
                     } else {
-                        let source = self.source(operand.value, w)?;
-                        format!("mov{} {source}, {}", suffix(w), r(*register, w))
-                    };
-                    self.line(&text);
-                }
-                Some(Bound::Register(register)) if read[index] => {
-                    let address = self.indirect(operand.value)?;
-                    let text = if floating_type(ty) {
-                        format!("{} {address}, {}", if w == 4 { "movss" } else { "movsd" }, floating(*register))
-                    } else {
-                        format!("mov{} {address}, {}", suffix(w), r(*register, w))
-                    };
-                    self.line(&text);
-                }
-                _ => {}
+                        self.source(operand.value, w)?
+                    }
+                } else {
+                    self.indirect(operand.value, w)?
+                };
+                self.push(op, [target, source]);
             }
         }
         // The template, each operand written where it is referred to.
@@ -1899,8 +1915,8 @@ impl<'a, 'o> Emitter<'a, 'o> {
             match template.get(at) {
                 Some('%') => text.push('%'),
                 Some('=') => {
-                    self.label += 1;
-                    text.push_str(&self.label.to_string());
+                    self.marks += 1;
+                    text.push_str(&self.marks.to_string());
                 }
                 Some('{') => text.push('('),
                 Some('|') => text.push('|'),
@@ -1923,7 +1939,7 @@ impl<'a, 'o> Emitter<'a, 'o> {
                         }
                     };
                     let label = labels.get(index).ok_or(Error::Unsupported("an asm label the statement has not"))?;
-                    text.push_str(&self.statement_label(label.value));
+                    text.push_str(&self.statement_label(label.value).name(self.function.name));
                     at += used;
                 }
                 Some(modifier @ ('w' | 'k' | 'q' | 'b' | 'h' | 'c' | 'n' | 'P')) => {
@@ -1944,23 +1960,21 @@ impl<'a, 'o> Emitter<'a, 'o> {
             }
             at += 1;
         }
-        self.out.push('\t');
-        self.out.push_str(&text.replace('\n', "\n\t"));
-        self.out.push('\n');
+        self.code.push(Piece::Asm(text));
         // The outputs in registers, stored to their objects; then the callee's registers back.
         for (index, register) in &stores {
             let operand = operands[*index];
             let ty = (self.type_of)(operand.ty);
-            let address = self.indirect(operand.value)?;
-            let text = if floating_type(ty) {
-                format!("{} {}, {address}", if width(ty) == 4 { "movss" } else { "movsd" }, floating(*register))
+            let w = width(ty);
+            let address = self.indirect(operand.value, w)?;
+            if floating_type(ty) {
+                self.push(inst::Op::MoveF(inst::precision(w)), [address, Operand::float(*register)]);
             } else {
-                format!("mov{} {}, {address}", suffix(width(ty)), r(*register, width(ty)))
-            };
-            self.line(&text);
+                self.push(inst::Op::Mov, [address, Operand::register(*register, w)]);
+            }
         }
         for &register in saved.iter().rev() {
-            self.line(&format!("popq {}", r(register, 8)));
+            self.push(inst::Op::Pop, [Operand::register(register, 8)]);
         }
         Ok(())
     }
@@ -1970,11 +1984,12 @@ impl<'a, 'o> Emitter<'a, 'o> {
     /// constant, without the dollar by `c`, negated by `n`.
     fn operand_text(&mut self, operand: IrAsm, bound: &Bound, modifier: Option<char>) -> Result<String, Error> {
         let ty = (self.type_of)(operand.ty);
+        let spelled = |operand: &Operand| inst::spelled(operand, self.function.name, &(|_: u32| "" as &'static str));
         match bound {
             Bound::Register(register) => Ok(match modifier {
-                Some('P') => reg::NAMES[*register as usize].to_string(),
+                Some('P') => inst::integer(*register).name(Size::Qword).to_string(),
                 Some('h') => ["ah", "ch", "dh", "bh"][*register as usize].to_string(),
-                Some(modifier) => r(
+                Some(modifier) => spelled(&Operand::register(
                     *register,
                     match modifier {
                         'w' => 2,
@@ -1982,11 +1997,15 @@ impl<'a, 'o> Emitter<'a, 'o> {
                         'q' => 8,
                         _ => 1,
                     },
-                ),
-                None if floating_type(ty) => floating(*register),
-                None => r(*register, width(ty)),
+                )),
+                None if floating_type(ty) => spelled(&Operand::float(*register)),
+                None => spelled(&Operand::register(*register, width(ty))),
             }),
-            Bound::Memory => self.indirect(operand.value),
+            Bound::Memory => Ok(inst::spelled(
+                &self.indirect(operand.value, width(ty))?,
+                self.function.name,
+                &(|_: u32| "" as &'static str),
+            )),
             Bound::Immediate(constant) => Ok(match modifier {
                 Some('c') => constant.trim_start_matches('$').to_string(),
                 Some('n') => {
@@ -2001,7 +2020,6 @@ impl<'a, 'o> Emitter<'a, 'o> {
         }
     }
 }
-
 /// An integer or floating constant as an `asm` template writes it: an integer by the
 /// signedness and the width of its type, a floating one by its bits, as the assembler's
 /// `0f` and `0d` literals take them.
@@ -2039,36 +2057,14 @@ fn immediate(bits: u64, ty: Type) -> Result<String, Error> {
     Ok(format!("${value}"))
 }
 
-/// Emits the function as assembly: the string constants it reads in `.rodata`, then the
-/// function in `.text`.
+/// Emits the function as assembly: its string constants in `.rodata`, then the function
+/// in `.text`, from the records the emitter chose.
 pub fn emit<'a>(
     function: &'a Function<'a>,
     type_of: &'a dyn Fn(TypeId) -> Type,
     allocation: &'a Allocation,
     frame: &'a Frame,
 ) -> Result<String, Error> {
-    let mut out = String::new();
-    let mut constants: Vec<u32> =
-        function.ir.iter().filter(|ir| ir.op == Op::String).map(|ir| ir.bits as u32).collect();
-    constants.sort_unstable();
-    constants.dedup();
-    for at in constants {
-        let constant =
-            function.strings.get(at as usize).ok_or(Error::Unsupported("a string constant the unit has not"))?;
-        out.push_str(&format!("\t.section .rodata\n.LC{}_{}:\n\t.string \"", function.name, at));
-        for &byte in constant.iter().take(constant.len().saturating_sub(1)) {
-            match byte {
-                b'"' => out.push_str("\\\""),
-                b'\\' => out.push_str("\\\\"),
-                b'\n' => out.push_str("\\n"),
-                b'\t' => out.push_str("\\t"),
-                0x20..=0x7e => out.push(byte as char),
-                _ => out.push_str(&format!("\\{byte:03o}")),
-            }
-        }
-        out.push_str("\"\n");
-    }
-    out.push_str("\t.text\n");
     let mut saved: Vec<u8> = CALLEE_SAVED
         .iter()
         .copied()
@@ -2082,16 +2078,19 @@ pub fn emit<'a>(
         type_of,
         allocation,
         frame,
-        out: &mut out,
+        code: Vec::new(),
+        symbols: Vec::new(),
         saved,
         live: regalloc::live_in(function.ir, function.args, function.asm, type_of).map_err(|error| match error {
             regalloc::Error::Undefined(register) => Error::Undefined(register),
             regalloc::Error::Unsupported(_) => Error::Unsupported("a value the allocation refuses"),
         })?,
         saved_scopes: HashSet::new(),
-        label: 0,
+        marks: 0,
         shift,
     };
     emitter.run()?;
-    Ok(out)
+    let symbols = emitter.symbols;
+    let spell = |at: u32| symbols[at as usize];
+    Ok(inst::text(&emitter.code, function.name, function.global, &spell, function.strings))
 }

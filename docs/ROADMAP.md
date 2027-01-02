@@ -344,9 +344,14 @@ every call by the System V AMD64 ABI. The IR is the optimizer's input (M7).
       lowered and emitted, the static objects of the unit and of its bodies placed
       with their initializers (the bodies' under the private names GCC gives them),
       the string constants in `.rodata`; linked by `gcc -no-pie` with GCC's objects.
-- [ ] The two emitters joined: the register allocation of `hearth-emit` over the
-      instruction selection of `hearth-codegen`, so that the bytes `ld` links carry
-      the allocated code; the text and the bytes checked to agree program by program.
+- [x] The emitter's decisions are records of instructions (`hearth_emit::inst`: what
+      it does, its operands in the encoder's order, where a branch or a call goes),
+      which the text writer renders; the rewrite measured against the assembly of
+      the 227 programs of the emission test before it.
+- [ ] The two emitters joined: the records of `hearth-emit` encoded through
+      `hearth-x86` into the object `hearth-codegen` writes, so that the bytes `ld`
+      links carry the allocated code; the bytes `as` makes of the text and the
+      encoder makes of the records checked to agree instruction by instruction.
 - [ ] `asm` statements in the byte emitter, and `__int128` and `long double` there.
 - [ ] The System V ABI's corners: unions and bit-fields as arguments, `_Bool`,
       `long double` (x87), `-mno-sse`, the kernel code model.

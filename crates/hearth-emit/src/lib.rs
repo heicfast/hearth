@@ -12,5 +12,6 @@
 
 pub mod data;
 pub mod frame;
+pub mod inst;
 pub mod regalloc;
 pub mod text;
