@@ -660,7 +660,9 @@ pub struct GpuBodyReader {
     pack: Function,
     packed_at: DeviceBuffer<u32>,
     packed: DeviceBuffer<u8>,
-    /// The per-thread stack the driver set, in bytes.
+    /// The most stack the driver gives a thread, and the per-thread stack it set for the
+    /// kernel, in bytes.
+    largest_stack: usize,
     stack: usize,
     /// The depth a thread types to with that stack.
     max_depth: u32,
@@ -669,11 +671,13 @@ pub struct GpuBodyReader {
 impl GpuBodyReader {
     pub fn new(context: &Arc<Context>, module: &Arc<Module>) -> hearth_gpu::Result<Self> {
         // The stack the device gives a thread bounds the depth it types to.
-        context.set_stack_size(BODY_STACK.min(context.largest_stack_size()?))?;
+        let largest_stack = context.largest_stack_size()?;
+        context.set_stack_size(BODY_STACK.min(largest_stack))?;
         let stack = context.stack_size()?;
         let one = context.alloc::<PpToken>(1)?;
         Ok(Self {
             context: Arc::clone(context),
+            largest_stack,
             stack,
             max_depth: typing_depth(stack),
             kernel: module.function(KERNEL)?,
@@ -693,7 +697,12 @@ impl GpuBodyReader {
         })
     }
 
-    /// The per-thread stack the driver gave, in bytes.
+    /// The most stack the driver gives a thread, in bytes.
+    pub fn largest_stack(&self) -> usize {
+        self.largest_stack
+    }
+
+    /// The per-thread stack the driver gave the kernel, in bytes.
     pub fn stack(&self) -> usize {
         self.stack
     }
