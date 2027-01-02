@@ -109,6 +109,8 @@ fn types(source: &str) -> Result<(), String> {
 
 /// Whether GCC compiles the unit to assembly, which judges its rules alone, not the
 /// assembler's on the template: its errors, none when it does.
+/// A warning is not a verdict: a version of GCC may make an error of what another
+/// warns about.
 fn gcc(source: &str) -> Result<(), String> {
     let output = Command::new("gcc")
         .args(["-std=gnu99", "-S", "-Wall", "-o", "/dev/null", "-x", "c", "-"])
@@ -206,7 +208,7 @@ const VA_ARG_UNITS: [&str; 12] = [
     "typedef __builtin_va_list va_list; int f(void) { va_list ap; void *v = ap; return __builtin_va_arg(v, int); }",
     "typedef __builtin_va_list va_list; struct S; int f(void) { va_list ap; return __builtin_va_arg(ap, struct S); }",
     "typedef __builtin_va_list va_list; int f(void) { va_list ap; return __builtin_va_arg(ap, void); }",
-    "typedef __builtin_va_list va_list; int f(void) { va_list ap; return __builtin_va_arg(ap, char *); }",
+    "typedef __builtin_va_list va_list; int f(void) { va_list ap; char *c = __builtin_va_arg(ap, char *); return c != 0; }",
 ];
 
 #[test]

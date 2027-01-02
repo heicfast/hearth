@@ -1,0 +1,185 @@
+[{"stream_name":"stdout","time":6.073039674,"data":"[hearth 03:59:23] nvidia-smi: nvidia-smi --query-gpu=name,memory.total,compute_cap,driver_version --format=csv\n"}
+,{"stream_name":"stdout","time":6.111613991,"data":"[hearth 03:59:23] nvidia-smi: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":6.111635565,"data":"[hearth 03:59:23] nvidia-smi-clock-query: nvidia-smi --query-gpu=timestamp,index,clocks.sm,clocks.mem,power.draw,temperature.gpu,utilization.gpu,clocks_throttle_reasons.active --format=csv\n"}
+,{"stream_name":"stdout","time":6.22962364,"data":"[hearth 03:59:23] nvidia-smi-clock-query: exit 0 in 0.1s\n"}
+,{"stream_name":"stdout","time":6.229757142,"data":"[hearth 03:59:23] rustup-init: sh /tmp/hearth/tools/bootstrap-rustup.sh\n"}
+,{"stream_name":"stdout","time":6.808784387,"data":"[hearth 03:59:23] rustup-init: exit 0 in 0.6s\n"}
+,{"stream_name":"stdout","time":6.80880922,"data":"[hearth 03:59:23] rust-stable: rustup toolchain install 1.101.0 --profile minimal -c rustfmt -c clippy\n"}
+,{"stream_name":"stdout","time":19.201457175,"data":"[hearth 03:59:36] rust-stable: exit 0 in 12.4s\n"}
+,{"stream_name":"stdout","time":19.201476547,"data":"[hearth 03:59:36] rust-nightly: rustup toolchain install nightly-2026-12-29 --profile minimal -c rust-src -c llvm-tools -c llvm-bitcode-linker\n"}
+,{"stream_name":"stdout","time":38.671396103,"data":"[hearth 03:59:55] rust-nightly: exit 0 in 19.5s\n"}
+,{"stream_name":"stdout","time":38.67142625,"data":"[hearth 03:59:55] rustc-stable-version: rustc +1.101.0 --version\n"}
+,{"stream_name":"stdout","time":38.686781848,"data":"[hearth 03:59:55] rustc-stable-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":38.686803356,"data":"[hearth 03:59:55] rustc-nightly-version: rustc +nightly-2026-12-29 --version\n"}
+,{"stream_name":"stdout","time":38.701793374,"data":"[hearth 03:59:55] rustc-nightly-version: exit 0 in 0.0s\n"}
+,{"stream_name":"stdout","time":38.701817409,"data":"[hearth 03:59:55] cuda-fetch: /usr/bin/python3 tools/cuda/fetch_cuda.py --prefix /root/.cache/hearth/cuda\n"}
+,{"stream_name":"stdout","time":63.575890168,"data":"[hearth 04:00:20] cuda-fetch: exit 0 in 24.9s\n"}
+,{"stream_name":"stdout","time":66.084753147,"data":"[hearth 04:00:23] host-tests: cargo test --workspace --release\n"}
+,{"stream_name":"stdout","time":249.732070568,"data":"[hearth 04:03:26] host-tests: exit 101 in 183.6s\n"}
+,{"stream_name":"stdout","time":249.733835165,"data":"[hearth 04:03:26] Traceback (most recent call last):\n"}
+,{"stream_name":"stdout","time":249.733856651,"data":"  File \"/kaggle/src/script.py\", line 381, in main\n"}
+,{"stream_name":"stdout","time":249.733863621,"data":"    timed_step(\"host-tests\", [\"cargo\", \"test\", \"--workspace\", \"--release\"], host_env)\n"}
+,{"stream_name":"stdout","time":249.733869337,"data":"    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":249.733874151,"data":"  File \"/kaggle/src/script.py\", line 346, in timed_step\n"}
+,{"stream_name":"stdout","time":249.733879021,"data":"    run(name, command, SOURCE, env | (extra or {}), timeout=timeout)\n"}
+,{"stream_name":"stdout","time":249.733887165,"data":"    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"}
+,{"stream_name":"stdout","time":249.733890357,"data":"  File \"/kaggle/src/script.py\", line 137, in run\n"}
+,{"stream_name":"stdout","time":249.733893457,"data":"    raise RuntimeError(f\"{name} failed:\\n{output[-8000:]}\")\n"}
+,{"stream_name":"stdout","time":249.733896724,"data":"RuntimeError: host-tests failed:\n"}
+,{"stream_name":"stdout","time":249.733899756,"data":"ex::tests::length_difference_is_a_mismatch ... ok\n"}
+,{"stream_name":"stdout","time":249.733903097,"data":"test lex::tests::mismatch_reports_first_difference ... ok\n"}
+,{"stream_name":"stdout","time":249.733913355,"data":"test lex::tests::reported_names_match_the_entry_symbols ... ok\n"}
+,{"stream_name":"stdout","time":249.733916615,"data":"test model::tests::a_chunk_without_plain_whitespace_owns_nothing ... ok\n"}
+,{"stream_name":"stdout","time":249.733920297,"data":"test model::tests::a_safe_point_knows_whether_the_next_token_starts_a_line ... ok\n"}
+,{"stream_name":"stdout","time":249.73392389,"data":"test model::tests::block_functions_are_the_composition_of_their_chunks ... ok\n"}
+,{"stream_name":"stdout","time":249.733926389,"data":"test model::tests::comparison_names_the_array_and_index ... ok\n"}
+,{"stream_name":"stdout","time":249.733928954,"data":"test model::tests::newlines_are_counted_per_chunk ... ok\n"}
+,{"stream_name":"stdout","time":249.733942929,"data":"test model::tests::regions_account_for_every_reference_token_exactly_once ... ok\n"}
+,{"stream_name":"stdout","time":249.733947256,"data":"test model::tests::empty_input_has_one_chunk_that_owns_nothing ... ok\n"}
+,{"stream_name":"stdout","time":249.733951599,"data":"test model::tests::whitespace_inside_comments_and_strings_is_not_a_safe_point ... ok\n"}
+,{"stream_name":"stdout","time":249.733955731,"data":"test pp::tests::builtins ... ok\n"}
+,{"stream_name":"stdout","time":249.733959879,"data":"test pp::tests::a_warning_directive_is_reported_and_skipped ... ok\n"}
+,{"stream_name":"stdout","time":249.733963965,"data":"test pp::tests::conditional_structure_errors ... ok\n"}
+,{"stream_name":"stdout","time":249.733967475,"data":"test pp::tests::hide_sets_follow_the_closing_parenthesis ... ok\n"}
+,{"stream_name":"stdout","time":249.733971063,"data":"test model::tests::safe_position_prefixes_cross_blocks_by_their_largest_value ... ok\n"}
+,{"stream_name":"stdout","time":249.733974778,"data":"test pp::tests::errors_are_reported ... ok\n"}
+,{"stream_name":"stdout","time":249.73397834,"data":"test pp::tests::pasting_and_stringizing ... ok\n"}
+,{"stream_name":"stdout","time":249.733981829,"data":"test reference::tests::a_comment_at_the_start_of_a_line_keeps_the_next_token_first ... ok\n"}
+,{"stream_name":"stdout","time":249.733985535,"data":"test pp::tests::standard_example_3 ... ok\n"}
+,{"stream_name":"stdout","time":249.733992951,"data":"test pp::tests::variadic_macros ... ok\n"}
+,{"stream_name":"stdout","time":249.733995617,"data":"test reference::tests::comments_are_dropped ... ok\n"}
+,{"stream_name":"stdout","time":249.733998033,"data":"test reference::tests::digraphs_map_to_their_punctuators ... ok\n"}
+,{"stream_name":"stdout","time":249.734001455,"data":"test reference::tests::empty_input_has_no_tokens ... ok\n"}
+,{"stream_name":"stdout","time":249.734003894,"data":"test reference::tests::first_token_on_line_is_flagged ... ok\n"}
+,{"stream_name":"stdout","time":249.734006382,"data":"test reference::tests::keywords_are_classified ... ok\n"}
+,{"stream_name":"stdout","time":249.734008772,"data":"test reference::tests::line_splices_join_tokens ... ok\n"}
+,{"stream_name":"stdout","time":249.734011181,"data":"test reference::tests::literals_keep_escapes_and_splices ... ok\n"}
+,{"stream_name":"stdout","time":249.734013583,"data":"test reference::tests::longest_punctuators_win ... ok\n"}
+,{"stream_name":"stdout","time":249.734016046,"data":"test reference::tests::preprocessing_numbers_accept_exponent_signs ... ok\n"}
+,{"stream_name":"stdout","time":249.734018535,"data":"test reference::tests::spliced_newline_does_not_start_a_line ... ok\n"}
+,{"stream_name":"stdout","time":249.734020965,"data":"test reference::tests::splices_with_crlf_are_recognised ... ok\n"}
+,{"stream_name":"stdout","time":249.734023541,"data":"test reference::tests::token_offsets_and_lengths_are_physical ... ok\n"}
+,{"stream_name":"stdout","time":249.734039634,"data":"test reference::tests::unknown_bytes_become_unknown_tokens ... ok\n"}
+,{"stream_name":"stdout","time":249.734044504,"data":"test reference::tests::unterminated_literal_ends_at_newline ... ok\n"}
+,{"stream_name":"stdout","time":249.734048741,"data":"test staging::tests::a_lease_appends_from_the_device_and_the_host_and_returns_to_its_staging has been running for over 60 seconds\n"}
+,{"stream_name":"stdout","time":249.734053337,"data":"test staging::tests::a_staging_buffer_grows_carries_copies_both_ways_and_takes_its_buffer_back has been running for over 60 seconds\n"}
+,{"stream_name":"stdout","time":249.734057859,"data":"test staging::tests::a_lease_appends_from_the_device_and_the_host_and_returns_to_its_staging ... ok\n"}
+,{"stream_name":"stdout","time":249.73406161,"data":"test staging::tests::a_staging_buffer_grows_carries_copies_both_ways_and_takes_its_buffer_back ... ok\n"}
+,{"stream_name":"stdout","time":249.734065272,"data":"\n"}
+,{"stream_name":"stdout","time":249.734068679,"data":"test result: ok. 39 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 87.48s\n"}
+,{"stream_name":"stdout","time":249.734072308,"data":"\n"}
+,{"stream_name":"stdout","time":249.734075618,"data":"     Running tests/bind.rs (target/release/build/hearth-frontend/75e65c3e78cda6fe/out/bind-75e65c3e78cda6fe)\n"}
+,{"stream_name":"stdout","time":249.7340793,"data":"\n"}
+,{"stream_name":"stdout","time":249.734082653,"data":"running 11 tests\n"}
+,{"stream_name":"stdout","time":249.734086146,"data":"test declarations_that_disagree_are_reported ... ok\n"}
+,{"stream_name":"stdout","time":249.73408965,"data":"test static_assertions_evaluate_with_the_names_bound_before ... ok\n"}
+,{"stream_name":"stdout","time":249.73409321,"data":"test functions_bind_their_parameters_and_prototypes ... ok\n"}
+,{"stream_name":"stdout","time":249.734096692,"data":"test gccs_predefined_typedefs_have_their_sizes ... ok\n"}
+,{"stream_name":"stdout","time":249.734100203,"data":"test enumerations_value_as_gcc_values_them ... ok\n"}
+,{"stream_name":"stdout","time":249.734108085,"data":"test structures_and_unions_lay_out_as_gcc_lays_them_out ... ok\n"}
+,{"stream_name":"stdout","time":249.734110845,"data":"test the_basic_types_and_their_derived_types_size_as_gcc_sizes_them ... ok\n"}
+,{"stream_name":"stdout","time":249.734113365,"data":"test typeof_atomic_and_the_unread_constructs ... ok\n"}
+,{"stream_name":"stdout","time":249.734115771,"data":"test the_mode_attribute_gives_a_type_its_width ... ok\n"}
+,{"stream_name":"stdout","time":249.734118192,"data":"test typedefs_and_qualifiers_follow_the_declarations ... ok\n"}
+,{"stream_name":"stdout","time":249.734120952,"data":"test the_amalgamation_sizes_offsets_and_values_are_gccs ... ok\n"}
+,{"stream_name":"stdout","time":249.734124233,"data":"\n"}
+,{"stream_name":"stdout","time":249.734136321,"data":"test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.35s\n"}
+,{"stream_name":"stdout","time":249.734140746,"data":"\n"}
+,{"stream_name":"stdout","time":249.734144743,"data":"     Running tests/bind_review.rs (target/release/build/hearth-frontend/0403d21bd5efa617/out/bind_review-0403d21bd5efa617)\n"}
+,{"stream_name":"stdout","time":249.734149002,"data":"\n"}
+,{"stream_name":"stdout","time":249.734152661,"data":"running 8 tests\n"}
+,{"stream_name":"stdout","time":249.734156048,"data":"test a_qualified_type_takes_its_size_through_its_target ... ok\n"}
+,{"stream_name":"stdout","time":249.734159518,"data":"test an_empty_parameter_list_is_no_prototype ... ok\n"}
+,{"stream_name":"stdout","time":249.734181573,"data":"test a_parameter_who_is_a_function_pointer_keeps_its_parameters_to_itself ... ok\n"}
+,{"stream_name":"stdout","time":249.734189568,"data":"test a_pointers_qualifiers_qualify_the_pointer ... ok\n"}
+,{"stream_name":"stdout","time":249.7341937,"data":"test an_enumerations_width_follows_its_values ... ok\n"}
+,{"stream_name":"stdout","time":249.734197386,"data":"test anonymous_members_and_flexible_arrays_lay_out_as_gcc_lays_them ... ok\n"}
+,{"stream_name":"stdout","time":249.734201146,"data":"test bit_fields_occupy_the_bits_gcc_gives_them ... ok\n"}
+,{"stream_name":"stdout","time":249.734204565,"data":"test repeated_declarations_follow_gcc ... ok\n"}
+,{"stream_name":"stdout","time":249.734208058,"data":"\n"}
+,{"stream_name":"stdout","time":249.734211342,"data":"test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s\n"}
+,{"stream_name":"stdout","time":249.734215057,"data":"\n"}
+,{"stream_name":"stdout","time":249.734218305,"data":"     Running tests/body.rs (target/release/build/hearth-frontend/76d1e15b78959efa/out/body-76d1e15b78959efa)\n"}
+,{"stream_name":"stdout","time":249.73422205399999,"data":"\n"}
+,{"stream_name":"stdout","time":249.73422539,"data":"running 3 tests\n"}
+,{"stream_name":"stdout","time":249.734228824,"data":"test statements_read_as_they_are_written ... ok\n"}
+,{"stream_name":"stdout","time":249.73423227,"data":"test the_statements_that_do_not_read_are_reported ... ok\n"}
+,{"stream_name":"stdout","time":249.73423576,"data":"test the_amalgamations_bodies_read ... ok\n"}
+,{"stream_name":"stdout","time":249.734239199,"data":"\n"}
+,{"stream_name":"stdout","time":249.734242582,"data":"test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.01s\n"}
+,{"stream_name":"stdout","time":249.734246329,"data":"\n"}
+,{"stream_name":"stdout","time":249.734253547,"data":"     Running tests/body_gpu.rs (target/release/build/hearth-frontend/ee9c0674a45ce583/out/body_gpu-ee9c0674a45ce583)\n"}
+,{"stream_name":"stdout","time":249.734256604,"data":"\n"}
+,{"stream_name":"stdout","time":249.734269874,"data":"running 4 tests\n"}
+,{"stream_name":"stdout","time":249.734274248,"data":"test the_device_reads_the_bodies_as_the_host_does ... ok\n"}
+,{"stream_name":"stdout","time":249.734278382,"data":"test a_body_nested_beyond_a_thread_s_depth_is_reported_as_too_deep ... ok\n"}
+,{"stream_name":"stdout","time":249.734282053,"data":"test the_device_types_the_bodies_as_the_host_does ... ok\n"}
+,{"stream_name":"stdout","time":249.734286562,"data":"test the_device_reads_and_types_the_amalgamations_bodies_as_the_host_does ... ok\n"}
+,{"stream_name":"stdout","time":249.734290353,"data":"\n"}
+,{"stream_name":"stdout","time":249.734293754,"data":"test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.81s\n"}
+,{"stream_name":"stdout","time":249.73429741,"data":"\n"}
+,{"stream_name":"stdout","time":249.734300712,"data":"     Running tests/declare.rs (target/release/build/hearth-frontend/6cf7a646105b8e43/out/declare-6cf7a646105b8e43)\n"}
+,{"stream_name":"stdout","time":249.7343044,"data":"\n"}
+,{"stream_name":"stdout","time":249.734307676,"data":"running 4 tests\n"}
+,{"stream_name":"stdout","time":249.734311025,"data":"test a_body_the_index_cuts_off_is_reported ... ok\n"}
+,{"stream_name":"stdout","time":249.734314471,"data":"test a_typedefs_parentheses_are_a_declarators_and_a_later_names_are_a_parameter_list ... ok\n"}
+,{"stream_name":"stdout","time":249.734318166,"data":"test every_form_of_external_declaration_reads ... ok\n"}
+,{"stream_name":"stdout","time":249.734322478,"data":"test the_amalgamation_reads_and_binds ... ok\n"}
+,{"stream_name":"stdout","time":249.734329802,"data":"\n"}
+,{"stream_name":"stdout","time":249.734333306,"data":"test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.01s\n"}
+,{"stream_name":"stdout","time":249.734336928,"data":"\n"}
+,{"stream_name":"stdout","time":249.734340262,"data":"     Running tests/declare_gpu.rs (target/release/build/hearth-frontend/f4c571955964da22/out/declare_gpu-f4c571955964da22)\n"}
+,{"stream_name":"stdout","time":249.734348076,"data":"\n"}
+,{"stream_name":"stdout","time":249.734350622,"data":"running 3 tests\n"}
+,{"stream_name":"stdout","time":249.734353523,"data":"test the_device_contexts_read_what_the_host_reads ... ok\n"}
+,{"stream_name":"stdout","time":249.734366188,"data":"test the_typedef_names_of_a_large_structure_and_of_many_declarators_are_found ... ok\n"}
+,{"stream_name":"stdout","time":249.73437039,"data":"test the_amalgamation_reads_the_same_in_both_contexts ... ok\n"}
+,{"stream_name":"stdout","time":249.734374506,"data":"\n"}
+,{"stream_name":"stdout","time":249.734378159,"data":"test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.01s\n"}
+,{"stream_name":"stdout","time":249.734382522,"data":"\n"}
+,{"stream_name":"stdout","time":249.734386262,"data":"     Running tests/gcc_verdicts.rs (target/release/build/hearth-frontend/7bc8dde0a2bc96f3/out/gcc_verdicts-7bc8dde0a2bc96f3)\n"}
+,{"stream_name":"stdout","time":249.734390048,"data":"\n"}
+,{"stream_name":"stdout","time":249.734393284,"data":"running 3 tests\n"}
+,{"stream_name":"stdout","time":249.734396716,"data":"test gcc_and_hearth_agree_on_va_arg ... FAILED\n"}
+,{"stream_name":"stdout","time":249.734400188,"data":"test gcc_and_hearth_agree_on_variably_modified_types ... ok\n"}
+,{"stream_name":"stdout","time":249.734403626,"data":"test gcc_and_hearth_agree_on_asm_statements ... ok\n"}
+,{"stream_name":"stdout","time":249.734407074,"data":"\n"}
+,{"stream_name":"stdout","time":249.734410294,"data":"failures:\n"}
+,{"stream_name":"stdout","time":249.734413686,"data":"\n"}
+,{"stream_name":"stdout","time":249.734422762,"data":"---- gcc_and_hearth_agree_on_va_arg stdout ----\n"}
+,{"stream_name":"stdout","time":249.73442642,"data":"both reject typedef __builtin_va_list va_list; int f(void) { int x; return __builtin_va_arg(x, int); }\n"}
+,{"stream_name":"stdout","time":249.734430076,"data":"  gcc: argument to ‘va_arg’ not of type ‘va_list’\n"}
+,{"stream_name":"stdout","time":249.734434304,"data":"  hearth: SemaError { kind: WrongOperand(\"a va_list\"), at: 14 }\n"}
+,{"stream_name":"stdout","time":249.734438079,"data":"both reject typedef __builtin_va_list va_list; int f(void) { va_list ap; void *v = ap; return __builtin_va_arg(v, int); }\n"}
+,{"stream_name":"stdout","time":249.734445873,"data":"  gcc: argument to ‘va_arg’ not of type ‘va_list’\n"}
+,{"stream_name":"stdout","time":249.734448564,"data":"  hearth: SemaError { kind: WrongOperand(\"a va_list\"), at: 20 }\n"}
+,{"stream_name":"stdout","time":249.734461936,"data":"both reject typedef __builtin_va_list va_list; struct S; int f(void) { va_list ap; return __builtin_va_arg(ap, struct S); }\n"}
+,{"stream_name":"stdout","time":249.734466319,"data":"  gcc: argument to ‘va_arg’ is of incomplete type ‘struct S’\n"}
+,{"stream_name":"stdout","time":249.734470743,"data":"  hearth: SemaError { kind: WrongOperand(\"a complete type\"), at: 17 }\n"}
+,{"stream_name":"stdout","time":249.734474779,"data":"both reject typedef __builtin_va_list va_list; int f(void) { va_list ap; return __builtin_va_arg(ap, void); }\n"}
+,{"stream_name":"stdout","time":249.734479596,"data":"  gcc: argument to ‘va_arg’ is of incomplete type ‘void’\n"}
+,{"stream_name":"stdout","time":249.734487054,"data":"  hearth: SemaError { kind: WrongOperand(\"a complete type\"), at: 14 }\n"}
+,{"stream_name":"stdout","time":249.734490845,"data":"\n"}
+,{"stream_name":"stdout","time":249.734494152,"data":"thread 'gcc_and_hearth_agree_on_va_arg' (4281) panicked at crates/hearth-frontend/tests/gcc_verdicts.rs:224:5:\n"}
+,{"stream_name":"stdout","time":249.734498319,"data":"typedef __builtin_va_list va_list; int f(void) { va_list ap; return __builtin_va_arg(ap, char *); }\n"}
+,{"stream_name":"stdout","time":249.734502023,"data":"  gcc: Ok(())\n"}
+,{"stream_name":"stdout","time":249.734505462,"data":"  hearth: Err(\"SemaError { kind: BadConversion, at: 14 }\")\n"}
+,{"stream_name":"stdout","time":249.734509154,"data":"note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"}
+,{"stream_name":"stdout","time":249.73451278,"data":"\n"}
+,{"stream_name":"stdout","time":249.734516034,"data":"\n"}
+,{"stream_name":"stdout","time":249.734519308,"data":"failures:\n"}
+,{"stream_name":"stdout","time":249.73452273,"data":"    gcc_and_hearth_agree_on_va_arg\n"}
+,{"stream_name":"stdout","time":249.734526202,"data":"\n"}
+,{"stream_name":"stdout","time":249.734529576,"data":"test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.64s\n"}
+,{"stream_name":"stdout","time":249.734533297,"data":"\n"}
+,{"stream_name":"stdout","time":249.734540204,"data":"error: test failed, to rerun pass `-p hearth-frontend --test gcc_verdicts`\n"}
+,{"stream_name":"stdout","time":249.734543237,"data":"\n"}
+,{"stream_name":"stdout","time":249.734546404,"data":"\n"}
+,{"stream_name":"stdout","time":249.734893519,"data":"[hearth 04:03:26] done: ok=False in 248.8s\n"}
+,{"stream_name":"stderr","time":252.10059561,"data":"/usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\\|'\n"}
+,{"stream_name":"stderr","time":252.100624012,"data":"  cells[i][c] = re.sub('\\\\\\\\\\|', '|', cell)\n"}
+,{"stream_name":"stderr","time":252.402745283,"data":"/usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\\_'\n"}
+,{"stream_name":"stderr","time":252.402774641,"data":"  text = re.sub(r'_', '\\_', text) # Escape underscores in display text\n"}
+,{"stream_name":"stderr","time":254.133083475,"data":"[NbConvertApp] Converting notebook __script__.ipynb to html\n"}
+,{"stream_name":"stderr","time":255.273006427,"data":"[NbConvertApp] Writing 423610 bytes to __results__.html\n"}
+]
