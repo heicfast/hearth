@@ -76,7 +76,7 @@ fn arithmetic_and_a_call_lower_to_registers_and_instructions() {
     for line in &lines {
         eprintln!("{line}");
     }
-    assert_eq!(lines.len(), 18, "{lines:#?}");
+    assert_eq!(lines.len(), 19, "{lines:#?}");
     // A parameter's binding is its record in the parameter table, flagged: a body's
     // init-declarator indices are counted separately and may equal it.
     let b = binding_of(&unit, b"f", 1);
@@ -93,20 +93,23 @@ fn arithmetic_and_a_call_lower_to_registers_and_instructions() {
         "Bin Int 7 2 6 3",
         "Store Int 7 0 4294967295 0",
         "Symbol Function 8 4294967295 4294967295 4694113796804657358",
-        "Local Int 9 4294967295 4294967295 2",
-        "Load Int 10 9 4294967295 0",
-        &format!("Local Int 11 4294967295 4294967295 {a}"),
-        "Load Int 12 11 4294967295 0",
-        "Const Int 13 4294967295 4294967295 1",
-        "Bin Int 14 12 13 4",
-        "Call Int 15 8 0 0",
-        "Ret Int 15 4294967295 4294967295 0",
+        // The designator decays to a pointer to the function: a copy of the pointer
+        // type, whose register the call names.
+        "Copy Pointer 9 8 4294967295 0",
+        "Local Int 10 4294967295 4294967295 2",
+        "Load Int 11 10 4294967295 0",
+        &format!("Local Int 12 4294967295 4294967295 {a}"),
+        "Load Int 13 12 4294967295 0",
+        "Const Int 14 4294967295 4294967295 1",
+        "Bin Int 15 13 14 4",
+        "Call Int 16 9 0 0",
+        "Ret Int 16 4294967295 4294967295 0",
     ];
     assert_eq!(lines, expected);
     // The call's arguments, linked in order: c and a - 1.
-    let first = unit.ir_args[ir[16].c as usize];
+    let first = unit.ir_args[ir[17].c as usize];
     let second = unit.ir_args[first.next as usize];
-    assert_eq!((first.value, second.value, second.next), (10, 14, u32::MAX));
+    assert_eq!((first.value, second.value, second.next), (11, 15, u32::MAX));
 }
 
 /// The binding of the parameter `index` of the function `f`: its place in the unit's
@@ -255,8 +258,11 @@ fn calls_and_va_arg_lower_to_their_operands() {
     let defining =
         |ir: &[Ir], register: u32| ir.iter().find(|ir| ir.a == register).copied().expect("a defined register");
     let call = ir.iter().position(|ir| ir.op == Op::Call).expect("the call");
+    // The callee is the pointer the designator decays to, copied from the symbol's record.
     let callee = defining(&ir, ir[call].b);
-    assert_eq!((callee.op, callee.bits), (Op::Symbol, name_hash(b"g")));
+    assert_eq!(callee.op, Op::Copy);
+    let symbol = defining(&ir, callee.b);
+    assert_eq!((symbol.op, symbol.bits), (Op::Symbol, name_hash(b"g")));
     let first = unit.ir_args[ir[call].c as usize];
     let second = unit.ir_args[first.next as usize];
     assert_eq!((defining(&ir, first.value).op, defining(&ir, second.value).op), (Op::Local, Op::Load));

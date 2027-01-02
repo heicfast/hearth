@@ -1177,18 +1177,14 @@ impl<T: Context> Lower<'_, T> {
                 }
                 self.load(place)
             }
-            // An array decays to a pointer to its first element: the address as a value
-            // of the pointer type, never the array's own register, which a call would
-            // pass as the array's bytes. A function designator's address is already
-            // the pointer's value, and its own register stays: the emitter knows the
-            // function by it.
+            // An array decays to a pointer to its first element, and a function
+            // designator to a pointer to the function: the address as a value of the
+            // pointer type, never the array's own register, which a call would pass as
+            // the array's bytes, nor the function's, which has no width. The emitters
+            // find the symbol a call names through the copy.
             Expr::Convert(Convert::Decay, operand) => {
                 let place = self.place(operand)?;
-                if self.ty(place.ty).kind == TypeKind::Function {
-                    Ok(place.address)
-                } else {
-                    self.emit(Ir::new(Op::Copy, ty).over(place.address, NO_REG))
-                }
+                self.emit(Ir::new(Op::Copy, ty).over(place.address, NO_REG))
             }
             Expr::Convert(_, operand) => self.converted(operand, ty),
             Expr::Ident(_) => self.identifier(typed),

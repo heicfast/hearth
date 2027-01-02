@@ -367,6 +367,16 @@ impl<'u, 'o> Emitter<'u, 'o> {
         self.unit.ty(id)
     }
 
+    /// The record a call's callee names: through the copies that carry a function
+    /// designator's address to it, to the symbol's record, when one does.
+    fn callee(&self, vreg: VReg) -> Ir {
+        let mut ir = self.defined[vreg as usize];
+        while ir.op == Op::Copy {
+            ir = self.defined[ir.b as usize];
+        }
+        ir
+    }
+
     /// The type of the register `vreg`, as its defining instruction names it.
     /// Whether the record yields an address: a frame slot's, a static object's, a
     /// string constant's, a variably modified object's storage or a temporary's.
@@ -1697,7 +1707,7 @@ impl<'u, 'o> Emitter<'u, 'o> {
     fn call(&mut self, ir: Ir) -> Done<()> {
         // The variadic builtins are the emitter's own: `va_start` writes the list,
         // `va_end` is nothing, `va_copy` copies the list.
-        let callee = self.defined[ir.b as usize];
+        let callee = self.callee(ir.b);
         if callee.op == Op::Symbol {
             let arguments = self.arguments(ir.c);
             match variadic_builtin(callee.bits) {
@@ -1781,7 +1791,7 @@ impl<'u, 'o> Emitter<'u, 'o> {
             self.code(x86::mov(&Operand::dword(ACC), &Operand::imm(sse as i64)))?;
         }
         // The call: to the symbol the callee names, or through its address.
-        let callee = self.defined[ir.b as usize];
+        let callee = self.callee(ir.b);
         if callee.op == Op::Symbol {
             let (symbol, _) = self.symbol(callee.bits)?;
             let call = x86::call()?;

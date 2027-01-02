@@ -50,6 +50,8 @@ pub const NO_SECTION: u32 = u32::MAX;
 pub const WEAK: u8 = 1;
 /// Set in [`Symbol::flags`] for `__attribute__((weakref))`.
 pub const WEAK_REF: u8 = 2;
+/// Set in [`Symbol::flags`] for a function declared `inline`.
+pub const INLINE: u8 = 4;
 
 /// A name the unit binds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -587,7 +589,9 @@ pub fn bind_record<T: Tables>(
             align,
             initialized: init.initializer != NO_NODE,
             assembly,
-            flags: (u8::from(layout.weak) * WEAK) | (u8::from(layout.weakref) * WEAK_REF),
+            flags: (u8::from(layout.weak) * WEAK)
+                | (u8::from(layout.weakref) * WEAK_REF)
+                | (u8::from(function && specs.function & 1 != 0) * INLINE),
             alias: layout.alias,
             section: layout.section,
         };
