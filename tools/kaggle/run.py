@@ -8,11 +8,13 @@ results into results/<run-id>/. The Kaggle token is read from KAGGLE_API_TOKEN_<
 Usage: python3 tools/kaggle/run.py --account 2 --mode test|bench|info
                                     [--input FILE ...] [--tile N] [--iterations N]
                                     [--timeout-min 90] [--label TEXT]
+       python3 tools/kaggle/run.py --collect RUN_ID [--timeout-min 90]
 """
 
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 import hashlib
 import json
 import os
@@ -155,23 +157,24 @@ def wait_for_dataset(kaggle: "Kaggle", reference: str) -> None:
 QUEUE_LIMIT = 600
 
 
-def wait_for_kernel(kaggle: "Kaggle", kernel_dir: Path, deadline: float, clock=time.time, pause=time.sleep) -> tuple[str, int]:
-    """Waits for the kernel to finish, within `deadline`: its last status, and how many
-    pushes it took, as a kernel queued for `QUEUE_LIMIT` seconds is pushed again."""
+def wait_for_kernel(kaggle: "Kaggle", kernel: str, deadline: float, republish: Callable[[], None] | None, clock=time.time, pause=time.sleep) -> tuple[str, int]:
+    """Waits for the kernel `kernel`, an `owner/slug`, to finish within `deadline`: its
+    last status, and how many pushes it took. A kernel queued for `QUEUE_LIMIT` seconds
+    is pushed again by `republish`; without one, the wait only waits."""
     status = ""
     pushes = 1
     queued_since = None
     while clock() < deadline:
         pause(30)
-        raw = kaggle.cli("kernels", "status", f"{kaggle.username}/{KERNEL_SLUG}")
+        raw = kaggle.cli("kernels", "status", kernel)
         # Example: 'user/slug has status "KernelWorkerStatus.COMPLETE"'
         status = raw.strip().rstrip('")').rsplit(".", 1)[-1]
         if status in ("COMPLETE", "ERROR", "CANCEL"):
             return status, pushes
         if status == "QUEUED":
             queued_since = clock() if queued_since is None else queued_since
-            if clock() - queued_since > QUEUE_LIMIT:
-                print(kaggle.cli("kernels", "push", "-p", str(kernel_dir)).strip(), flush=True)
+            if republish is not None and clock() - queued_since > QUEUE_LIMIT:
+                republish()
                 pushes += 1
                 queued_since = None
         else:
@@ -221,7 +224,8 @@ DEFAULT_INPUTS = {
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--account", type=int, required=True)
+    parser.add_argument("--account", type=int)
+    parser.add_argument("--collect", metavar="RUN_ID", help="finish a run whose runner was interrupted after its push: wait for its kernel, copy its results, complete its record")
     parser.add_argument("--mode", choices=("test", "bench", "info"), default="test")
     parser.add_argument("--input", action="append", default=None)
     parser.add_argument("--tile", type=int, default=1)
@@ -232,6 +236,11 @@ def main() -> None:
     parser.add_argument("--no-count", action="store_true", help="build the workers without their operation counting")
     parser.add_argument("--skip", action="append", default=None, metavar="STEP", help="a step the session asks the kernel not to run; the record names it")
     args = parser.parse_args()
+    if args.collect:
+        collect(args.collect, args.timeout_min)
+        return
+    if args.account is None:
+        parser.error("--account is required")
 
     started = time.time()
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -256,37 +265,78 @@ def main() -> None:
         write_metadata(upload, username, slug, config, [f"{username}/gpucc-baseline"] if args.baseline else [])
         kernel_dir = upload / "kernel"
         dataset_dir = upload / slug
+        kernel = f"{username}/{KERNEL_SLUG}"
+        # The record is written before the push and completed after it: a runner that
+        # is interrupted in between leaves a run `--collect` can finish, its identity kept.
+        record = {"run_id": run_id, "account": args.account, "username": username, "commit": commit, "identity": identity, "dataset": f"{username}/{slug}", "config": config, "status": "started", "started": started, "pushes": None}
+        record_path = ROOT / "results" / run_id / "run-record.json"
+        record_path.parent.mkdir(parents=True)
+        record_path.write_text(json.dumps(record, indent=1))
         remove_stale_datasets(kaggle, username, slug)
+
+        def republish() -> None:
+            print(kaggle.cli("kernels", "push", "-p", str(kernel_dir)).strip(), flush=True)
+
         kaggle.cli("datasets", "create", "-p", str(dataset_dir), "--dir-mode", "zip")
         wait_for_dataset(kaggle, f"{username}/{slug}")
-        print(kaggle.cli("kernels", "push", "-p", str(kernel_dir)).strip(), flush=True)
+        republish()
 
         deadline = time.time() + args.timeout_min * 60
-        status, pushes = wait_for_kernel(kaggle, kernel_dir, deadline)
+        status, pushes = wait_for_kernel(kaggle, kernel, deadline, republish)
         if status not in ("COMPLETE", "ERROR", "CANCEL"):
             fail(f"kernel did not finish within {args.timeout_min} minutes; last status {status}")
+        record["pushes"] = pushes
+        complete(kaggle, kernel, status, record, record_path)
 
-        output = ROOT / "results" / run_id
-        output.mkdir(parents=True)
-        kaggle.cli("kernels", "output", f"{username}/{KERNEL_SLUG}", "-p", str(output))
-        kaggle.cli("datasets", "delete", "-y", f"{username}/{slug}")
-        quota_seconds = None
-        snapshot_used = None
-        run_json = output / "run.json"
-        if run_json.exists():
-            run_summary = json.loads(run_json.read_text())
-            quota_seconds = run_summary.get("wall_seconds")
-            snapshot_used = run_summary.get("snapshot")
-        snapshot_match = snapshot_used == identity
-        record = {"run_id": run_id, "account": args.account, "username": username, "commit": commit, "snapshot_match": snapshot_match, "config": config, "status": status, "wall_seconds": quota_seconds, "runner_seconds": round(time.time() - started, 1), "pushes": pushes}
-        (output / "run-record.json").write_text(json.dumps(record, indent=1))
-        with (ROOT / "results" / "quota-log.jsonl").open("a") as handle:
-            handle.write(json.dumps(record) + "\n")
-        print(json.dumps(record, indent=1))
-        if not snapshot_match:
-            fail(f"the kernel did not run the uploaded snapshot (used {snapshot_used}, uploaded {identity})")
-        if status != "COMPLETE":
-            sys.exit(2)
+
+def delete_dataset(kaggle: "Kaggle", reference: str) -> None:
+    """Deletes the run's source dataset when the account still holds it; a run collected
+    long after its push may find a later run's cleanup has taken it."""
+    listing = kaggle.cli("datasets", "list", "--mine", "--csv")
+    if any(line.split(",")[0].strip().strip('"') == reference for line in listing.splitlines()[1:]):
+        kaggle.cli("datasets", "delete", "-y", reference)
+    else:
+        print(f"dataset {reference} is already gone", flush=True)
+
+
+def complete(kaggle: "Kaggle", kernel: str, status: str, record: dict, record_path: Path) -> None:
+    """Copies the finished kernel's results beside its record, checks that the kernel ran
+    the uploaded snapshot, and completes the record and the quota log. The record says
+    `status`; a kernel that did not complete exits with 2, after its record is written."""
+    output = record_path.parent
+    kaggle.cli("kernels", "output", kernel, "-p", str(output))
+    delete_dataset(kaggle, record["dataset"])
+    run_json = output / "run.json"
+    run_summary = json.loads(run_json.read_text()) if run_json.exists() else {}
+    snapshot_used = run_summary.get("snapshot")
+    record.update({"status": status, "snapshot_match": snapshot_used == record["identity"], "wall_seconds": run_summary.get("wall_seconds"), "runner_seconds": round(time.time() - record["started"], 1)})
+    record_path.write_text(json.dumps(record, indent=1))
+    with (ROOT / "results" / "quota-log.jsonl").open("a") as handle:
+        handle.write(json.dumps(record) + "\n")
+    print(json.dumps(record, indent=1))
+    if not record["snapshot_match"]:
+        fail(f"the kernel did not run the uploaded snapshot (used {snapshot_used}, uploaded {record['identity']})")
+    if status != "COMPLETE":
+        sys.exit(2)
+
+
+def collect(run_id: str, timeout_min: int) -> None:
+    """Finishes the run `run_id`, whose runner was interrupted after its push: waits for
+    its kernel within `timeout_min` minutes, then completes its record. A kernel still
+    not finished leaves the run waiting, to be collected again."""
+    record_path = ROOT / "results" / run_id / "run-record.json"
+    if not record_path.is_file():
+        fail(f"no run {run_id} under results")
+    record = json.loads(record_path.read_text())
+    if record["status"] != "started":
+        fail(f"run {run_id} is not waiting for a kernel: {record['status']}")
+    with tempfile.TemporaryDirectory(prefix="hearth-kaggle-") as temporary:
+        kaggle = Kaggle(record["account"], Path(temporary))
+        kernel = f"{record['username']}/{KERNEL_SLUG}"
+        status, _ = wait_for_kernel(kaggle, kernel, time.time() + timeout_min * 60, None)
+        if status not in ("COMPLETE", "ERROR", "CANCEL"):
+            fail(f"kernel did not finish within {timeout_min} minutes; last status {status}")
+        complete(kaggle, kernel, status, record, record_path)
 
 
 if __name__ == "__main__":

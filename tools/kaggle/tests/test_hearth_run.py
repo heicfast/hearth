@@ -9,6 +9,7 @@ import contextlib
 import hashlib
 import importlib.util
 import io
+import json
 import tempfile
 import time
 import unittest
@@ -351,12 +352,12 @@ class SnapshotAmalgamation(unittest.TestCase):
         now = [1000.0]
         statuses = iter(["QUEUED"] * 24 + ["RUNNING", "COMPLETE"])
         pushes = []
+        asked = []
 
         class Kaggle:
-            username = "user"
-
             def cli(self, *words):
                 if words[1] == "status":
+                    asked.append(words)
                     return f'user/slug has status "KernelWorkerStatus.{next(statuses)}"'
                 pushes.append(words[1])
                 return "pushed"
@@ -366,9 +367,87 @@ class SnapshotAmalgamation(unittest.TestCase):
             now[0] += seconds
 
         with contextlib.redirect_stdout(io.StringIO()):
-            status, count = self.runner.wait_for_kernel(Kaggle(), kernel_dir, now[0] + 3600, clock=lambda: now[0], pause=pause)
+            republish = lambda: pushes.append("push")
+            status, count = self.runner.wait_for_kernel(Kaggle(), "user/slug", now[0] + 3600, republish, clock=lambda: now[0], pause=pause)
         self.assertEqual((status, count), ("COMPLETE", 2))
         self.assertEqual(pushes, ["push"])
+        self.assertEqual([words[2] for words in asked], ["user/slug"] * 26)
+
+    def test_a_collected_run_only_waits(self):
+        """A run collected after its runner stopped cannot push again: the wait only waits."""
+        now = [1000.0]
+        statuses = iter(["QUEUED"] * 24 + ["COMPLETE"])
+
+        class Kaggle:
+            def cli(self, *words):
+                return f'user/slug has status "KernelWorkerStatus.{next(statuses)}"'
+
+        def pause(seconds):
+            now[0] += 30
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            status, count = self.runner.wait_for_kernel(Kaggle(), "user/slug", now[0] + 3600, None, clock=lambda: now[0], pause=pause)
+        self.assertEqual((status, count), ("COMPLETE", 1))
+
+
+class RunRecords(unittest.TestCase):
+    """The record a runner writes before its push and completes after it (tools/kaggle/run.py)."""
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("kaggle_records", Path(__file__).resolve().parents[1] / "run.py")
+        cls.runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.runner)
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="hearth-records-")
+        root = mock.patch.object(self.runner, "ROOT", Path(self.tmp.name))
+        root.start()
+        self.addCleanup(root.stop)
+        self.addCleanup(self.tmp.cleanup)
+        self.identity = {"run_id": "r", "commit": "abc", "sha256": "d"}
+        self.record = {"run_id": "r", "account": 1, "username": "user", "commit": "abc", "identity": self.identity, "dataset": "user/hearth-src-r", "config": {}, "status": "started", "started": 1000.0, "pushes": None}
+        self.path = self.runner.ROOT / "results" / "r" / "run-record.json"
+        self.path.parent.mkdir(parents=True)
+        self.path.write_text(json.dumps(self.record))
+
+    def kernel(self, snapshot: dict):
+        """A Kaggle whose kernel wrote `snapshot` into its run.json and whose account holds the run's dataset."""
+        run_json = self.path.parent / "run.json"
+        rows = "ref, title\nuser/hearth-src-r, t\n"
+        words = []
+
+        class Kaggle:
+            def cli(kaggle, *words_):
+                words.append(words_)
+                if words_[1] == "output":
+                    run_json.write_text(json.dumps({"snapshot": snapshot, "wall_seconds": 12.5}))
+                return rows if words_[1] == "list" else ""
+        return Kaggle()
+
+    def completed(self, snapshot: dict) -> dict:
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.runner.complete(self.kernel(snapshot), "user/hearth-run", "COMPLETE", self.record, self.path)
+        return json.loads(self.path.read_text())
+
+    def test_a_completed_run_records_that_its_kernel_ran_the_uploaded_snapshot(self):
+        final = self.completed(self.identity)
+        self.assertEqual((final["status"], final["snapshot_match"], final["wall_seconds"]), ("COMPLETE", True, 12.5))
+        self.assertEqual(json.loads((self.runner.ROOT / "results" / "quota-log.jsonl").read_text()), final)
+
+    def test_a_run_whose_kernel_ran_another_snapshot_is_recorded_and_fails(self):
+        with self.assertRaises(SystemExit):
+            self.completed({"run_id": "other", "commit": "abc", "sha256": "e"})
+        final = json.loads(self.path.read_text())
+        self.assertEqual((final["status"], final["snapshot_match"]), ("COMPLETE", False))
+
+    def test_a_collected_run_is_one_waiting_for_its_kernel(self):
+        self.record["status"] = "COMPLETE"
+        self.path.write_text(json.dumps(self.record))
+        with self.assertRaises(SystemExit):
+            self.runner.collect("r", 1)
+        with self.assertRaises(SystemExit):
+            self.runner.collect("never-run", 1)
 
 
 class ProgramVersion(unittest.TestCase):
