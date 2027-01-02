@@ -312,6 +312,7 @@ fn encode_one(inst: &Inst) -> Result<Instruction, Error> {
         Op::Jmp | Op::Jcc(_) => return Err(Error::Operand("a branch without its label")),
         Op::Setcc(cond) => x86::setcc(cond, &a()),
         Op::Ret => Ok(x86::ret()),
+        Op::Ud2 => Ok(x86::ud2()),
         Op::MoveF(precision) => match encoded(&operands[0]) {
             Encoded::Xmm(dst) => sse::load(precision, dst, &b()),
             Encoded::Mem(mem) => sse::store(precision, xmm(&operands[1])?, &mem),
@@ -326,6 +327,13 @@ fn encode_one(inst: &Inst) -> Result<Instruction, Error> {
         Op::Convert(precision) => sse::convert(precision, xmm(&operands[0])?, &b()),
         Op::CompareF { ordered, precision } => sse::compare(precision, ordered, xmm(&operands[0])?, &b()),
         Op::XorF(precision) => sse::xor(precision, xmm(&operands[0])?, &b()),
+        Op::AndF(precision) => sse::and(precision, xmm(&operands[0])?, &b()),
+        Op::Bswap => x86::bswap(&a()),
+        Op::Bsr => x86::bsr(&a(), &b()),
+        Op::Bsf => x86::bsf(&a(), &b()),
+        Op::Rol => x86::rol(&a(), Count::Immediate(immediate(&operands[1])?)),
+        Op::ShiftRightD => sse::shift_right_d(xmm(&operands[0])?, immediate(&operands[1])?),
+        Op::ShiftRightQ => sse::shift_right_q(xmm(&operands[0])?, immediate(&operands[1])?),
         Op::AllOnes => sse::all_ones(xmm(&operands[0])?, &b()),
         Op::ShiftLeftD => sse::shift_left_d(xmm(&operands[0])?, immediate(&operands[1])?),
         Op::ShiftLeftQ => sse::shift_left_q(xmm(&operands[0])?, immediate(&operands[1])?),
@@ -335,6 +343,7 @@ fn encode_one(inst: &Inst) -> Result<Instruction, Error> {
             _ => return Err(Error::Operand("an SSE register or a memory operand")),
         },
         Op::IntToXmm => sse::int_to_xmm(xmm(&operands[0])?, &b(), width_of(&operands[1])?),
+        Op::XmmToInt => sse::xmm_to_int(&a(), xmm(&operands[1])?, width_of(&operands[0])?),
     };
     instruction.map_err(|reason| invalid(inst, reason))
 }

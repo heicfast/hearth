@@ -20,6 +20,65 @@ struct Scenario {
 const SCENARIOS: &[Scenario] = &[
     Scenario {
         source: r#"
+int first(int n) {
+  retry:
+  n += 1;
+  if (n < 5) goto retry;
+  return n;
+}
+int second(int n) {
+  retry:
+  n *= 2;
+  if (n < 100) goto retry;
+  return n;
+}
+"#,
+        declarations: "int first(int); int second(int);",
+        main: r#"printf("%d %d\n", first(0), second(3));"#,
+    },
+    // A call passing one eightbyte on the stack, from frames of four sizes: the
+    // callee's aligned SSE stores on its own stack fault unless every caller hands it
+    // the stack 16-byte aligned, which the ABI requires at every call.
+    Scenario {
+        source: r#"
+extern int printf(const char *, ...);
+int seven(int a, int b, int c, int d, int e, int f, int g) { return printf("%d %d %.1f\n", a + g, b + f, 1.5); }
+int one(int n) { int x = n; return seven(1, 2, 3, 4, 5, 6, x); }
+int two(int n) { int x = n; int y = n * 2; return seven(1, 2, 3, 4, 5, 6, x + y); }
+int three(int n) { int x = n; int y = n * 2; int z = n * 3; return seven(1, 2, 3, 4, 5, 6, x + y + z); }
+int four(int n) { int x = n; int y = n * 2; int z = n * 3; int w = n * 4; return seven(1, 2, 3, 4, 5, 6, x + y + z + w); }
+"#,
+        declarations: "int one(int); int two(int); int three(int); int four(int);",
+        main: r#"printf("%d\n", one(7) + two(7) + three(7) + four(7));"#,
+    },
+    // Static objects of different bodies under one name: each body's own.
+    Scenario {
+        source: r#"
+int first(void) { static const char *const names[] = { "a", "b", 0 }; return names[0][0] + names[1][0]; }
+int second(void) { static const char *const names[] = { "x", "yy", 0 }; return names[0][0] * names[1][1]; }
+int third(void) { static int n = 5; static int m = 7; n++; return n * 10 + m; }
+int fourth(void) { static int n = 9; n += 2; return n; }
+int fifth(void) { static const char *const names[] = { "a", "b", 0 }; return names[1][1]; }
+"#,
+        declarations: "int first(void); int second(void); int third(void); int fourth(void); int fifth(void);",
+        main: r#"printf("%d %d %d %d %d\n", first(), second(), third(), fourth(), fifth());"#,
+    },
+    // A structure passed by value from a unit's function to another, and a pointer
+    // to one: the bytes in the registers, and the address alone.
+    Scenario {
+        source: r#"
+struct Pair { int a, b; };
+struct Pair make(int a, int b) { struct Pair p; p.a = a; p.b = b; return p; }
+int use_pair(struct Pair p) { return p.a * 10 + p.b; }
+int use_two(struct Pair p, struct Pair q) { return use_pair(p) * 100 + use_pair(q); }
+int use_ref(struct Pair *p) { return p->a * 10 + p->b; }
+int both(void) { struct Pair p = make(1, 2); struct Pair q = make(5, 6); return use_two(p, q) + use_ref(&p) + use_pair(p); }
+"#,
+        declarations: "struct Pair { int a, b; }; int both(void);",
+        main: r#"printf("%d\n", both());"#,
+    },
+    Scenario {
+        source: r#"
 struct Big { long v[3]; };
 double twice(double *d) { *d *= 2; return *d; }
 long first(long *p) { return p[0]; }
@@ -120,6 +179,32 @@ double mixed(int n, ...) {
 "#,
         declarations: "int total(int, ...); double dtotal(int, ...); double mixed(int, ...);",
         main: r#"printf("%d %.1f %.1f %.1f\n", total(5, 1, 2, 3, 4, 5), dtotal(3, 1.5, 2.5, 3.0), mixed(4, 1, 2.0, 3, 4.0), dtotal(10, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0));"#,
+    },
+    Scenario {
+        source: r#"
+int take(int n, __builtin_va_list ap) {
+    int s = 0;
+    for (int i = 0; i < n; i++) s += __builtin_va_arg(ap, int);
+    return s;
+}
+double take_d(int n, __builtin_va_list ap) { double t = 0; for (int i = 0; i < n; i++) t += __builtin_va_arg(ap, double); return t; }
+int forward(int n, ...) {
+    __builtin_va_list ap;
+    __builtin_va_start(ap, n);
+    int r = take(n, ap);
+    __builtin_va_end(ap);
+    return r;
+}
+double forward_d(int n, ...) {
+    __builtin_va_list ap;
+    __builtin_va_start(ap, n);
+    double r = take_d(n, ap);
+    __builtin_va_end(ap);
+    return r;
+}
+"#,
+        declarations: "int forward(int, ...); double forward_d(int, ...);",
+        main: r#"printf("%d %.1f\n", forward(4, 1, 2, 3, 4), forward_d(3, 1.5, 2.5, 3.0));"#,
     },
     Scenario {
         source: r#"

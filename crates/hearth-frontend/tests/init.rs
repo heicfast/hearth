@@ -356,6 +356,8 @@ fn the_images_of_objects_are_gccs() {
                   static char exact[3] = \"abc\";\n\
                   static char cut[2] = \"abc\";\n\
                   static char joined[5] = \"ab\" \"cd\";\n\
+                  static char braced[] = { \"ab\" \"cd\" };\n\
+                  static char braced_too[6] = { \"abc\" };\n\
                   static double d = 1.5;\n\
                   static float fl = -2.25f;\n\
                   static double from_int = 3;\n\

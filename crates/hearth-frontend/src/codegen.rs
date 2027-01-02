@@ -9,6 +9,7 @@ use hearth_abi::bind::{SymbolKind, Tables, unqualified};
 use hearth_abi::index::NO_TOKEN;
 use hearth_abi::init::Target;
 use hearth_abi::ir::{Ir, IrArg, IrAsm};
+use hearth_abi::pp::expand::SPELLING_ARENA;
 use hearth_abi::types::{Member, NO_TYPE, Param, Type, TypeId};
 use hearth_codegen::{Codegen, EmitError, Function, Static, StaticRelocation, StaticTarget, Symbol, Unit as CodeUnit};
 use hearth_elf::Object;
@@ -21,9 +22,10 @@ use hearth_emit::data;
 /// Why a unit has no object.
 #[derive(Debug, thiserror::Error)]
 pub enum ObjectError {
-    /// A body could not be read.
-    #[error("a body could not be read: {0:?}")]
-    Body(hearth_abi::body::BodyError),
+    /// A body could not be read: the function's name, the error, and the token it is
+    /// at, as text.
+    #[error("the body of `{0}` could not be read: {1:?} at `{2}`")]
+    Body(String, hearth_abi::body::BodyError, String),
     /// A body could not be typed: the function's declaration, by position, and the error.
     #[error("the body of the function declared at {0} could not be typed: {1:?}")]
     Typed(u32, hearth_abi::sema::SemaError),
@@ -31,9 +33,12 @@ pub enum ObjectError {
     #[error("the body of `{0}` could not be lowered: {1:?}")]
     Lowered(String, hearth_abi::lower::LowerError),
     /// The initializers that could not be written, with their errors.
-    #[error("{0} initializers could not be written; the first: {1:?}")]
-    Initialized(usize, (u64, hearth_abi::init::InitError)),
-    /// The emitter refused something.
+    #[error("{0} initializers could not be written; the first, of `{1}`, {2:?} at `{3}`")]
+    Initialized(usize, String, hearth_abi::init::InitError, String),
+    /// The emitter refused something in the function `0`.
+    #[error("the function `{0}`: {1}")]
+    Function(String, #[source] EmitError),
+    /// The emitter refused something outside a function's body.
     #[error(transparent)]
     Emitted(#[from] EmitError),
 }
@@ -299,10 +304,11 @@ pub fn allocated_assembly(
 }
 
 /// The unit as the emitter's oracle, with the private names of the static objects its
-/// bodies declare, which the object file gives them.
+/// bodies declare, which the object file gives them, by the declarator that declares
+/// each: two bodies may declare static objects of one name.
 struct Oracle<'u> {
     unit: &'u Unit<'u>,
-    labels: BTreeMap<u64, &'u str>,
+    labels: BTreeMap<u32, &'u str>,
 }
 
 impl hearth_codegen::Layout for Oracle<'_> {
@@ -316,6 +322,14 @@ impl hearth_codegen::Layout for Oracle<'_> {
     }
 }
 
+impl Oracle<'_> {
+    /// The private name the object file gives the body's static object its
+    /// init-declarator `declarator` declares.
+    fn label(&self, declarator: u32) -> Option<&'_ str> {
+        self.labels.get(&declarator).copied()
+    }
+}
+
 impl CodeUnit for Oracle<'_> {
     fn params(&self, of: TypeId) -> &[Param] {
         let ty = self.unit.ty(of);
@@ -324,15 +338,17 @@ impl CodeUnit for Oracle<'_> {
 
     fn symbol(&self, name: u64) -> Option<Symbol<'_>> {
         match self.unit.symbol(name) {
-            Some(symbol) => {
-                let spelled =
-                    self.labels.get(&name).copied().map(str::as_bytes).unwrap_or_else(|| self.unit.text(name));
-                Some(Symbol { name: spelled, kind: symbol.kind, storage: symbol.storage, defined: symbol.definition })
-            }
+            Some(symbol) => Some(Symbol {
+                name: self.unit.text(name),
+                kind: symbol.kind,
+                storage: symbol.storage,
+                defined: symbol.definition,
+            }),
             // What the unit's scope does not hold: a library function a builtin
             // stands for, which the unit may not declare; or a static object of a
-            // body, an object of the file under the private name the unit gives it,
-            // which its expressions name by their identifier.
+            // body an initializer names by its identifier, which the object file
+            // gives its private name — found only when the name is the one object's,
+            // as an initializer's address does not say which body's it is.
             None => {
                 if let Some(function) = hearth_abi::builtins::library_of(name) {
                     return Some(Symbol {
@@ -342,8 +358,12 @@ impl CodeUnit for Oracle<'_> {
                         defined: false,
                     });
                 }
-                self.unit.block_statics.iter().find(|found| found.name == name)?;
-                let label = self.labels.get(&name).copied().map(str::as_bytes)?;
+                let mut objects = self.unit.block_statics.iter().filter(|found| found.name == name);
+                let object = objects.next()?;
+                if objects.next().is_some() {
+                    return None;
+                }
+                let label = self.label(object.declarator).map(str::as_bytes)?;
                 Some(Symbol {
                     name: label,
                     kind: SymbolKind::Object,
@@ -352,6 +372,11 @@ impl CodeUnit for Oracle<'_> {
                 })
             }
         }
+    }
+
+    fn body_static(&self, declarator: u32) -> Option<Symbol<'_>> {
+        let label = self.label(declarator).map(str::as_bytes)?;
+        Some(Symbol { name: label, kind: SymbolKind::Object, storage: hearth_abi::declare::STATIC, defined: true })
     }
 
     fn string(&self, constant: u32) -> Option<&[u8]> {
@@ -371,7 +396,11 @@ pub fn object(unit: &mut Unit<'_>, bound: &Bound, index: &crate::index::Index) -
     // bodies append the strings of their own static objects to the same data.
     let initializers = init::initialize(unit, bound);
     if let Some(first) = initializers.errors.first() {
-        return Err(ObjectError::Initialized(initializers.errors.len(), *first));
+        let token = (first.1.at.saturating_sub(6)..=first.1.at + 6)
+            .map(|at| expansion_token(unit, at))
+            .collect::<Vec<_>>()
+            .join(" ");
+        return Err(ObjectError::Initialized(initializers.errors.len(), spelled(unit, first.0), first.1, token));
     }
     let mut functions: Vec<(String, TypeId, Vec<Ir>, Vec<IrArg>)> = Vec::new();
     for which in 0..index.declarations.len() {
@@ -384,7 +413,13 @@ pub fn object(unit: &mut Unit<'_>, bound: &Bound, index: &crate::index::Index) -
         let init = unit.records.init_declarators[record.declarators.start as usize];
         let name = unit.records.declarators[init.declarator as usize].name;
         let function = unit.symbol(name).map(|symbol| symbol.ty).unwrap_or(NO_TYPE);
-        let body = unit.read_body(open, close).map_err(ObjectError::Body)?;
+        let body = unit.read_body(open, close).map_err(|error| {
+            let token = (error.at.saturating_sub(8)..=error.at + 8)
+                .map(|at| expansion_token(unit, at))
+                .collect::<Vec<_>>()
+                .join(" ");
+            ObjectError::Body(String::from_utf8_lossy(unit.text(name)).into_owned(), error, token)
+        })?;
         unit.typing = which as u32;
         unit.type_body(function, body).map_err(|error| ObjectError::Typed(which as u32, error))?;
         unit.ir.clear();
@@ -398,8 +433,10 @@ pub fn object(unit: &mut Unit<'_>, bound: &Bound, index: &crate::index::Index) -
     }
     // The bodies' static objects, named as GCC names them once every body is typed.
     let block = init::block_objects(unit);
-    let labels: BTreeMap<u64, &str> =
-        block.iter().map(|object| (object.name, object.label.as_deref().expect("a body's object is named"))).collect();
+    let labels: BTreeMap<u32, &str> = block
+        .iter()
+        .map(|object| (object.declarator, object.label.as_deref().expect("a body's object is named")))
+        .collect();
     let oracle = Oracle { unit, labels };
     let mut object = Object::new();
     let sections = Codegen::sections(&mut object);
@@ -414,7 +451,9 @@ pub fn object(unit: &mut Unit<'_>, bound: &Bound, index: &crate::index::Index) -
         }
     }
     for (name, ty, ir, args) in &functions {
-        codegen.function(&oracle, &Function { name, ty: *ty, ir, args })?;
+        codegen
+            .function(&oracle, &Function { name, ty: *ty, ir, args })
+            .map_err(|error| ObjectError::Function(name.clone(), error))?;
     }
     // The unit's objects with their initializers; those without, in `.bss`; then the
     // bodies', whose image that is all zeros without an address in it is `.bss` too,
@@ -433,6 +472,7 @@ pub fn object(unit: &mut Unit<'_>, bound: &Bound, index: &crate::index::Index) -
             bound.declared[at],
             Some(object.image.clone()),
             relocations,
+            hearth_codegen::NO_DECLARATOR,
         ));
     }
     for symbol in &unit.symbols {
@@ -443,17 +483,35 @@ pub fn object(unit: &mut Unit<'_>, bound: &Bound, index: &crate::index::Index) -
         {
             continue;
         }
-        statics.push(Placed::new(spelled(unit, symbol.name), symbol.ty, None, Vec::new()));
+        statics.push(Placed::new(
+            spelled(unit, symbol.name),
+            symbol.ty,
+            None,
+            Vec::new(),
+            hearth_codegen::NO_DECLARATOR,
+        ));
     }
     for object in &block {
-        let ty = unit.block_statics.iter().find(|found| found.name == object.name).expect("the body's object").ty;
+        let ty = unit
+            .block_statics
+            .iter()
+            .find(|found| found.declarator == object.declarator)
+            .expect("the body's object")
+            .ty;
         let relocations = relocations_of(object, &unit.static_data.strings);
         let zero = object.image.iter().all(|byte| *byte == 0) && relocations.is_empty();
-        statics.push(Placed::new(spelled(unit, object.name), ty, (!zero).then(|| object.image.clone()), relocations));
+        statics.push(Placed::new(
+            spelled(unit, object.name),
+            ty,
+            (!zero).then(|| object.image.clone()),
+            relocations,
+            object.declarator,
+        ));
     }
     for placed in &statics {
         let placed = Static {
             name: &placed.name,
+            declarator: placed.declarator,
             ty: placed.ty,
             image: placed.image.as_deref(),
             relocations: &placed.relocations,
@@ -467,14 +525,23 @@ pub fn object(unit: &mut Unit<'_>, bound: &Bound, index: &crate::index::Index) -
 /// image ([`None`] for `.bss`]) and the addresses in the image.
 struct Placed<'a> {
     name: String,
+    /// The init-declarator of a body's object, which names it in the object file;
+    /// [`hearth_codegen::NO_DECLARATOR`] for an object of the unit.
+    declarator: u32,
     ty: TypeId,
     image: Option<Vec<u8>>,
     relocations: Vec<StaticRelocation<'a>>,
 }
 
 impl<'a> Placed<'a> {
-    fn new(name: String, ty: TypeId, image: Option<Vec<u8>>, relocations: Vec<StaticRelocation<'a>>) -> Self {
-        Placed { name, ty, image, relocations }
+    fn new(
+        name: String,
+        ty: TypeId,
+        image: Option<Vec<u8>>,
+        relocations: Vec<StaticRelocation<'a>>,
+        declarator: u32,
+    ) -> Self {
+        Placed { name, declarator, ty, image, relocations }
     }
 }
 
@@ -492,6 +559,16 @@ fn relocations_of<'a>(object: &'a init::Object, strings: &'a [Vec<u8>]) -> Vec<S
             addend: relocation.addend,
         })
         .collect()
+}
+
+/// The text of the token `at`, as the unit's sources spell it.
+fn expansion_token(unit: &Unit<'_>, at: u32) -> String {
+    let Some(token) = unit.tokens.get(at as usize) else {
+        return "the end".into();
+    };
+    let source = if token.file == SPELLING_ARENA { unit.arena } else { unit.sources[token.file as usize] };
+    let end = (token.off + token.len) as usize;
+    String::from_utf8_lossy(&source[token.off as usize..end]).into_owned()
 }
 
 /// The symbol's spelling.

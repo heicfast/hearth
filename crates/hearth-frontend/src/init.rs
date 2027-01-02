@@ -27,6 +27,9 @@ pub struct Object {
     /// The declaration, by number of position: the object's own, or the function's
     /// for an object of a function body.
     pub declaration: u32,
+    /// The init-declarator that declares the object: what tells a body's objects of
+    /// the same name apart.
+    pub declarator: u32,
     /// The object's bytes, the words an address goes in left zero.
     pub image: Vec<u8>,
     pub relocations: Vec<Relocation>,
@@ -108,6 +111,7 @@ pub fn initialize(unit: &mut Unit<'_>, bound: &Bound) -> Initializers {
             let mut object = Object {
                 name,
                 declaration: which,
+                declarator: init_declarator.declarator,
                 image: vec![0; unit.ty(ty).size as usize],
                 relocations: Vec::new(),
                 label: None,

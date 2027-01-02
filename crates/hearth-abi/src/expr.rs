@@ -193,6 +193,37 @@ pub enum ExprErrorKind {
     OutOfStorage,
 }
 
+impl Expr {
+    /// The name of the node's kind, for a diagnostic.
+    pub const fn kind_name(self) -> &'static str {
+        match self {
+            Expr::Int(_) => "an integer constant",
+            Expr::Char(_) => "a character constant",
+            Expr::Float(_) => "a floating constant",
+            Expr::Str(_) => "a string literal",
+            Expr::Ident(_) => "an identifier",
+            Expr::Unary(..) => "a unary operation",
+            Expr::Binary(..) => "a binary operation",
+            Expr::Assign(..) => "an assignment",
+            Expr::Cond(..) => "a conditional",
+            Expr::Call(..) => "a call",
+            Expr::Convert(..) => "a conversion",
+            Expr::Index(..) => "an index",
+            Expr::Member(..) => "a member",
+            Expr::Cast(..) => "a cast",
+            Expr::SizeofType(..) => "sizeof a type",
+            Expr::SizeofExpr(_) => "sizeof an expression",
+            Expr::AlignofType(..) => "_Alignof a type",
+            Expr::AlignofExpr(_) => "_Alignof an expression",
+            Expr::Compound(..) => "a compound literal",
+            Expr::StmtExpr(_) => "a statement expression",
+            Expr::VaArg(..) => "va_arg",
+            Expr::Offsetof(..) => "offsetof",
+            Expr::AsmOperand { .. } => "an asm operand",
+        }
+    }
+}
+
 /// The tokens the parser reads and the tables it writes: the declaration grammar's
 /// context, which names types, with a table of nodes and one of arguments.
 pub trait Context: DeclareContext {

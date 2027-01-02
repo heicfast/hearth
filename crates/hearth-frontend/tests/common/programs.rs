@@ -291,6 +291,14 @@ pub const PROGRAMS: &[(&str, &[i64])] = &[
         &[7],
     ),
     (
+        "int f(void) { struct cD { char c; union { double u; long l; } u; }; return (int)__builtin_offsetof(struct cD, u) + (int)__builtin_offsetof(struct cD, u.l) + (int)__builtin_offsetof(struct cD, c) + (int)sizeof(struct cD); }",
+        &[],
+    ),
+    (
+        "int f(int n) { int x = 0; n ? (void)(x = 1) : (void)0; (void)(n > 1 ? (void)0 : (void)(x += 2)); return x; }",
+        &[1],
+    ),
+    (
         "int f(int n) { int i = 0, j = 0; switch (n) { case 1: for (;;) { i++; if (i >= 3) break; } j = 100; break; case 2: while (i < 5) { i++; if (i == 4) break; } j = 200; break; default: do { i += 2; } while (i < 7); j = 300; } return i + j; }",
         &[1],
     ),
@@ -334,5 +342,23 @@ pub const PROGRAMS: &[(&str, &[i64])] = &[
     (
         "int f(void) { static char buf[8] = \"ab\"; static int counts[3] = { 1, 2, 7 }; buf[2] = 'c'; counts[1] += counts[0]; return buf[0] + buf[2] + counts[1]; }",
         &[],
+    ),
+    (
+        "int f(int n) { int c = 0; switch (n) { case 1: { switch (n + 1) { case 2: c = 1; goto read_save; default: goto no_save; } read_save: c += 2; no_save: break; } default: c = 3; } return c; }",
+        &[1],
+    ),
+    // A pointer below the other: the difference is negative, in elements.
+    (
+        "int f(int n) { int a[10]; int *p = a + n, *q = a + 7; return (int)(p - q) * 10 + (int)(q - p) + (p - a); }",
+        &[2],
+    ),
+    (
+        "int f(int n) { struct N { long v; int k; int next; int more; }; static struct N nodes[8]; struct M { int a, b, c; }; static struct M ms[8]; struct N *a = nodes + 2, *b = nodes + 5; struct M *p = ms + 1, *q = ms + 4; return (int)(a - b) * 100 + (int)(p - q) + (int)(b - a) + (int)(&nodes[n] - nodes) + (int)((char *)b - (char *)a); }",
+        &[3],
+    ),
+    // An unsigned 64-bit integer as a floating value, below and above 2^63.
+    (
+        "int f(int n) { unsigned long h = 0x123456789abcdefUL + (unsigned long)n; unsigned long big = 0xfedcba9876543210UL; double d = (double)h; double e = (double)big; double s = 0.5 / (1UL << 52); float g = (float)big; return (int)(d / 1099511627776.0 * 10.0) + (int)(e / 1180591620717411303424.0 * 100.0) + (int)(s * 1152921504606846976.0) + (int)(g / 1.0e18); }",
+        &[0],
     ),
 ];

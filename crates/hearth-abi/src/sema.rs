@@ -69,7 +69,8 @@ pub enum Scoped {
 }
 
 /// The binding of a typed node that is not an identifier, or one that names a symbol
-/// of the unit: a static object, a function or an enumerator of the file scope.
+/// of the unit: a function, an enumerator of the file scope or an object declared
+/// `extern` in a body, each by its identifier.
 pub const NO_BINDING: u32 = u32::MAX;
 /// With a parameter's number: the binding of a typed node that names a parameter.
 pub const PARAMETER: u32 = 1 << 31;
@@ -79,6 +80,13 @@ pub const ENUMERATOR: u32 = 1 << 30;
 /// With an initializer's index in the initializer table: the binding of a typed node of
 /// a compound literal, whose typed items are its value's.
 pub const INITIALIZER: u32 = 1 << 29;
+/// With a body's static object's declarator: the binding of a typed node that names a
+/// `static` object a block declares. It is a symbol of the unit, not a place in the
+/// frame, under the private name the object file gives it, which its declarator tells
+/// from the other bodies' objects of the same name.
+pub const STATIC_OBJECT: u32 = 1 << 28;
+/// The flags a binding's high bits carry; what remains is the index they qualify.
+pub const BINDING_FLAGS: u32 = PARAMETER | ENUMERATOR | INITIALIZER | STATIC_OBJECT;
 
 /// A typed expression node: its type, whether it is an lvalue, its kind with its
 /// operands in the typed tree, and, for a statement expression, the compound statement
@@ -90,9 +98,13 @@ pub struct Typed {
     pub node: Expr,
     pub block: u32,
     /// What an identifier names, as the pass bound it: the init-declarator of the
-    /// object in the body, [`PARAMETER`] with a parameter's number, or [`ENUMERATOR`]
-    /// with an enumerator's index; [`NO_BINDING`] for every other node and for an
-    /// identifier that names a symbol of the unit.
+    /// object in the body, [`PARAMETER`] with a parameter's number, [`ENUMERATOR`] with
+    /// an enumerator's index, [`STATIC_OBJECT`] with a body's static object's
+    /// init-declarator; the byte offset for an `offsetof` node, the size or the
+    /// alignment for a `sizeof` or an `_Alignof` of a type; [`NO_BINDING`] for every
+    /// other node, for an identifier that names a symbol of the unit (a function, an
+    /// object declared `extern`, an enumerator of the file scope), and for a variably
+    /// modified type's `sizeof`.
     pub binding: u32,
 }
 
@@ -1525,10 +1537,13 @@ fn expression_inner<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, at: 
         Expr::Ident(name) => {
             let scoped = tables.scoped(name);
             let binding = match scoped {
-                // An object of static storage duration, or one declared `extern`, is
-                // not in the frame: it is a symbol of the unit, named by the identifier
-                // (the object file gives a body's static object its private name).
-                Some(Scoped::Object(local)) if local.storage & (declare::STATIC | declare::EXTERN) != 0 => NO_BINDING,
+                // An object declared `extern` in a body is not in the frame: it is the
+                // unit's symbol its identifier names. A `static` object of a body is a
+                // symbol too, under the private name the object file gives it: the
+                // binding keeps the object's declarator, which tells it from another
+                // body's object of the same name.
+                Some(Scoped::Object(local)) if local.storage & declare::EXTERN != 0 => NO_BINDING,
+                Some(Scoped::Object(local)) if local.storage & declare::STATIC != 0 => STATIC_OBJECT | local.declarator,
                 Some(Scoped::Object(local)) => local.declarator,
                 Some(Scoped::Constant(_, index)) => ENUMERATOR | index,
                 _ => NO_BINDING,
@@ -1595,7 +1610,13 @@ fn expression_inner<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, at: 
             {
                 return Err(pass.error(SemaErrorKind::WrongOperand("a complete type"), at));
             }
-            put(pass, tables, from, TypeKind::ULong as TypeId, false, parsed)
+            // The size or the alignment is kept in the node's binding, read while the
+            // type's tags are in scope; a variably modified type's size is computed by
+            // the lowering from its bound, and is not kept.
+            let of = tables.ty(ty);
+            let kept = if matches!(parsed, Expr::AlignofType(..)) { u64::from(of.align) } else { of.size };
+            let binding = u32::try_from(kept).unwrap_or(NO_BINDING);
+            put_bound(pass, tables, from, TypeKind::ULong as TypeId, false, parsed, binding)
         }
         Expr::SizeofExpr(operand) | Expr::AlignofExpr(operand) => {
             // The operand is not evaluated, and keeps the type it has as written.
@@ -1624,7 +1645,14 @@ fn expression_inner<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, at: 
             {
                 return Err(pass.error(SemaErrorKind::Unbound(name), designator.start));
             }
-            put(pass, tables, from, TypeKind::ULong as TypeId, false, parsed)
+            // The offset is computed here, while the block's tags are in scope: the
+            // lowering reads it from the node's binding, which for this node is the
+            // offset and not an identifier's.
+            let offset = bind::member_offset(&mut *tables, specs, declarator, designator)
+                .ok_or_else(|| pass.error(SemaErrorKind::WrongOperand("a member"), designator.start))?;
+            let offset = u32::try_from(offset)
+                .map_err(|_| pass.error(SemaErrorKind::WrongOperand("a member within 4 GB"), at))?;
+            put_bound(pass, tables, from, TypeKind::ULong as TypeId, false, parsed, offset)
         }
         Expr::Compound(specs, declarator, list) => {
             // An unnamed object of the type the records name, initialized as a declared
@@ -1972,6 +2000,9 @@ fn conditional<T: Context>(
         (assign(pass, tables, l, r.ty, at)?, r.node, r.ty)
     } else if record(lt) && record(rt) && unqualified(tables, l.ty) == unqualified(tables, r.ty) {
         (l.node, r.node, unqualified(tables, l.ty))
+    } else if lt.kind == TypeKind::Void && rt.kind == TypeKind::Void {
+        // Both arms are void, as a statement's value may be: the conditional is void.
+        (l.node, r.node, l.ty)
     } else {
         return Err(pass.error(SemaErrorKind::IncompatibleOperands, at));
     };

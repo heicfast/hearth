@@ -343,6 +343,21 @@ impl<'a, T: Tables> Writer<'a, T> {
 
     /// The items of the list between the braces of `span`, each read in turn.
     fn list(&mut self, span: Span) -> Resolved<()> {
+        // An array of a character type may be initialized by a character string literal
+        // enclosed in braces (C 6.7.9p14): the literal fills the array as the unbraced
+        // form does, and is then the list's only item.
+        if let Some(frame) = self.depth.checked_sub(1).map(|at| self.frames[at])
+            && frame.array
+            // The frame names the element for an array of a size not yet known, and the
+            // array otherwise.
+            && (self.is_character(frame.ty) || self.is_character_array(frame.ty))
+            && (span.start..span.end).all(|at| self.kind(at, span.end) == TokenKind::StringLiteral)
+            && span.start < span.end
+        {
+            let count = self.string(&frame, span)?;
+            self.frames[self.depth - 1].cursor = count;
+            return Ok(());
+        }
         let mut at = span.start;
         while at < span.end {
             let (item, next) = self.item(at, span.end)?;

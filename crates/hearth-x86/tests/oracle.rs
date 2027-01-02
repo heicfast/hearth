@@ -893,6 +893,8 @@ fn the_whole_register_instructions_match_gnu_as() {
         case("pcmpeqd %xmm3, %xmm10", sse::all_ones(Xmm::Xmm10, &xmm(Xmm::Xmm3))),
         case("pslld $31, %xmm15", sse::shift_left_d(Xmm::Xmm15, 31)),
         case("psllq $32, %xmm9", sse::shift_left_q(Xmm::Xmm9, 32)),
+        case("psrld $1, %xmm15", sse::shift_right_d(Xmm::Xmm15, 1)),
+        case("psrlq $32, %xmm9", sse::shift_right_q(Xmm::Xmm9, 32)),
         case("movaps %xmm0, %xmm3", sse::move_aligned(Xmm::Xmm3, &xmm(Xmm::Xmm0))),
         case("movaps %xmm10, %xmm12", sse::move_aligned(Xmm::Xmm12, &xmm(Xmm::Xmm10))),
         case(

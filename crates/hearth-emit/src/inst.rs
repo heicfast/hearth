@@ -152,6 +152,8 @@ pub enum Op {
     Jcc(Cond),
     Setcc(Cond),
     Ret,
+    /// `ud2`: the trap.
+    Ud2,
     /// A scalar value of `precision` moved, added, subtracted, multiplied or divided.
     MoveF(Precision),
     AddF(Precision),
@@ -178,11 +180,27 @@ pub enum Op {
     ShiftLeftD,
     /// `psllq` by an immediate.
     ShiftLeftQ,
+    /// `bswap` of a register of thirty-two or sixty-four bits.
+    Bswap,
+    /// `bsr`: the index of the highest bit set.
+    Bsr,
+    /// `bsf`: the index of the lowest bit set.
+    Bsf,
+    /// `rol` by an immediate.
+    Rol,
+    /// The bitwise and of SSE values of `precision`.
+    AndF(Precision),
+    /// `psrld` by an immediate.
+    ShiftRightD,
+    /// `psrlq` by an immediate.
+    ShiftRightQ,
     /// `movaps`: a whole SSE register moved, aligned.
     MoveAligned,
     /// A general-purpose register moved into an SSE register: `movd` from thirty-two
     /// bits, `movq` from sixty-four.
     IntToXmm,
+    /// `movd` or `movq`: an SSE register's bits into an integer register.
+    XmmToInt,
 }
 
 /// An instruction: what it does, its operands in the encoder's order — the destination
@@ -307,6 +325,7 @@ fn mnemonic(inst: &Inst) -> String {
         Op::Jcc(cond) => format!("j{}", cond.name()),
         Op::Setcc(cond) => format!("set{}", cond.name()),
         Op::Ret => "retq".to_string(),
+        Op::Ud2 => "ud2".to_string(),
         Op::MoveF(precision) => format!("mov{}", scalar(precision)),
         Op::AddF(precision) => format!("add{}", scalar(precision)),
         Op::SubF(precision) => format!("sub{}", scalar(precision)),
@@ -316,6 +335,16 @@ fn mnemonic(inst: &Inst) -> String {
             Precision::Single => "xorps".to_string(),
             Precision::Double => "xorpd".to_string(),
         },
+        Op::AndF(precision) => match precision {
+            Precision::Single => "andps".to_string(),
+            Precision::Double => "andpd".to_string(),
+        },
+        Op::Bswap => format!("bswap{}", suffix(inst.width())),
+        Op::Bsr => format!("bsr{}", suffix(inst.width())),
+        Op::Bsf => format!("bsf{}", suffix(inst.width())),
+        Op::Rol => format!("rol{}", suffix(inst.width())),
+        Op::ShiftRightD => "psrld".to_string(),
+        Op::ShiftRightQ => "psrlq".to_string(),
         Op::IntToFloat(precision) => format!("cvtsi2{}", scalar(precision)),
         Op::FloatToInt(precision) => {
             format!("cvtt{}2si{}", scalar(precision), if width(&operands[0]) == Size::Qword { "q" } else { "" })
@@ -333,7 +362,8 @@ fn mnemonic(inst: &Inst) -> String {
         Op::ShiftLeftD => "pslld".to_string(),
         Op::ShiftLeftQ => "psllq".to_string(),
         Op::MoveAligned => "movaps".to_string(),
-        Op::IntToXmm => {
+        // By the integer operand's width, which says the move for both directions.
+        Op::IntToXmm | Op::XmmToInt => {
             if width(&operands[1]) == Size::Dword {
                 "movd".to_string()
             } else {

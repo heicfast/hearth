@@ -918,18 +918,21 @@ impl Base {
             // the host's, as every operand of a typed node is.
             found => found,
         };
-        Typed { node, block: self.stmt(found.block), binding: self.binding(found.binding), ..found }
+        Typed { node, block: self.stmt(found.block), binding: self.binding(found.binding, node), ..found }
     }
 
     /// The binding of an identifier as the host numbers it: a body object's
     /// init-declarator and a block's enumerator are records of the body's tables; a
-    /// parameter's number and a symbol's name are the same to both.
-    fn binding(&self, binding: u32) -> u32 {
-        use hearth_abi::sema::{ENUMERATOR, NO_BINDING, PARAMETER};
-        if binding == NO_BINDING || binding & PARAMETER != 0 {
+    /// parameter's number and a symbol's name are the same to both, as are the byte
+    /// offset of an `offsetof` and the size or the alignment a `sizeof` of a type
+    /// keeps, which are values and not indices.
+    fn binding(&self, binding: u32, node: hearth_abi::expr::Expr) -> u32 {
+        use hearth_abi::expr::Expr;
+        use hearth_abi::sema::{BINDING_FLAGS, ENUMERATOR, INITIALIZER, NO_BINDING, PARAMETER, STATIC_OBJECT};
+        let value = matches!(node, Expr::Offsetof(..) | Expr::SizeofType(..) | Expr::AlignofType(..));
+        if binding == NO_BINDING || binding & PARAMETER != 0 || value {
             return binding;
         }
-        use hearth_abi::sema::INITIALIZER;
         let (table, tag) = if binding & ENUMERATOR != 0 {
             (Records::Enumerators, ENUMERATOR)
         } else if binding & INITIALIZER != 0 {
@@ -937,8 +940,8 @@ impl Base {
         } else {
             (Records::InitDeclarators, 0)
         };
-        let index = binding & !(PARAMETER | ENUMERATOR | INITIALIZER);
-        self.index(table, index) | tag
+        // A body's static object keeps its flag over its init-declarator's index.
+        self.index(table, binding & !BINDING_FLAGS) | tag | (binding & STATIC_OBJECT)
     }
 
     /// The index as the device numbers it: the unit's records, then the body's own.

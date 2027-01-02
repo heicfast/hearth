@@ -49,9 +49,17 @@ pub trait Unit: Layout {
     fn params(&self, of: TypeId) -> &[Param];
     /// The symbol whose name's hash is `name`.
     fn symbol(&self, name: u64) -> Option<Symbol<'_>>;
+    /// The `static` object a function body declares whose init-declarator is
+    /// `declarator`: a symbol of the unit under the private name the object file gives
+    /// it, which tells it from another body's object of the same name.
+    fn body_static(&self, declarator: u32) -> Option<Symbol<'_>>;
     /// The bytes of the string constant `constant`.
     fn string(&self, constant: u32) -> Option<&[u8]>;
 }
+
+/// The declarator of a static object that is not a function body's: [`Static`]'s
+/// symbol is then its name in the unit.
+pub const NO_DECLARATOR: u32 = u32::MAX;
 
 /// The object's sections the emitter writes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -256,12 +264,37 @@ fn define_symbol(
     unit: &dyn Unit,
     name: u64,
 ) -> Done<SymbolIndex> {
-    if let Some(index) = cache.get(&name) {
-        return Ok(*index);
-    }
     let Some(symbol) = unit.symbol(name) else {
         return Err(EmitError::Missing(format!("symbol {name:#x}")));
     };
+    define_as(object, cache, name, symbol)
+}
+
+/// The object's symbol for the unit's static object of the body declarator
+/// `declarator`, defined once in the cache under the hash of the private name it
+/// spells.
+fn define_body_static(
+    object: &mut Object,
+    cache: &mut BTreeMap<u64, SymbolIndex>,
+    unit: &dyn Unit,
+    declarator: u32,
+) -> Done<SymbolIndex> {
+    let Some(symbol) = unit.body_static(declarator) else {
+        return Err(EmitError::Missing(format!("the body's static object {declarator}")));
+    };
+    define_as(object, cache, name_hash(symbol.name), symbol)
+}
+
+/// The object's symbol for the unit's `symbol`, cached under `key`.
+fn define_as(
+    object: &mut Object,
+    cache: &mut BTreeMap<u64, SymbolIndex>,
+    key: u64,
+    symbol: Symbol<'_>,
+) -> Done<SymbolIndex> {
+    if let Some(index) = cache.get(&key) {
+        return Ok(*index);
+    }
     let index = object.define(hearth_elf::Symbol {
         name: String::from_utf8_lossy(symbol.name).into_owned(),
         binding: if symbol.storage & STATIC != 0 { Binding::Local } else { Binding::Global },
@@ -270,7 +303,7 @@ fn define_symbol(
         value: 0,
         size: 0,
     })?;
-    cache.insert(name, index);
+    cache.insert(key, index);
     Ok(index)
 }
 
@@ -342,14 +375,15 @@ impl<'u, 'o> Emitter<'u, 'o> {
 
     fn type_of(&self, vreg: VReg) -> Type {
         let ir = self.defined[vreg as usize];
-        // A record that yields an address carries the object's type, not the
-        // address's: as a value — an argument, a stored or loaded word — the address is
-        // a pointer, whatever the object is (`&stream` of a structure is not the
-        // structure).
-        if Self::is_address(ir) {
+        // A record that yields the address of an object in memory carries the object's
+        // type: as a value, the object is its bytes there, which a call passes by value.
+        // The address of a scalar's object as a value, and any `&` expression's, is a
+        // pointer: the lowering yields the latter as a copy of the pointer type.
+        let ty = self.ty(ir.ty);
+        if Self::is_address(ir) && !Self::in_memory(&ty) {
             return Type::pointer(hearth_abi::types::NO_TYPE);
         }
-        self.ty(ir.ty)
+        ty
     }
 
     /// The place of `size` bytes below `rbp`, aligned to `align`, growing the frame.
@@ -473,10 +507,9 @@ impl<'u, 'o> Emitter<'u, 'o> {
             }
         }
         // The outgoing area lies at the bottom of the frame, at `rsp` once the frame is
-        // taken; the padding before it makes the frame a multiple of 16, so that a call
-        // finds the stack aligned.
-        self.plan.frame = (self.plan.frame + 15) / 16 * 16;
-        self.plan.frame += outgoing as i32;
+        // taken; the padding above it makes the whole a multiple of 16, so that a call
+        // finds the stack aligned, whatever the area's own size.
+        self.plan.frame = (self.plan.frame + outgoing as i32 + 15) / 16 * 16;
         self.epilogue = self.own_label();
         Ok(())
     }
@@ -859,7 +892,10 @@ impl<'u, 'o> Emitter<'u, 'o> {
                     self.fixed(x86::mov(&Operand::qword(ACC), &Operand::imm(0))?);
                     return self.store(ir.a, ACC);
                 }
-                let (symbol, kind) = self.symbol(ir.bits)?;
+                // A symbol of the unit is named by its name; a static object of a body
+                // by its declarator, which another body's object of the same name
+                // does not share.
+                let (symbol, kind) = if ir.c == NO_REG { self.symbol(ir.bits)? } else { self.body_static(ir.c)? };
                 let kind = if kind == SymbolKind::Function { RelocKind::Plt32 } else { RelocKind::Pc32 };
                 let lea = x86::lea(ACC, &Address::Rip(0))?;
                 self.relocate(lea, kind, symbol, -4);
@@ -879,6 +915,15 @@ impl<'u, 'o> Emitter<'u, 'o> {
             Op::Un => self.unary(ir, &self.ty(ir.ty)),
             Op::Machine => self.machine(ir),
             Op::Convert => self.convert(ir),
+            Op::Reinterpret => {
+                // The slot's bits as they are: a floating value's four are all the
+                // integer sees, the rest of the slot cleared.
+                self.load(ACC, ir.b)?;
+                if self.ty(ir.from()).size == 4 {
+                    self.code(x86::mov(&Operand::dword(ACC), &Operand::dword(ACC)))?;
+                }
+                self.store(ir.a, ACC)
+            }
             Op::Call => self.call(ir),
             Op::Ret => self.return_(ir),
             Op::Br => {
@@ -929,6 +974,13 @@ impl<'u, 'o> Emitter<'u, 'o> {
     fn symbol(&mut self, name: u64) -> Done<(SymbolIndex, SymbolKind)> {
         let kind = self.unit.symbol(name).map(|symbol| symbol.kind).unwrap_or(SymbolKind::Object);
         Ok((self.symbol_index(name)?, kind))
+    }
+
+    /// The object's symbol for the unit's static object of the body declarator
+    /// `declarator`, defined once.
+    fn body_static(&mut self, declarator: u32) -> Done<(SymbolIndex, SymbolKind)> {
+        let kind = self.unit.body_static(declarator).map_or(SymbolKind::Object, |symbol| symbol.kind);
+        Ok((define_body_static(self.object, self.symbols, self.unit, declarator)?, kind))
     }
 
     /// `Local`: the address of the binding's place.
@@ -1252,7 +1304,11 @@ impl<'u, 'o> Emitter<'u, 'o> {
         let done = self.own_label();
         let half = self.own_label();
         self.fixed(x86::test(&Operand::qword(ACC), &Operand::qword(ACC))?);
-        self.branch(Some(Cond::NotSign), done)?;
+        // Negative as a signed word, that is 2^63 or more: halved below.
+        self.branch(Some(Cond::Sign), half)?;
+        // Below 2^63: converted as the signed word it also is.
+        self.code(sse::int_to_float(precision, XMM_ACC, &Operand::qword(ACC), Size::Qword))?;
+        self.branch(None, done)?;
         self.label(half);
         self.code(x86::mov(&Operand::qword(OPERAND), &Operand::qword(ACC)))?;
         self.code(x86::shr(&Operand::qword(OPERAND), Count::One))?;
@@ -1438,9 +1494,8 @@ impl<'u, 'o> Emitter<'u, 'o> {
         if Self::in_memory(ty) {
             return Err(EmitError::Unsupported("va_arg of a structure, a union or an array"));
         }
-        if self.plan.va_area.is_none() {
-            return Err(EmitError::Unsupported("va_arg in a function that is not variadic"));
-        }
+        // The list may be the function's own or a parameter's, as `vprintf`'s is: the
+        // tag's fields address the arguments wherever the list was opened.
         let precision = Self::precision(ty);
         let floating = Self::floating(ty);
         let (overflow, done) = (self.own_label(), self.own_label());
@@ -1546,9 +1601,12 @@ impl<'u, 'o> Emitter<'u, 'o> {
         let mut places = Vec::new();
         for argument in &arguments {
             let mut registers = [(None, None), (None, None)];
-            // An address is one eightbyte of the integer class, whatever its object.
+            // An object in memory at the address the record yields is passed by its
+            // bytes, classified as its type; a pointer is one eightbyte of the integer
+            // class.
             let defined = self.defined[argument.value as usize];
-            let passing = if Self::is_address(defined) {
+            let object = self.ty(defined.ty);
+            let passing = if Self::is_address(defined) && !Self::in_memory(&object) {
                 Passing::Registers { eightbytes: [Class::Integer; 2], count: 1 }
             } else {
                 abi::classify(self.unit, defined.ty)
@@ -1716,10 +1774,14 @@ impl<'u, 'o> Emitter<'u, 'o> {
 /// image, as the initializer pass wrote it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Static<'a> {
-    /// The object's name in the unit: the spelling its expressions name it by, which
-    /// [`Unit::symbol`] knows — for an object of a function body, the identifier, not
-    /// the private name the object file gives it, which the unit's symbol spells.
+    /// The object's name in the unit, for the error messages: the spelling its
+    /// expressions name it by. Its symbol is [`Unit::symbol`]'s of that name for an
+    /// object of the unit, and for an object of a function body the private name the
+    /// object file gives it, which [`Unit::body_static`] spells.
     pub name: &'a str,
+    /// The init-declarator of an object a function body declares, or
+    /// [`NO_DECLARATOR`] for an object of the unit.
+    pub declarator: u32,
     /// The object's type, for its alignment and its size when it has no image.
     pub ty: TypeId,
     /// The initializer's bytes; [`None`] for an object without an initializer, which
@@ -1752,10 +1814,19 @@ impl<'o> Codegen<'o> {
     /// in `.bss`, and its symbol.
     pub fn static_object(&mut self, unit: &dyn Unit, object: &Static<'_>) -> Done<Emitted> {
         let ty = unit.ty(object.ty);
-        let name = name_hash(object.name.as_bytes());
-        if unit.symbol(name).is_none() {
-            return Err(EmitError::Missing(format!("the symbol {name:#x} of {}", object.name)));
-        }
+        // The unit's object is known by its name, a body's by its declarator.
+        let (key, index) = if object.declarator == NO_DECLARATOR {
+            let name = name_hash(object.name.as_bytes());
+            let Some(symbol) = unit.symbol(name) else {
+                return Err(EmitError::Missing(format!("the symbol {name:#x} of {}", object.name)));
+            };
+            (name, symbol)
+        } else {
+            let Some(symbol) = unit.body_static(object.declarator) else {
+                return Err(EmitError::Missing(format!("the symbol of the body's object {}", object.name)));
+            };
+            (name_hash(symbol.name), symbol)
+        };
         let (section, start, size) = match object.image {
             Some(image) => {
                 let section = self.data_section();
@@ -1777,11 +1848,11 @@ impl<'o> Codegen<'o> {
                 Reloc { offset: start + relocation.offset, kind: RelocKind::Abs64, symbol, addend: relocation.addend },
             )?;
         }
-        // The symbol is the unit's — the spelling [`Unit::symbol`] gives it, a body's
-        // object's private name among them, its binding (local for a `static` object)
-        // — placed where the bytes are: a reference that came first defined it
-        // undefined, and finds it placed.
-        let index = define_symbol(self.object, &mut self.symbols, unit, name)?;
+        // The symbol is the unit's — the spelling the unit gives it, a body's object's
+        // private name among them, its binding (local for a `static` object) — placed
+        // where the bytes are: a reference that came first defined it undefined, and
+        // finds it placed.
+        let index = define_as(self.object, &mut self.symbols, key, index)?;
         self.object.place(index, section, start, size)?;
         Ok(Emitted { symbol: index, bytes: size as usize })
     }

@@ -24,4 +24,7 @@ pub mod abi;
 mod emit;
 
 pub use abi::{Class, Layout, Passing};
-pub use emit::{Codegen, EmitError, Emitted, Function, Sections, Static, StaticRelocation, StaticTarget, Symbol, Unit};
+pub use emit::{
+    Codegen, EmitError, Emitted, Function, NO_DECLARATOR, Sections, Static, StaticRelocation, StaticTarget, Symbol,
+    Unit,
+};

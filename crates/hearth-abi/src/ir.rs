@@ -62,6 +62,10 @@ pub enum Op {
     Un,
     /// `a` holds `b` of the type in the high half of `bits` converted to the type `ty`.
     Convert,
+    /// `a` holds the bits of `b`, of the type in the high half of `bits`, as the type
+    /// `ty` reads them: a floating value's as an integer's, which `__builtin_signbit`
+    /// reads the sign through, or an integer's as a floating value's.
+    Reinterpret,
     /// `a` holds the value the call returns, of the type `ty`: of the function whose
     /// address is `b`, with the arguments linked from the argument record `c`
     /// ([`IrArg`]), in the order written; `bits` is 1 for a call to a variadic
@@ -228,6 +232,11 @@ impl Ir {
     /// The [`Op::Convert`] to the type `ty` from the type `from`.
     pub const fn converting(ty: TypeId, from: TypeId) -> Self {
         Ir::new(Op::Convert, ty).with((from as u64) << 32)
+    }
+
+    /// The [`Op::Reinterpret`] to the type `ty` of the bits of the type `from`.
+    pub const fn reinterpreting(ty: TypeId, from: TypeId) -> Self {
+        Ir::new(Op::Reinterpret, ty).with((from as u64) << 32)
     }
 
     /// The label the instruction names, or [`NO_LABEL`].

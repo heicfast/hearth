@@ -287,7 +287,9 @@ fn reads<M: FnMut(VReg) -> Result<(), Error>>(
     // An operand the instruction has not is not read.
     let mut read = |register: VReg| if register == NO_REG { Ok(()) } else { read(register) };
     match record.op {
-        Op::Load | Op::Un | Op::Convert | Op::Copy | Op::VaArg | Op::Alloca | Op::Machine => read(record.b)?,
+        Op::Load | Op::Un | Op::Convert | Op::Reinterpret | Op::Copy | Op::VaArg | Op::Alloca | Op::Machine => {
+            read(record.b)?
+        }
         Op::Bin | Op::Fbin | Op::Cmp => {
             read(record.b)?;
             read(record.c)?;

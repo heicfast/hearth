@@ -252,24 +252,36 @@ impl<'u> Machine<'u> {
                     self.regs[a] = entry;
                 }
                 Op::Symbol => {
+                    // A static object of the body is named by its declarator, in `c`:
+                    // an object of the unit, initialized as its image says, which the
+                    // declarator tells from another body's object of the same name.
+                    let body = if ir.c == NO_REG { None } else { Some(ir.c) };
                     let function = match self.unit.symbol(ir.bits) {
-                        Some(symbol) => symbol.kind == hearth_abi::bind::SymbolKind::Function,
-                        // A static object of the body: an object of the unit, named
-                        // by its identifier, initialized as its image says.
-                        None if self.unit.block_statics.iter().any(|found| found.name == ir.bits) => false,
+                        Some(symbol) if body.is_none() => symbol.kind == hearth_abi::bind::SymbolKind::Function,
+                        Some(_) | None
+                            if body.is_some_and(|declarator| {
+                                self.unit.block_statics.iter().any(|found| found.declarator == declarator)
+                            }) =>
+                        {
+                            false
+                        }
                         None => panic!("a symbol the unit has: {:#x}", ir.bits),
+                        Some(symbol) => symbol.kind == hearth_abi::bind::SymbolKind::Function,
                     };
                     if function {
                         self.regs[a] = 0;
                     } else {
                         let size = self.size(ir.ty);
-                        let entry = self.statics.get(&ir.bits).copied().unwrap_or_else(|| {
+                        let key = body.map_or(ir.bits, u64::from);
+                        let entry = self.statics.get(&key).copied().unwrap_or_else(|| {
                             let at = self.alloc(size);
-                            if let Some(object) = self.unit.block_objects.iter().find(|object| object.name == ir.bits) {
+                            if let Some(object) = self.unit.block_objects.iter().find(|object| {
+                                body.map_or(object.name == ir.bits, |declarator| object.declarator == declarator)
+                            }) {
                                 let to = at as usize + object.image.len();
                                 self.memory[at as usize..to].copy_from_slice(&object.image);
                             }
-                            self.statics.insert(ir.bits, at);
+                            self.statics.insert(key, at);
                             at
                         });
                         self.regs[a] = entry;
@@ -358,6 +370,12 @@ impl<'u> Machine<'u> {
                     let from = self.ty(ir.from());
                     let to = self.ty(ir.ty);
                     self.regs[a] = convert(value, from, to);
+                }
+                Op::Reinterpret => {
+                    // The operand's bits in the type's width, as the emitter moves them.
+                    let value = self.reg(at, |ir| ir.b);
+                    let size = self.ty(ir.from()).size;
+                    self.regs[a] = if size >= 8 { value } else { value & ((1u64 << (size * 8)) - 1) };
                 }
                 Op::Machine => {
                     // A builtin's operation, on the canonical bits of its operand.

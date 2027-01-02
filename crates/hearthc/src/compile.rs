@@ -135,12 +135,16 @@ pub fn compile(path: &Path, emission: Emission, standard: &str) -> Result<Compil
     match emission {
         Emission::Slotted => {
             hearth_frontend::codegen::object(&mut unit, &bound, &index).map(Compiled::Object).map_err(|error| {
+                use hearth_frontend::codegen::ObjectError;
                 match error {
-                    hearth_frontend::codegen::ObjectError::Body(found) => Failure::Diagnostics(vec![
-                        read.at(found.at, format!("a body could not be read: {}", found.kind)),
+                    ObjectError::Body(name, found, _) => Failure::Diagnostics(vec![
+                        read.at(found.at, format!("the body of `{name}` could not be read: {}", found.kind)),
                     ]),
-                    hearth_frontend::codegen::ObjectError::Typed(_, found) => Failure::Diagnostics(vec![
+                    ObjectError::Typed(_, found) => Failure::Diagnostics(vec![
                         read.at(found.at, format!("a body could not be typed: {}", found.kind)),
+                    ]),
+                    ObjectError::Initialized(_, name, found, _) => Failure::Diagnostics(vec![
+                        read.at(found.at, format!("the initializer of `{name}` could not be written: {}", found.kind)),
                     ]),
                     found => Failure::Emission(found.to_string()),
                 }

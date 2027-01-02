@@ -18,7 +18,7 @@ use crate::declare::{self, NO_NODE, Span};
 use crate::expr::{self, Args, Assign, Binary, Convert, Expr, NO_ARG, Unary};
 use crate::ir::{self, Ir, IrArg, IrAsm, Label, NO_LABEL, NO_REG, Op, VReg};
 use crate::pp::expand::name_hash;
-use crate::sema::{self, ENUMERATOR, INITIALIZER, NO_BINDING, PARAMETER};
+use crate::sema::{self, BINDING_FLAGS, ENUMERATOR, NO_BINDING, STATIC_OBJECT};
 use crate::types::{self, Member, NO_NAME, NO_TYPE, Type, TypeId, TypeKind, VARIABLE_SIZE};
 
 /// The tables the lowering reads, the typed tree's, and writes its records to.
@@ -100,6 +100,9 @@ struct Lower<'t, T> {
     next: VReg,
     /// The next label above the statements' own.
     label: Label,
+    /// The compound statement of the body being lowered, whose tree holds the labels
+    /// its `goto`s name.
+    body: u32,
     /// The open loops' `break` and `continue` labels and their order of opening,
     /// innermost last.
     loops: [(Label, Label, u32); LOOPS],
@@ -138,6 +141,7 @@ impl<'t, T: Context> Lower<'t, T> {
             tables,
             next: 0,
             label: statements,
+            body: 0,
             loops: [(NO_LABEL, NO_LABEL, 0); LOOPS],
             open_loops: 0,
             switches: [(NO_LABEL, NO_LABEL, 0); SWITCHES],
@@ -395,6 +399,9 @@ impl<'t, T: Context> Lower<'t, T> {
 pub fn lower<T: Context>(tables: &mut T, body: u32) -> Lowered<()> {
     let statements = tables.stmt_count();
     let mut lowering = Lower::new(tables, statements);
+    // A `goto` names a label of the body's own statements, never one of a body read
+    // before it: the label is looked for in the body's tree.
+    lowering.body = body;
     lowering.block(body, 0)
 }
 
@@ -668,9 +675,43 @@ impl<T: Context> Lower<'_, T> {
     /// The index of the statement the label `name` marks, which the jumps to the name
     /// go to.
     fn label_of(&self, name: u64) -> Lowered<u32> {
-        (0..self.tables.stmt_count())
-            .find(|at| matches!(self.tables.stmt(*at), Stmt::Label(found, ..) if found == name))
-            .ok_or(LowerError::Unsupported("a label the body does not have"))
+        self.labeled(self.body, name)?.ok_or(LowerError::Unsupported("a label the body does not have"))
+    }
+
+    /// The statement of the tree at `at` that the label `name` marks, the first in
+    /// statement order. The reader pushes a statement after the statements it holds, so
+    /// the statements of a body end at its compound statement and begin below its
+    /// first: the body's labels are found by walking its tree, which leaves out every
+    /// statement of a body read before it.
+    fn labeled(&self, at: u32, name: u64) -> Lowered<Option<u32>> {
+        let children: [u32; 2] = match self.tables.stmt(at) {
+            Stmt::Label(found, ..) if found == name => return Ok(Some(at)),
+            Stmt::Compound { first, .. } => {
+                let mut next = first;
+                while next != NO_STMT {
+                    if let Some(found) = self.labeled(next, name)? {
+                        return Ok(Some(found));
+                    }
+                    next = self.tables.next_stmt(next);
+                }
+                [NO_STMT, NO_STMT]
+            }
+            Stmt::If { then, otherwise, .. } => [then, otherwise.unwrap_or(NO_STMT)],
+            Stmt::While { body, .. }
+            | Stmt::DoWhile { body, .. }
+            | Stmt::For { body, .. }
+            | Stmt::Switch { body, .. } => [body, NO_STMT],
+            Stmt::Label(_, labeled, ..) | Stmt::Case { body: labeled, .. } | Stmt::Default { body: labeled, .. } => {
+                [labeled, NO_STMT]
+            }
+            _ => [NO_STMT, NO_STMT],
+        };
+        for child in children.into_iter().filter(|child| *child != NO_STMT && *child != at) {
+            if let Some(found) = self.labeled(child, name)? {
+                return Ok(Some(found));
+            }
+        }
+        Ok(None)
     }
 
     /// The tests of the `switch` whose condition's value is in `condition`: every
@@ -1097,7 +1138,12 @@ impl<T: Context> Lower<'_, T> {
             // `+x` is `x` promoted: the integer promotions convert it, and nothing else
             // is done.
             Expr::Unary(Unary::Plus, operand) => self.converted(operand, ty),
-            Expr::Unary(Unary::Address, operand) => self.place(operand).map(|place| place.address),
+            // The address as a value of the pointer type, never the object's own
+            // register: that is the object's bytes to a call passing it by value.
+            Expr::Unary(Unary::Address, operand) => {
+                let place = self.place(operand)?;
+                self.emit(Ir::new(Op::Copy, ty).over(place.address, NO_REG))
+            }
             Expr::Unary(op @ (Unary::PreInc | Unary::PreDec | Unary::PostInc | Unary::PostDec), operand) => {
                 self.increment(op, operand)
             }
@@ -1137,10 +1183,20 @@ impl<T: Context> Lower<'_, T> {
                 self.constant(u64::from(self.ty(self.bare(self.tables.typed(operand).ty)).align), ty)
             }
             Expr::SizeofType(specs, declarator) => {
+                // The size the typing pass kept for the type, while its tags were in
+                // scope; a variably modified type's is computed from its bound.
+                let kept = self.tables.typed(node).binding;
+                if kept != NO_BINDING {
+                    return self.constant(u64::from(kept), ty);
+                }
                 let of = bind::named_type(self.tables, specs, declarator).ok_or(LowerError::Unsupported("a type"))?;
                 self.bytes_value(of)
             }
             Expr::AlignofType(specs, declarator) => {
+                let kept = self.tables.typed(node).binding;
+                if kept != NO_BINDING {
+                    return self.constant(u64::from(kept), ty);
+                }
                 let of = bind::named_type(self.tables, specs, declarator).ok_or(LowerError::Unsupported("a type"))?;
                 self.constant(u64::from(self.ty(self.bare(of)).align), ty)
             }
@@ -1151,13 +1207,22 @@ impl<T: Context> Lower<'_, T> {
             }
             Expr::Compound(..) => {
                 // An unnamed object: a temporary initialized as a declared one is.
-                let initializer = typed.binding & !(ENUMERATOR | PARAMETER | INITIALIZER);
+                let initializer = typed.binding & !BINDING_FLAGS;
                 let address = self.temp(ty)?;
                 self.initialize(Place { address, ty, bit_field: None }, initializer)?;
                 Ok(address)
             }
             Expr::StmtExpr(..) => self.statement_expression(typed.block),
-            _ => Err(LowerError::Unsupported("an expression")),
+            Expr::Offsetof(..) => {
+                // A constant: the byte offset the typing pass computed for the member
+                // the designator names, kept in the node's binding.
+                let offset = self.tables.typed(node).binding;
+                if offset == NO_BINDING {
+                    return Err(LowerError::NotConstant);
+                }
+                self.constant(u64::from(offset), self.address())
+            }
+            _ => Err(LowerError::Unsupported(self.tables.typed(node).node.kind_name())),
         }
     }
 
@@ -1188,7 +1253,7 @@ impl<T: Context> Lower<'_, T> {
         let binding = typed.binding;
         let name = Self::name_of(typed);
         if binding != NO_BINDING && binding & ENUMERATOR != 0 {
-            let enumerator = self.tables.enumerator(binding & !(ENUMERATOR | PARAMETER | INITIALIZER));
+            let enumerator = self.tables.enumerator(binding & !BINDING_FLAGS);
             return self.constant(enumerator.value as u64, ty);
         }
         if binding == NO_BINDING && self.tables.symbol(name).is_some_and(|symbol| symbol.kind == SymbolKind::Enumerator)
@@ -1238,10 +1303,15 @@ impl<T: Context> Lower<'_, T> {
         match typed.node {
             Expr::Ident(_) => {
                 let binding = typed.binding;
-                let address = if binding != NO_BINDING {
-                    self.emit(
-                        Ir::new(Op::Local, ty).with(u64::from(binding & !(ENUMERATOR | PARAMETER | INITIALIZER))),
-                    )?
+                let address = if binding != NO_BINDING && binding & STATIC_OBJECT != 0 {
+                    // A `static` object of the body: a symbol of the unit under the
+                    // private name the object file gives it. Its declarator, in `c`,
+                    // tells it from another body's object of the same name; the bits
+                    // keep the identifier.
+                    let declarator = binding & !BINDING_FLAGS;
+                    self.emit(Ir::new(Op::Symbol, ty).over(NO_REG, declarator).with(Self::name_of(typed)))?
+                } else if binding != NO_BINDING {
+                    self.emit(Ir::new(Op::Local, ty).with(u64::from(binding & !BINDING_FLAGS)))?
                 } else {
                     self.emit(Ir::new(Op::Symbol, ty).with(Self::name_of(typed)))?
                 };
@@ -1378,15 +1448,18 @@ impl<T: Context> Lower<'_, T> {
         let size = self.size(pointed).ok_or(LowerError::Unsupported("arithmetic on a variably modified type"))?;
         let (a, b) = (self.value(left)?, self.value(right)?);
         if left_pointer && right_pointer {
-            // `p - q`: the difference in bytes, in elements.
-            let bytes = self.binary(Binary::Sub, a, b, self.address())?;
+            // `p - q`: the difference in bytes, in elements. The difference is signed,
+            // `ptrdiff_t`'s: a pointer below the other gives a negative one, which an
+            // unsigned division by the size would turn into a huge number.
+            let difference = TypeKind::Long as TypeId;
+            let bytes = self.binary(Binary::Sub, a, b, difference)?;
             let elements = if size == 1 {
                 bytes
             } else {
-                let size = self.constant(size, self.address())?;
-                self.binary(Binary::Div, bytes, size, self.address())?
+                let size = self.constant(size, difference)?;
+                self.binary(Binary::Div, bytes, size, difference)?
             };
-            return self.converted_value(elements, self.address(), ty);
+            return self.converted_value(elements, difference, ty);
         }
         // The integer operand, of the address type and in bytes.
         let (pointer, integer, pointer_first) = if left_pointer { (a, b, true) } else { (b, a, false) };
@@ -1464,13 +1537,23 @@ impl<T: Context> Lower<'_, T> {
         let condition = self.value(condition)?;
         let (then_label, else_, done) = (self.mark(), self.mark(), self.mark());
         // The temporary is taken before the branch, so that both arms find its address.
+        // Of a void type there is no value: each arm runs for its effect alone.
+        let void = self.ty(self.bare(ty)).kind == TypeKind::Void;
         let result = if self.in_memory(ty) { self.temp(ty)? } else { self.reg() };
         self.branch(condition, then_label, else_)?;
         self.place_label(then_label)?;
-        self.arm(result, then, ty)?;
+        if void {
+            self.value(then)?;
+        } else {
+            self.arm(result, then, ty)?;
+        }
         self.jump(done)?;
         self.place_label(else_)?;
-        self.arm(result, otherwise, ty)?;
+        if void {
+            self.value(otherwise)?;
+        } else {
+            self.arm(result, otherwise, ty)?;
+        }
         self.place_label(done)?;
         Ok(result)
     }
@@ -1573,13 +1656,16 @@ impl<T: Context> Lower<'_, T> {
                 self.emit(Ir::new(Op::Cmp, self.int()).over(magnitude, infinity).with(ir::binary(Binary::Eq)))
             }
             Builtin::Signbit => {
-                // The sign bit of the value's representation.
+                // The sign bit of the value's representation: its bits read as an
+                // integer, which a register holding a floating value hands over by a
+                // move of its bits.
                 let node = argument(0).ok_or(LowerError::Unsupported("__builtin_signbit without its value"))?;
                 let ty = self.bare(self.tables.typed(node).ty);
                 let value = self.value(node)?;
+                let bits = self.emit(Ir::reinterpreting(self.address(), ty).over(value, NO_REG))?;
                 let shift = if self.ty(ty).kind == TypeKind::Float { 31 } else { 63 };
                 let shift = self.constant(shift, self.int())?;
-                let shifted = self.binary(Binary::Shr, value, shift, self.address())?;
+                let shifted = self.binary(Binary::Shr, bits, shift, self.address())?;
                 let one = self.constant(1, self.int())?;
                 self.binary(Binary::BitAnd, shifted, one, self.int())
             }

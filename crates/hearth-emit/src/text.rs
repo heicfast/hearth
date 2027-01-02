@@ -979,6 +979,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
             Op::Un => self.unary(record)?,
             Op::Machine => self.machine(record)?,
             Op::Convert => self.convert(record)?,
+            Op::Reinterpret => self.reinterpret(record)?,
             Op::Br => {
                 let w = width(self.type_of_register(record.a)?);
                 let source = self.source(record.a, w)?;
@@ -1268,10 +1269,9 @@ impl<'f, 'a> Emitter<'f, 'a> {
     }
 
     /// A unary operation: a negation, a logical not or a bitwise complement.
-    /// A builtin's machine operation: the trap, a byte swap and a floating absolute
-    /// value are written; the integer absolute value and the bit counts need a scratch
-    /// register, a branch or a long sequence that this text does not write yet, and are
-    /// refused.
+    /// A builtin's machine operation: the trap; a byte swap; a floating absolute value
+    /// with the sign masked off; an integer absolute value, the leading and trailing bit
+    /// counts by a scan and a branch for zero, and the count of ones by folds.
     fn machine(&mut self, record: Ir) -> Result<(), Error> {
         use hearth_abi::ir::Machine;
         let Some(op) = Machine::from_bits(record.bits) else {
@@ -1280,7 +1280,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
         let ty = (self.type_of)(record.ty);
         let from = record.b;
         if op == Machine::Trap {
-            self.line("ud2");
+            self.push(inst::Op::Ud2, []);
             return Ok(());
         }
         let w = width(self.type_of_register(from)?);
@@ -1288,25 +1288,132 @@ impl<'f, 'a> Emitter<'f, 'a> {
             Machine::Bswap => self.define(record.a, ty, |this, to| {
                 this.move_into(from, to, w)?;
                 match w {
-                    2 => this.line(&format!("rolw $8, {}", r(to, 2))),
-                    4 => this.line(&format!("bswapl {}", r(to, 4))),
-                    _ => this.line(&format!("bswapq {}", r(to, 8))),
+                    // The two bytes of a sixteen-bit value trade places, rotated.
+                    2 => this.push(inst::Op::Rol, [Operand::register(to, w), Operand::immediate(8)]),
+                    _ => this.push(inst::Op::Bswap, [Operand::register(to, w)]),
                 }
                 Ok(())
             }),
             Machine::Fabs => self.define(record.a, ty, |this, to| {
                 this.move_float_into(from, to, w)?;
-                let scratch = floating(regalloc::FLOAT_SCRATCH);
-                this.line(&format!("pcmpeqd {scratch}, {scratch}"));
-                this.line(&format!("psrl{} $1, {scratch}", if w == 4 { "d" } else { "q" }));
-                this.line(&format!("andp{} {scratch}, {}", if w == 4 { "s" } else { "d" }, floating(to)));
+                // Every bit but the sign: all ones shifted right by one, then anded.
+                let scratch = Operand::float(regalloc::FLOAT_SCRATCH);
+                let precision = inst::precision(w);
+                this.push(inst::Op::AllOnes, [scratch, scratch]);
+                let shift = if w == 4 { inst::Op::ShiftRightD } else { inst::Op::ShiftRightQ };
+                this.push(shift, [scratch, Operand::immediate(1)]);
+                this.push(inst::Op::AndF(precision), [Operand::float(to), scratch]);
                 Ok(())
             }),
-            Machine::Abs | Machine::Clz | Machine::Ctz | Machine::Ffs | Machine::Popcount | Machine::Parity => {
-                Err(Error::Unsupported("this machine operation in the text"))
-            }
+            Machine::Abs => self.define(record.a, ty, |this, to| {
+                // The sign in every bit (`y`), exclusive or, and the negative added:
+                // (x ^ y) - y is x for y zero and -x - 1 + 1 for y all ones.
+                this.move_into(from, to, w)?;
+                let value = Operand::register(to, w);
+                let sign = Operand::register(regalloc::SCRATCH[0], w);
+                this.push(inst::Op::Mov, [sign, value]);
+                this.push(inst::Op::Sar, [sign, Operand::immediate(w as i64 * 8 - 1)]);
+                this.push(inst::Op::Xor, [value, sign]);
+                this.push(inst::Op::Neg, [sign]);
+                this.push(inst::Op::Add, [value, sign]);
+                Ok(())
+            }),
+            Machine::Clz | Machine::Ctz | Machine::Ffs => self.define(record.a, ty, |this, to| {
+                // The bit a scan finds from the top or the bottom; the leading count is
+                // the type's width less that one and a one. Zero has no bit: the width
+                // of leading or trailing zeros, and no bit set for `ffs`.
+                let bits = w * 8;
+                let (zero, done) = (this.mark(), this.mark());
+                this.move_into(from, to, w)?;
+                let value = Operand::register(to, w);
+                this.push(inst::Op::Test, [value, value]);
+                this.code.push(Piece::Instruction(Inst::to(inst::Op::Jcc(Cond::Zero), zero)));
+                let scan = if op == Machine::Clz { inst::Op::Bsr } else { inst::Op::Bsf };
+                this.push(scan, [value, value]);
+                match op {
+                    Machine::Clz => this.push(inst::Op::Xor, [value, Operand::immediate(bits as i64 - 1)]),
+                    Machine::Ffs => this.push(inst::Op::Add, [value, Operand::immediate(1)]),
+                    _ => {}
+                }
+                this.code.push(Piece::Instruction(Inst::to(inst::Op::Jmp, done)));
+                this.place(zero);
+                if op == Machine::Ffs {
+                    this.push(inst::Op::Xor, [value, value]);
+                } else {
+                    this.push(inst::Op::Mov, [value, Operand::immediate(bits as i64)]);
+                }
+                this.place(done);
+                Ok(())
+            }),
+            Machine::Popcount | Machine::Parity => self.define(record.a, ty, |this, to| {
+                this.move_into(from, to, w)?;
+                if w == 4 {
+                    // The upper half cleared, for the sixty-four-bit folds.
+                    this.push(inst::Op::Mov, [Operand::register(to, 4), Operand::register(to, 4)]);
+                }
+                let value = Operand::register(to, 8);
+                let (mask, rest) =
+                    (Operand::register(regalloc::SCRATCH[0], 8), Operand::register(regalloc::SCRATCH[1], 8));
+                // The count of ones in each pair of bits, then in each nibble, in each
+                // byte, and the bytes' sum in the top one.
+                for (constant, shift, pairs) in [
+                    (0x5555_5555_5555_5555u64, 1, false),
+                    (0x3333_3333_3333_3333, 2, true),
+                    (0x0f0f_0f0f_0f0f_0f0f, 4, false),
+                ] {
+                    this.push(inst::Op::Movabs, [mask, Operand::immediate(constant as i64)]);
+                    this.push(inst::Op::Mov, [rest, value]);
+                    this.push(inst::Op::Shr, [rest, Operand::immediate(shift)]);
+                    // The last fold adds the bytes' nibbles unmasked, and masks after.
+                    if shift != 4 {
+                        this.push(inst::Op::And, [rest, mask]);
+                    }
+                    if pairs {
+                        this.push(inst::Op::And, [value, mask]);
+                        this.push(inst::Op::Add, [value, rest]);
+                    } else if shift == 1 {
+                        this.push(inst::Op::Sub, [value, rest]);
+                    } else {
+                        this.push(inst::Op::Add, [value, rest]);
+                        this.push(inst::Op::And, [value, mask]);
+                    }
+                }
+                this.push(inst::Op::Movabs, [mask, Operand::immediate(0x0101_0101_0101_0101)]);
+                this.push(inst::Op::Imul, [value, mask]);
+                this.push(inst::Op::Shr, [value, Operand::immediate(56)]);
+                if op == Machine::Parity {
+                    this.push(inst::Op::And, [value, Operand::immediate(1)]);
+                }
+                Ok(())
+            }),
             Machine::Trap => Ok(()),
         }
+    }
+
+    /// The bits of a floating value as an integer's, or of an integer's as a floating
+    /// value's: a move between the registers of the two classes.
+    fn reinterpret(&mut self, record: Ir) -> Result<(), Error> {
+        let from = (self.type_of)(record.from());
+        let ty = (self.type_of)(record.ty);
+        let source = record.b;
+        let w = width(from);
+        self.define(record.a, ty, |this, to| {
+            if floating_type(from) {
+                let place = this.place_of(source)?;
+                let xmm = if place.register == SPILLED {
+                    let slot = this.spilled(place, w)?;
+                    this.push(inst::Op::MoveF(inst::precision(w)), [Operand::float(regalloc::FLOAT_SCRATCH), slot]);
+                    regalloc::FLOAT_SCRATCH
+                } else {
+                    place.register
+                };
+                this.push(inst::Op::XmmToInt, [Operand::register(to, w), Operand::float(xmm)]);
+            } else {
+                let operand = this.source(source, w)?;
+                this.push(inst::Op::IntToXmm, [Operand::float(to), operand]);
+            }
+            Ok(())
+        })
     }
 
     fn unary(&mut self, record: Ir) -> Result<(), Error> {

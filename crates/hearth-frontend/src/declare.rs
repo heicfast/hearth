@@ -537,6 +537,7 @@ impl hearth_abi::sema::Context for Unit<'_> {
         let mut object = crate::init::Object {
             name,
             declaration: self.typing,
+            declarator: local.declarator,
             image: vec![0; hearth_abi::bind::Tables::ty(self, local.ty).size as usize],
             relocations: Vec::new(),
             label: None,
