@@ -359,6 +359,27 @@ impl<'u> Machine<'u> {
                     let to = self.ty(ir.ty);
                     self.regs[a] = convert(value, from, to);
                 }
+                Op::Machine => {
+                    // A builtin's operation, on the canonical bits of its operand.
+                    use hearth_abi::ir::Machine;
+                    let value = self.reg(at, |ir| ir.b);
+                    let width = (self.ty(self.defined[ir.b as usize].ty).size * 8) as u32;
+                    self.regs[a] = match Machine::from_bits(ir.bits).expect("a machine operation") {
+                        Machine::Trap => panic!("a trap"),
+                        Machine::Bswap => match width {
+                            16 => u64::from((value as u16).swap_bytes()),
+                            32 => u64::from((value as u32).swap_bytes()),
+                            _ => value.swap_bytes(),
+                        },
+                        Machine::Clz => u64::from(value.leading_zeros() - (64 - width)),
+                        Machine::Ctz => u64::from(value.trailing_zeros().min(width)),
+                        Machine::Ffs => u64::from(if value == 0 { 0 } else { value.trailing_zeros() + 1 }),
+                        Machine::Popcount => u64::from(value.count_ones()),
+                        Machine::Parity => u64::from(value.count_ones() & 1),
+                        Machine::Abs => (value as i64).wrapping_abs() as u64,
+                        Machine::Fabs => value & if width == 32 { 0x7fff_ffff } else { 0x7fff_ffff_ffff_ffff },
+                    };
+                }
                 Op::Call | Op::VaArg | Op::Asm => {
                     panic!("{} is not run by the interpreter", format!("{:?}", ir.op).to_lowercase())
                 }

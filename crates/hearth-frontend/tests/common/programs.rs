@@ -291,6 +291,47 @@ pub const PROGRAMS: &[(&str, &[i64])] = &[
         &[7],
     ),
     (
+        "int f(int n) { int i = 0, j = 0; switch (n) { case 1: for (;;) { i++; if (i >= 3) break; } j = 100; break; case 2: while (i < 5) { i++; if (i == 4) break; } j = 200; break; default: do { i += 2; } while (i < 7); j = 300; } return i + j; }",
+        &[1],
+    ),
+    (
+        "int f(int n) { int i = 0, j = 0; switch (n) { case 1: for (;;) { i++; if (i >= 3) break; } j = 100; break; case 2: while (i < 5) { i++; if (i == 4) break; } j = 200; break; default: do { i += 2; } while (i < 7); j = 300; } return i + j; }",
+        &[2],
+    ),
+    (
+        "int f(int n) { int i = 0, j = 0; switch (n) { case 1: for (;;) { i++; if (i >= 3) break; } j = 100; break; case 2: while (i < 5) { i++; if (i == 4) break; } j = 200; break; default: do { i += 2; } while (i < 7); j = 300; } return i + j; }",
+        &[9],
+    ),
+    (
+        "int f(unsigned int x) { return __builtin_popcount(x) * 10000 + __builtin_parity(x) * 1000 + __builtin_clz(x) * 100 + __builtin_ctz(x) * 10 + __builtin_ffs(x); }",
+        &[0x0001_0080],
+    ),
+    (
+        "int f(unsigned int x) { return __builtin_popcountl(x) * 100 + __builtin_popcountll(x) * 10 + __builtin_parityll(x); }",
+        &[0xF3],
+    ),
+    (
+        "int f(unsigned long x) { return (int)__builtin_bswap64(x) ^ (int)__builtin_bswap32((unsigned)x) ^ __builtin_bswap16((unsigned short)x); }",
+        &[0x1234_5678_9abc_def0u64 as i64],
+    ),
+    (
+        "int f(int x) { return __builtin_abs(x) + (int)(__builtin_labs((long)x * 100000) % 97) + (int)(__builtin_llabs((long long)x * 10000000000LL) % 89); }",
+        &[-13],
+    ),
+    (
+        "int f(void) { double d = -2.5; return __builtin_isnan(d) * 1000 + __builtin_isinf(d) * 100 + __builtin_signbit(d) * 10 + (int)__builtin_fabs(d) + (int)__builtin_fabsf((float)d); }",
+        &[],
+    ),
+    (
+        "int f(int x) { return __builtin_expect(x > 0, 1) * 10 + __builtin_constant_p(5) + __builtin_constant_p(x); }",
+        &[3],
+    ),
+    ("int f(void) { return __builtin_isinf(__builtin_inf()) * 10 + __builtin_isnan(__builtin_nan(\"\")); }", &[]),
+    (
+        "int f(int n) { int *p = (int *)__builtin_alloca(n * sizeof(int)); for (int i = 0; i < n; i++) p[i] = i * i; return p[n - 1]; }",
+        &[5],
+    ),
+    (
         "int f(void) { static char buf[8] = \"ab\"; static int counts[3] = { 1, 2, 7 }; buf[2] = 'c'; counts[1] += counts[0]; return buf[0] + buf[2] + counts[1]; }",
         &[],
     ),

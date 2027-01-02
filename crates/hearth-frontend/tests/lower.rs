@@ -77,11 +77,16 @@ fn arithmetic_and_a_call_lower_to_registers_and_instructions() {
         eprintln!("{line}");
     }
     assert_eq!(lines.len(), 18, "{lines:#?}");
+    // The parameters' bindings are their init-declarators' indices, after the
+    // builtins the unit binds before its own declarations.
+    let b = binding_of(&unit, b"f", 1);
+    let a = binding_of(&unit, b"f", 0);
+    assert!(a < b, "{a} {b}");
     let expected = [
         "Local Int 0 4294967295 4294967295 2",
-        "Local Int 1 4294967295 4294967295 33",
+        &format!("Local Int 1 4294967295 4294967295 {a}"),
         "Load Int 2 1 4294967295 0",
-        "Local Int 3 4294967295 4294967295 34",
+        &format!("Local Int 3 4294967295 4294967295 {b}"),
         "Load Int 4 3 4294967295 0",
         "Const Int 5 4294967295 4294967295 2",
         "Bin Int 6 4 5 0",
@@ -90,7 +95,7 @@ fn arithmetic_and_a_call_lower_to_registers_and_instructions() {
         "Symbol Function 8 4294967295 4294967295 4694113796804657358",
         "Local Int 9 4294967295 4294967295 2",
         "Load Int 10 9 4294967295 0",
-        "Local Int 11 4294967295 4294967295 33",
+        &format!("Local Int 11 4294967295 4294967295 {a}"),
         "Load Int 12 11 4294967295 0",
         "Const Int 13 4294967295 4294967295 1",
         "Bin Int 14 12 13 4",
@@ -102,6 +107,13 @@ fn arithmetic_and_a_call_lower_to_registers_and_instructions() {
     let first = unit.ir_args[ir[16].c as usize];
     let second = unit.ir_args[first.next as usize];
     assert_eq!((first.value, second.value, second.next), (10, 14, u32::MAX));
+}
+
+/// The binding of the parameter `index` of the function `f`: its place in the unit's
+/// parameter table, after the builtins the unit binds before its own declarations.
+fn binding_of(unit: &Unit<'_>, function: &[u8], index: u32) -> u32 {
+    let ty = unit.symbol(name_hash(function)).expect("the function").ty;
+    unit.ty(hearth_abi::bind::unqualified(unit, ty)).record + index
 }
 
 /// Every statement of the grammar's control flow lowers to the branches and labels that

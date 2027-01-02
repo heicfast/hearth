@@ -622,6 +622,54 @@ pub fn imul(dst: &Operand, src: &Operand) -> Encoded {
     Ok(e.finish())
 }
 
+/// `BSWAP dst`: the bytes of the register reversed; 32 or 64 bits wide.
+pub fn bswap(dst: &Operand) -> Encoded {
+    let (reg, size) = dst.gp().ok_or(Invalid("a general-purpose register destination"))?;
+    if size == Size::Byte || size == Size::Word {
+        return Err(Invalid("a 32-bit or 64-bit register"));
+    }
+    let mut e = Encoder::new();
+    // The register is the opcode's low three bits, extended by REX.B.
+    e.rex(rex(size == Size::Qword, None, Site::Operand(dst), size));
+    e.byte(0x0F);
+    e.byte(0xC8 + (reg.number() & 7));
+    Ok(e.finish())
+}
+
+/// `BSR dst, src`: the place of the highest set bit of `src` in `dst`; undefined when
+/// `src` is zero (the flags say whether it is).
+pub fn bsr(dst: &Operand, src: &Operand) -> Encoded {
+    let (reg, size) = dst.gp().ok_or(Invalid("a general-purpose register destination"))?;
+    width(dst, src)?;
+    if size == Size::Byte {
+        return Err(Invalid("a 16-bit or wider operation"));
+    }
+    let mut e = Encoder::new();
+    e.size_prefix(size);
+    e.rex(rex(size == Size::Qword, Some(reg.number()), Site::Operand(src), size));
+    e.byte(0x0F);
+    e.byte(0xBD);
+    e.modrm(reg.number(), src)?;
+    Ok(e.finish())
+}
+
+/// `BSF dst, src`: the place of the lowest set bit of `src` in `dst`; undefined when
+/// `src` is zero (the flags say whether it is).
+pub fn bsf(dst: &Operand, src: &Operand) -> Encoded {
+    let (reg, size) = dst.gp().ok_or(Invalid("a general-purpose register destination"))?;
+    width(dst, src)?;
+    if size == Size::Byte {
+        return Err(Invalid("a 16-bit or wider operation"));
+    }
+    let mut e = Encoder::new();
+    e.size_prefix(size);
+    e.rex(rex(size == Size::Qword, Some(reg.number()), Site::Operand(src), size));
+    e.byte(0x0F);
+    e.byte(0xBC);
+    e.modrm(reg.number(), src)?;
+    Ok(e.finish())
+}
+
 /// `IMUL dst, src, imm`: the low half of the signed product of `src` and the immediate.
 pub fn imul_imm(dst: &Operand, src: &Operand, value: i64) -> Encoded {
     let (reg, size) = dst.gp().ok_or(Invalid("a general-purpose register destination"))?;

@@ -20,6 +20,32 @@ struct Scenario {
 const SCENARIOS: &[Scenario] = &[
     Scenario {
         source: r#"
+struct Big { long v[3]; };
+double twice(double *d) { *d *= 2; return *d; }
+long first(long *p) { return p[0]; }
+int whole(struct Big *b) { return (int)(b->v[0] + b->v[1] + b->v[2]); }
+int address_of_locals(void) {
+    struct Big b = { { 1, 2, 3 } };
+    double d = 1.5;
+    long sum = twice(&d) + first(b.v) + whole(&b);
+    return (int)sum;
+}
+"#,
+        declarations: "struct Big { long v[3]; }; double twice(double *); long first(long *); int whole(struct Big *); int address_of_locals(void);",
+        main: r#"printf("%d\n", address_of_locals());"#,
+    },
+    Scenario {
+        source: r#"
+int copies(char *out, const char *in) { __builtin_memcpy(out, in, 4); return (int)__builtin_strlen(in); }
+int spread(char *out, char c) { __builtin_memset(out, c, 3); return out[0] + out[1] + out[2]; }
+int order(const char *a, const char *b) { return __builtin_strcmp(a, b) * 10 + __builtin_memcmp(a, b, 2); }
+unsigned swapped(unsigned x) { return __builtin_bswap32(x) + __builtin_bswap16((unsigned short)x); }
+"#,
+        declarations: "int copies(char *, const char *); int spread(char *, char); int order(const char *, const char *); unsigned swapped(unsigned);",
+        main: r#"char buf[8]; char c[8] = "abcd"; printf("%d %d %d %u\n", copies(buf, c), spread(buf, 'x'), order("ab", "ac"), swapped(0x12345678u));"#,
+    },
+    Scenario {
+        source: r#"
 static int counter = 7;
 int bump(int by) { counter += by; return counter; }
 int twice(int x) { return 2 * x; }

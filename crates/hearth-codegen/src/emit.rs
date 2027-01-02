@@ -334,8 +334,22 @@ impl<'u, 'o> Emitter<'u, 'o> {
     }
 
     /// The type of the register `vreg`, as its defining instruction names it.
+    /// Whether the record yields an address: a frame slot's, a static object's, a
+    /// string constant's, a variably modified object's storage or a temporary's.
+    fn is_address(ir: Ir) -> bool {
+        matches!(ir.op, Op::Local | Op::Symbol | Op::String | Op::Alloca | Op::Temp)
+    }
+
     fn type_of(&self, vreg: VReg) -> Type {
-        self.ty(self.defined[vreg as usize].ty)
+        let ir = self.defined[vreg as usize];
+        // A record that yields an address carries the object's type, not the
+        // address's: as a value — an argument, a stored or loaded word — the address is
+        // a pointer, whatever the object is (`&stream` of a structure is not the
+        // structure).
+        if Self::is_address(ir) {
+            return Type::pointer(hearth_abi::types::NO_TYPE);
+        }
+        self.ty(ir.ty)
     }
 
     /// The place of `size` bytes below `rbp`, aligned to `align`, growing the frame.
@@ -863,6 +877,7 @@ impl<'u, 'o> Emitter<'u, 'o> {
             Op::Fbin => self.floating_binary(ir, &self.ty(ir.ty)),
             Op::Cmp => self.compare(ir),
             Op::Un => self.unary(ir, &self.ty(ir.ty)),
+            Op::Machine => self.machine(ir),
             Op::Convert => self.convert(ir),
             Op::Call => self.call(ir),
             Op::Ret => self.return_(ir),
@@ -1309,6 +1324,115 @@ impl<'u, 'o> Emitter<'u, 'o> {
         self.code(x86::mov(&self.slot(ir.a), &Operand::qword(Reg::Rsp)))
     }
 
+    /// `Machine`: a builtin's operation on the operand `ir.b`, of the result's type
+    /// `ir.ty` and the operand's own width, or a trap. The operand is in its canonical
+    /// form, zero-extended above its width for an unsigned type, so the 64-bit
+    /// operations read the width's bits alone.
+    fn machine(&mut self, ir: Ir) -> Done<()> {
+        use hearth_abi::ir::Machine;
+        let Some(op) = Machine::from_bits(ir.bits) else {
+            return Err(EmitError::Missing(format!("a machine operation {}", ir.bits)));
+        };
+        let operand = self.type_of(ir.b);
+        let bits = operand.size * 8;
+        let ty = self.ty(ir.ty);
+        let q = |reg: Reg| Operand::qword(reg);
+        match op {
+            Machine::Trap => self.code(Ok(x86::ud2())),
+            Machine::Fabs => {
+                // The sign bit cleared.
+                self.load_float(ir.b, &operand)?;
+                let mask = if operand.kind == TypeKind::Float { 0x7fff_ffffu64 } else { 0x7fff_ffff_ffff_ffff };
+                self.fixed(x86::mov_imm64(ACC, mask as i64));
+                let size = if operand.kind == TypeKind::Float { Size::Dword } else { Size::Qword };
+                self.code(sse::int_to_xmm(XMM_OPERAND, &Operand::sized(ACC, size), size))?;
+                self.code(sse::and(Self::precision(&operand), XMM_ACC, &Operand::Xmm(XMM_OPERAND)))?;
+                self.store_float(ir.a, &operand)
+            }
+            Machine::Bswap => {
+                self.load(ACC, ir.b)?;
+                if operand.size == 2 {
+                    // A rotate of the low half by eight; the bits above are zero.
+                    self.code(x86::rol(&Operand::word(ACC), Count::Immediate(8)))?;
+                    // A zero extension into a 32-bit register clears the upper half too.
+                    self.code(x86::movzx(&Operand::dword(ACC), &Operand::word(ACC), Size::Word))?;
+                } else if operand.size == 4 {
+                    self.code(x86::bswap(&Operand::dword(ACC)))?;
+                    // A 32-bit move into its own register clears the upper half.
+                    self.code(x86::mov(&Operand::dword(ACC), &Operand::dword(ACC)))?;
+                } else {
+                    self.code(x86::bswap(&q(ACC)))?;
+                }
+                self.store(ir.a, ACC)
+            }
+            Machine::Clz | Machine::Ctz | Machine::Ffs => {
+                // `bsr` or `bsf` of the operand, adjusted; of zero, where the
+                // instructions' results are undefined, the operand's width for a count
+                // and 0 for the first set bit.
+                self.load(ACC, ir.b)?;
+                self.code(x86::test(&q(ACC), &q(ACC)))?;
+                let (zero, done) = (self.own_label(), self.own_label());
+                self.branch(Some(Cond::Zero), zero)?;
+                if op == Machine::Clz {
+                    self.code(x86::bsr(&q(ACC), &q(ACC)))?;
+                    self.code(x86::xor(&q(ACC), &Operand::imm((bits - 1) as i64)))?;
+                } else {
+                    self.code(x86::bsf(&q(ACC), &q(ACC)))?;
+                    if op == Machine::Ffs {
+                        self.code(x86::add(&q(ACC), &Operand::imm(1)))?;
+                    }
+                }
+                self.branch(None, done)?;
+                self.label(zero);
+                let of_zero = if op == Machine::Ffs { 0 } else { bits as i64 };
+                self.fixed(x86::mov_imm64(ACC, of_zero));
+                self.label(done);
+                self.store(ir.a, ACC)
+            }
+            Machine::Popcount | Machine::Parity => {
+                // The population count by folds: the ones of each pair into two bits,
+                // of each nibble into four, of each byte into eight; the sum of the
+                // bytes then sits in the top byte.
+                self.load(ACC, ir.b)?;
+                self.code(x86::mov(&q(OPERAND), &q(ACC)))?;
+                self.code(x86::shift(5, &q(OPERAND), Count::Immediate(1)))?;
+                self.fixed(x86::mov_imm64(COUNT, 0x5555_5555_5555_5555u64 as i64));
+                self.code(x86::and(&q(OPERAND), &q(COUNT)))?;
+                self.code(x86::sub(&q(ACC), &q(OPERAND)))?;
+                self.code(x86::mov(&q(OPERAND), &q(ACC)))?;
+                self.fixed(x86::mov_imm64(COUNT, 0x3333_3333_3333_3333u64 as i64));
+                self.code(x86::and(&q(OPERAND), &q(COUNT)))?;
+                self.code(x86::shift(5, &q(ACC), Count::Immediate(2)))?;
+                self.code(x86::and(&q(ACC), &q(COUNT)))?;
+                self.code(x86::add(&q(ACC), &q(OPERAND)))?;
+                self.code(x86::mov(&q(OPERAND), &q(ACC)))?;
+                self.code(x86::shift(5, &q(OPERAND), Count::Immediate(4)))?;
+                self.code(x86::add(&q(ACC), &q(OPERAND)))?;
+                self.fixed(x86::mov_imm64(COUNT, 0x0f0f_0f0f_0f0f_0f0fu64 as i64));
+                self.code(x86::and(&q(ACC), &q(COUNT)))?;
+                self.fixed(x86::mov_imm64(COUNT, 0x0101_0101_0101_0101u64 as i64));
+                self.code(x86::mov(&q(OPERAND), &q(COUNT)))?;
+                self.code(x86::imul(&q(ACC), &q(OPERAND)))?;
+                self.code(x86::shift(5, &q(ACC), Count::Immediate(56)))?;
+                if op == Machine::Parity {
+                    self.code(x86::and(&q(ACC), &Operand::imm(1)))?;
+                }
+                self.canonical(&ty)?;
+                self.store(ir.a, ACC)
+            }
+            Machine::Abs => {
+                // The sign bit extended over the register: the value xor it, less it.
+                self.load(ACC, ir.b)?;
+                self.code(x86::mov(&q(OPERAND), &q(ACC)))?;
+                self.code(x86::shift(7, &q(OPERAND), Count::Immediate(63)))?;
+                self.code(x86::xor(&q(ACC), &q(OPERAND)))?;
+                self.code(x86::sub(&q(ACC), &q(OPERAND)))?;
+                self.canonical(&ty)?;
+                self.store(ir.a, ACC)
+            }
+        }
+    }
+
     /// `VaArg`: the next argument of the type from the list at `ir.b`'s slot.
     fn va_arg(&mut self, ir: Ir, ty: &Type) -> Done<()> {
         if Self::in_memory(ty) {
@@ -1422,9 +1546,14 @@ impl<'u, 'o> Emitter<'u, 'o> {
         let mut places = Vec::new();
         for argument in &arguments {
             let mut registers = [(None, None), (None, None)];
-            if let Passing::Registers { eightbytes, count } =
-                abi::classify(self.unit, self.defined[argument.value as usize].ty)
-            {
+            // An address is one eightbyte of the integer class, whatever its object.
+            let defined = self.defined[argument.value as usize];
+            let passing = if Self::is_address(defined) {
+                Passing::Registers { eightbytes: [Class::Integer; 2], count: 1 }
+            } else {
+                abi::classify(self.unit, defined.ty)
+            };
+            if let Passing::Registers { eightbytes, count } = passing {
                 let needed = |class| eightbytes.iter().take(count).filter(|c| **c == class).count();
                 if integer + needed(Class::Integer) <= INTEGER_ARGUMENTS.len()
                     && sse + needed(Class::Sse) <= SSE_ARGUMENTS.len()

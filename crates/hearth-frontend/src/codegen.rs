@@ -329,10 +329,19 @@ impl CodeUnit for Oracle<'_> {
                     self.labels.get(&name).copied().map(str::as_bytes).unwrap_or_else(|| self.unit.text(name));
                 Some(Symbol { name: spelled, kind: symbol.kind, storage: symbol.storage, defined: symbol.definition })
             }
-            // A body's static object is not a symbol of the unit's scope: it is an object
-            // of the file under the private name the unit gives it, which its
-            // expressions name by their identifier.
+            // What the unit's scope does not hold: a library function a builtin
+            // stands for, which the unit may not declare; or a static object of a
+            // body, an object of the file under the private name the unit gives it,
+            // which its expressions name by their identifier.
             None => {
+                if let Some(function) = hearth_abi::builtins::library_of(name) {
+                    return Some(Symbol {
+                        name: function.as_bytes(),
+                        kind: SymbolKind::Function,
+                        storage: 0,
+                        defined: false,
+                    });
+                }
                 self.unit.block_statics.iter().find(|found| found.name == name)?;
                 let label = self.labels.get(&name).copied().map(str::as_bytes)?;
                 Some(Symbol {
@@ -395,6 +404,15 @@ pub fn object(unit: &mut Unit<'_>, bound: &Bound, index: &crate::index::Index) -
     let mut object = Object::new();
     let sections = Codegen::sections(&mut object);
     let mut codegen = Codegen::new(&mut object, sections);
+    // The records of every body, for looking at a function the emitter refuses.
+    if std::env::var_os("HEARTH_DUMP_IR").is_some() {
+        for (name, _, ir, _) in &functions {
+            eprintln!("== {name}");
+            for (at, record) in ir.iter().enumerate() {
+                eprintln!("{at} {record:?}");
+            }
+        }
+    }
     for (name, ty, ir, args) in &functions {
         codegen.function(&oracle, &Function { name, ty: *ty, ir, args })?;
     }

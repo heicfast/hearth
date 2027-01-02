@@ -7,6 +7,7 @@
 
 pub mod bind;
 pub mod body;
+pub mod builtins;
 pub mod declare;
 pub mod expr;
 pub mod index;

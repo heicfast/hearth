@@ -528,6 +528,34 @@ fn the_stack_the_calls_and_the_jumps_match_gnu_as() {
     cases.push(fixed("rep movsb", hearth_x86::repeat_move_byte()));
     cases.push(fixed("ret $8", hearth_x86::ret_imm(8)));
     cases.push(fixed("enter $16, $0", hearth_x86::enter(16, 0)));
+    // The bit operations of GCC's builtins.
+    for (text, ours) in [
+        ("bswapl %eax", hearth_x86::bswap(&Operand::dword(Reg::Rax))),
+        ("bswapq %rax", hearth_x86::bswap(&Operand::qword(Reg::Rax))),
+        ("bswapq %r9", hearth_x86::bswap(&Operand::qword(Reg::R9))),
+        ("bswapl %r8d", hearth_x86::bswap(&Operand::dword(Reg::R8))),
+        ("bsrq %rcx, %rax", hearth_x86::bsr(&Operand::qword(Reg::Rax), &Operand::qword(Reg::Rcx))),
+        ("bsrl %ecx, %eax", hearth_x86::bsr(&Operand::dword(Reg::Rax), &Operand::dword(Reg::Rcx))),
+        ("bsrw %cx, %ax", hearth_x86::bsr(&Operand::word(Reg::Rax), &Operand::word(Reg::Rcx))),
+        (
+            "bsrl 8(%rsp), %r9d",
+            hearth_x86::bsr(
+                &Operand::dword(Reg::R9),
+                &Operand::Mem(Mem { address: Address::Base(Reg::Rsp, 8), size: Size::Dword }),
+            ),
+        ),
+        ("bsfq %r9, %r10", hearth_x86::bsf(&Operand::qword(Reg::R10), &Operand::qword(Reg::R9))),
+        ("bsfw %dx, %ax", hearth_x86::bsf(&Operand::word(Reg::Rax), &Operand::word(Reg::Rdx))),
+        (
+            "bsfq 16(%rbp), %rax",
+            hearth_x86::bsf(
+                &Operand::qword(Reg::Rax),
+                &Operand::Mem(Mem { address: Address::Base(Reg::Rbp, 16), size: Size::Qword }),
+            ),
+        ),
+    ] {
+        cases.push(case(text, ours));
+    }
     group(cases);
 }
 

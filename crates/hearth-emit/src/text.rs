@@ -977,6 +977,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
             Op::Fbin => self.float_binary(record)?,
             Op::Cmp => self.compare(record)?,
             Op::Un => self.unary(record)?,
+            Op::Machine => self.machine(record)?,
             Op::Convert => self.convert(record)?,
             Op::Br => {
                 let w = width(self.type_of_register(record.a)?);
@@ -1267,6 +1268,47 @@ impl<'f, 'a> Emitter<'f, 'a> {
     }
 
     /// A unary operation: a negation, a logical not or a bitwise complement.
+    /// A builtin's machine operation: the trap, a byte swap and a floating absolute
+    /// value are written; the integer absolute value and the bit counts need a scratch
+    /// register, a branch or a long sequence that this text does not write yet, and are
+    /// refused.
+    fn machine(&mut self, record: Ir) -> Result<(), Error> {
+        use hearth_abi::ir::Machine;
+        let Some(op) = Machine::from_bits(record.bits) else {
+            return Err(Error::Unsupported("an operation as a machine instruction"));
+        };
+        let ty = (self.type_of)(record.ty);
+        let from = record.b;
+        if op == Machine::Trap {
+            self.line("ud2");
+            return Ok(());
+        }
+        let w = width(self.type_of_register(from)?);
+        match op {
+            Machine::Bswap => self.define(record.a, ty, |this, to| {
+                this.move_into(from, to, w)?;
+                match w {
+                    2 => this.line(&format!("rolw $8, {}", r(to, 2))),
+                    4 => this.line(&format!("bswapl {}", r(to, 4))),
+                    _ => this.line(&format!("bswapq {}", r(to, 8))),
+                }
+                Ok(())
+            }),
+            Machine::Fabs => self.define(record.a, ty, |this, to| {
+                this.move_float_into(from, to, w)?;
+                let scratch = floating(regalloc::FLOAT_SCRATCH);
+                this.line(&format!("pcmpeqd {scratch}, {scratch}"));
+                this.line(&format!("psrl{} $1, {scratch}", if w == 4 { "d" } else { "q" }));
+                this.line(&format!("andp{} {scratch}, {}", if w == 4 { "s" } else { "d" }, floating(to)));
+                Ok(())
+            }),
+            Machine::Abs | Machine::Clz | Machine::Ctz | Machine::Ffs | Machine::Popcount | Machine::Parity => {
+                Err(Error::Unsupported("this machine operation in the text"))
+            }
+            Machine::Trap => Ok(()),
+        }
+    }
+
     fn unary(&mut self, record: Ir) -> Result<(), Error> {
         let ty = (self.type_of)(record.ty);
         let op = match record.bits {

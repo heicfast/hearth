@@ -303,6 +303,53 @@ const BUILTINS: &[(&str, TypeKind, &[TypeKind])] = &[
     ("__builtin_fabs", TypeKind::Double, &[TypeKind::Double]),
     ("__builtin_fabsf", TypeKind::Float, &[TypeKind::Float]),
     ("__builtin_fabsl", TypeKind::LongDouble, &[TypeKind::LongDouble]),
+    ("__builtin_abs", TypeKind::Int, &[TypeKind::Int]),
+    ("__builtin_labs", TypeKind::Long, &[TypeKind::Long]),
+    ("__builtin_llabs", TypeKind::LongLong, &[TypeKind::LongLong]),
+    ("__builtin_ffsl", TypeKind::Int, &[TypeKind::Long]),
+    ("__builtin_ffsll", TypeKind::Int, &[TypeKind::LongLong]),
+    ("__builtin_parityl", TypeKind::Int, &[TypeKind::ULong]),
+    ("__builtin_parityll", TypeKind::Int, &[TypeKind::ULongLong]),
+    ("__builtin_inf", TypeKind::Double, &[]),
+    ("__builtin_inff", TypeKind::Float, &[]),
+    ("__builtin_huge_val", TypeKind::Double, &[]),
+    ("__builtin_huge_valf", TypeKind::Float, &[]),
+    ("__builtin_nan", TypeKind::Double, &[TypeKind::Pointer]),
+    ("__builtin_nanf", TypeKind::Float, &[TypeKind::Pointer]),
+    ("__builtin_isnan", TypeKind::Int, &[TypeKind::Double]),
+    ("__builtin_isinf", TypeKind::Int, &[TypeKind::Double]),
+    ("__builtin_signbit", TypeKind::Int, &[TypeKind::Double]),
+    ("__builtin_signbitf", TypeKind::Int, &[TypeKind::Float]),
+    ("__builtin_memcpy", TypeKind::Pointer, &[TypeKind::Pointer, TypeKind::Pointer, TypeKind::ULong]),
+    ("__builtin_memmove", TypeKind::Pointer, &[TypeKind::Pointer, TypeKind::Pointer, TypeKind::ULong]),
+    ("__builtin_memset", TypeKind::Pointer, &[TypeKind::Pointer, TypeKind::Int, TypeKind::ULong]),
+    ("__builtin_memcmp", TypeKind::Int, &[TypeKind::Pointer, TypeKind::Pointer, TypeKind::ULong]),
+    ("__builtin_strlen", TypeKind::ULong, &[TypeKind::Pointer]),
+    ("__builtin_strcpy", TypeKind::Pointer, &[TypeKind::Pointer, TypeKind::Pointer]),
+    ("__builtin_strncpy", TypeKind::Pointer, &[TypeKind::Pointer, TypeKind::Pointer, TypeKind::ULong]),
+    ("__builtin_strcat", TypeKind::Pointer, &[TypeKind::Pointer, TypeKind::Pointer]),
+    ("__builtin_strncat", TypeKind::Pointer, &[TypeKind::Pointer, TypeKind::Pointer, TypeKind::ULong]),
+    ("__builtin_strcmp", TypeKind::Int, &[TypeKind::Pointer, TypeKind::Pointer]),
+    ("__builtin_strncmp", TypeKind::Int, &[TypeKind::Pointer, TypeKind::Pointer, TypeKind::ULong]),
+    ("__builtin_strchr", TypeKind::Pointer, &[TypeKind::Pointer, TypeKind::Int]),
+    ("__builtin_strrchr", TypeKind::Pointer, &[TypeKind::Pointer, TypeKind::Int]),
+    ("__builtin_strstr", TypeKind::Pointer, &[TypeKind::Pointer, TypeKind::Pointer]),
+    ("__builtin_exit", TypeKind::Void, &[TypeKind::Int]),
+    ("__builtin_malloc", TypeKind::Pointer, &[TypeKind::ULong]),
+    ("__builtin_calloc", TypeKind::Pointer, &[TypeKind::ULong, TypeKind::ULong]),
+    ("__builtin_realloc", TypeKind::Pointer, &[TypeKind::Pointer, TypeKind::ULong]),
+    ("__builtin_free", TypeKind::Void, &[TypeKind::Pointer]),
+    ("__builtin_puts", TypeKind::Int, &[TypeKind::Pointer]),
+    ("__builtin_putchar", TypeKind::Int, &[TypeKind::Int]),
+    ("__builtin_sqrtf", TypeKind::Float, &[TypeKind::Float]),
+    ("__builtin_sin", TypeKind::Double, &[TypeKind::Double]),
+    ("__builtin_cos", TypeKind::Double, &[TypeKind::Double]),
+    ("__builtin_exp", TypeKind::Double, &[TypeKind::Double]),
+    ("__builtin_log", TypeKind::Double, &[TypeKind::Double]),
+    ("__builtin_pow", TypeKind::Double, &[TypeKind::Double, TypeKind::Double]),
+    ("__builtin_fmod", TypeKind::Double, &[TypeKind::Double, TypeKind::Double]),
+    ("__builtin_floor", TypeKind::Double, &[TypeKind::Double]),
+    ("__builtin_ceil", TypeKind::Double, &[TypeKind::Double]),
 ];
 
 /// The builtins GCC declares whose parameter types vary with their use: the name and
@@ -333,6 +380,16 @@ const GENERIC_BUILTINS: &[(&str, TypeKind)] = &[
     ("__builtin_va_start", TypeKind::Void),
     ("__builtin_va_end", TypeKind::Void),
     ("__builtin_va_copy", TypeKind::Void),
+];
+/// The builtins that are variadic, bound without a prototype so their arguments take
+/// the default argument promotions: the name and the return type.
+const VARIADIC_BUILTINS: &[(&str, TypeKind)] = &[
+    ("__builtin_printf", TypeKind::Int),
+    ("__builtin_fprintf", TypeKind::Int),
+    ("__builtin_sprintf", TypeKind::Int),
+    ("__builtin_snprintf", TypeKind::Int),
+    ("__builtin_fputs", TypeKind::Int),
+    ("__builtin_fputc", TypeKind::Int),
 ];
 
 /// Binds every declaration of the unit in order of position
@@ -411,6 +468,39 @@ fn bind_builtins(unit: &mut Unit<'_>) {
     }
     for (name, returns) in GENERIC_BUILTINS {
         bind(unit, name, *returns as TypeId, &[]);
+    }
+    // The variadic ones take a pointer and then anything: the prototype is the one
+    // parameter and `...`, so the arguments after it are checked as a variadic call's.
+    let pointer = pointer(unit, TypeKind::Void as TypeId);
+    for (name, returns) in VARIADIC_BUILTINS {
+        let start = unit.reserve_params(1).expect("the host's tables grow");
+        unit.set_param(start, Param { ty: pointer, name: NO_NAME });
+        let ty = unit.insert_type(Type {
+            kind: TypeKind::Function,
+            qualifiers: 0,
+            target: *returns as TypeId,
+            count: types::PROTOTYPED | types::VARIADIC,
+            record: start,
+            record_len: 1,
+            size: 0,
+            align: 0,
+        });
+        unit.bind_symbol(Symbol {
+            name: name_hash(name.as_bytes()),
+            kind: hearth_abi::bind::SymbolKind::Function,
+            ty,
+            declaration: u32::MAX,
+            storage: 0,
+            definition: false,
+            body: hearth_abi::bind::NO_BODY,
+            value: 0,
+            initialized: false,
+            align: 0,
+            assembly: NO_NAME,
+            flags: 0,
+            alias: NO_NAME,
+            section: hearth_abi::bind::NO_SECTION,
+        });
     }
 }
 

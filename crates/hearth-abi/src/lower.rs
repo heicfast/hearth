@@ -17,6 +17,7 @@ use crate::body::{self, ForInit, NO_STMT, Stmt};
 use crate::declare::{self, NO_NODE, Span};
 use crate::expr::{self, Args, Assign, Binary, Convert, Expr, NO_ARG, Unary};
 use crate::ir::{self, Ir, IrArg, IrAsm, Label, NO_LABEL, NO_REG, Op, VReg};
+use crate::pp::expand::name_hash;
 use crate::sema::{self, ENUMERATOR, INITIALIZER, NO_BINDING, PARAMETER};
 use crate::types::{self, Member, NO_NAME, NO_TYPE, Type, TypeId, TypeKind, VARIABLE_SIZE};
 
@@ -99,14 +100,19 @@ struct Lower<'t, T> {
     next: VReg,
     /// The next label above the statements' own.
     label: Label,
-    /// The open loops' `break` and `continue` labels, innermost last.
-    loops: [(Label, Label); LOOPS],
+    /// The open loops' `break` and `continue` labels and their order of opening,
+    /// innermost last.
+    loops: [(Label, Label, u32); LOOPS],
     /// How many loops are open.
     open_loops: usize,
-    /// The open `switch` statements' end and `default` labels, innermost last.
-    switches: [(Label, Label); SWITCHES],
+    /// The open `switch` statements' end and `default` labels and their order of
+    /// opening, innermost last.
+    switches: [(Label, Label, u32); SWITCHES],
     /// How many `switch` statements are open.
     open_switches: usize,
+    /// The openings of loops and switches so far: which a `break` ends is the one
+    /// opened last, a loop's or a switch's.
+    openings: u32,
     /// The typed nodes of the bounds of the variably modified types evaluated so far,
     /// and the register each bound's value is in.
     bounds: [(VReg, VReg); BOUNDS],
@@ -132,9 +138,10 @@ impl<'t, T: Context> Lower<'t, T> {
             tables,
             next: 0,
             label: statements,
-            loops: [(NO_LABEL, NO_LABEL); LOOPS],
+            loops: [(NO_LABEL, NO_LABEL, 0); LOOPS],
             open_loops: 0,
-            switches: [(NO_LABEL, NO_LABEL); SWITCHES],
+            switches: [(NO_LABEL, NO_LABEL, 0); SWITCHES],
+            openings: 0,
             open_switches: 0,
             bounds: [(NO_REG, NO_REG); BOUNDS],
             taken: [0; BLOCKS],
@@ -347,7 +354,8 @@ impl<'t, T: Context> Lower<'t, T> {
     /// Opens a loop whose `break` goes to `brk` and whose `continue` to `again`.
     fn open_loop(&mut self, brk: Label, again: Label) -> Lowered<()> {
         let at = self.open_loops;
-        *self.loops.get_mut(at).ok_or(LowerError::OutOfStorage)? = (brk, again);
+        let opened = self.next_opening();
+        *self.loops.get_mut(at).ok_or(LowerError::OutOfStorage)? = (brk, again, opened);
         self.open_loops += 1;
         Ok(())
     }
@@ -356,11 +364,18 @@ impl<'t, T: Context> Lower<'t, T> {
         self.open_loops -= 1;
     }
 
+    /// The number of the next opening of a loop or a switch, in order.
+    fn next_opening(&mut self) -> u32 {
+        self.openings += 1;
+        self.openings
+    }
+
     /// Opens a `switch` whose `break` goes to `end`; its `default`'s label is set as
     /// its cases' tests are emitted, or stays [`NO_LABEL`].
     fn open_switch(&mut self, end: Label) -> Lowered<()> {
         let at = self.open_switches;
-        *self.switches.get_mut(at).ok_or(LowerError::OutOfStorage)? = (end, NO_LABEL);
+        let opened = self.next_opening();
+        *self.switches.get_mut(at).ok_or(LowerError::OutOfStorage)? = (end, NO_LABEL, opened);
         self.open_switches += 1;
         Ok(())
     }
@@ -370,7 +385,7 @@ impl<'t, T: Context> Lower<'t, T> {
     }
 
     /// The innermost open `switch`.
-    fn switch(&mut self) -> Lowered<&mut (Label, Label)> {
+    fn switch(&mut self) -> Lowered<&mut (Label, Label, u32)> {
         let at = self.open_switches.checked_sub(1).ok_or(LowerError::Unsupported("a case outside a switch"))?;
         self.switches.get_mut(at).ok_or(LowerError::OutOfStorage)
     }
@@ -519,10 +534,15 @@ impl<T: Context> Lower<'_, T> {
                 self.statement(body, depth)
             }
             Stmt::Break(..) => {
-                let target = if self.open_switches > 0 {
-                    self.switch()?.0
-                } else if self.open_loops > 0 {
+                // The innermost construct a `break` ends: a loop opened inside the
+                // switch ends there, not at the switch's end.
+                let loop_is_innermost = self.open_loops > 0
+                    && (self.open_switches == 0
+                        || self.loops[self.open_loops - 1].2 > self.switches[self.open_switches - 1].2);
+                let target = if loop_is_innermost {
                     self.loops[self.open_loops - 1].0
+                } else if self.open_switches > 0 {
+                    self.switch()?.0
                 } else {
                     return Err(LowerError::Unsupported("a break outside a loop or a switch"));
                 };
@@ -533,7 +553,7 @@ impl<T: Context> Lower<'_, T> {
                     .open_loops
                     .checked_sub(1)
                     .and_then(|at| self.loops.get(at))
-                    .map_or(NO_LABEL, |(_, again)| *again);
+                    .map_or(NO_LABEL, |(_, again, _)| *again);
                 if again == NO_LABEL {
                     return Err(LowerError::Unsupported("a continue outside a loop"));
                 }
@@ -1468,9 +1488,125 @@ impl<T: Context> Lower<'_, T> {
 
     /// The call of the function whose typed node is `callee`, with the arguments linked
     /// from the typed argument `first`; the result is of the type `ty`, in a temporary
+    /// The call of the builtin `builtin` with the arguments linked from `first`, of
+    /// the result type `ty`.
+    fn builtin(&mut self, builtin: crate::builtins::Builtin, first: u32, ty: TypeId) -> Lowered<VReg> {
+        use crate::builtins::Builtin;
+        let mut arguments = [NO_REG; 3];
+        let (mut at, mut count) = (first, 0usize);
+        while at != NO_REG && count < arguments.len() {
+            let arg = self.tables.typed_arg(at);
+            arguments[count] = arg.expr;
+            count += 1;
+            at = arg.next;
+        }
+        let argument = |at: usize| arguments.get(at).copied().filter(|node| *node != NO_REG);
+        match builtin {
+            Builtin::Machine(op) => {
+                let value = self.value(argument(0).ok_or(LowerError::Unsupported("a builtin without its operand"))?)?;
+                if op == crate::ir::Machine::Trap {
+                    return self.emit(Ir::new(Op::Machine, ty).with(crate::ir::machine(op)));
+                }
+                self.emit(Ir::new(Op::Machine, ty).over(value, NO_REG).with(crate::ir::machine(op)))
+            }
+            Builtin::Library(function) => {
+                let callee = self.emit(Ir::new(Op::Symbol, ty).with(name_hash(function.as_bytes())))?;
+                let (mut last, mut first_arg) = (NO_REG, NO_REG);
+                for node in arguments.into_iter().filter(|node| *node != NO_REG) {
+                    let value = self.value(node)?;
+                    let pushed =
+                        self.tables.push_ir_arg(IrArg { value, next: NO_REG }).ok_or(LowerError::OutOfStorage)?;
+                    if last == NO_REG {
+                        first_arg = pushed;
+                    } else {
+                        let mut previous = self.tables.ir_arg(last);
+                        previous.next = pushed;
+                        self.tables.set_ir_arg(last, previous);
+                    }
+                    last = pushed;
+                }
+                self.emit(Ir::new(Op::Call, ty).over(callee, first_arg))
+            }
+            Builtin::Expect => {
+                self.value(argument(0).ok_or(LowerError::Unsupported("__builtin_expect without its value"))?)
+            }
+            Builtin::ConstantP => {
+                // A literal or an enumerator is a constant; another expression is not
+                // read as one here (GCC reads every constant expression).
+                let constant = argument(0).is_some_and(|node| {
+                    let typed = self.tables.typed(node);
+                    matches!(typed.node, Expr::Int(_) | Expr::Char(_) | Expr::Float(_))
+                        || typed.binding != NO_BINDING && typed.binding & ENUMERATOR != 0
+                });
+                self.constant(u64::from(constant), self.int())
+            }
+            Builtin::Unreachable => Ok(self.reg()),
+            Builtin::Infinity | Builtin::Nan => {
+                let ty = self.bare(ty);
+                let (single, nan) = (self.ty(ty).kind == TypeKind::Float, builtin == Builtin::Nan);
+                let bits = match (single, nan) {
+                    (true, false) => 0x7f80_0000,
+                    (true, true) => 0x7fc0_0000,
+                    (false, false) => 0x7ff0_0000_0000_0000,
+                    (false, true) => 0x7ff8_0000_0000_0000,
+                };
+                self.constant(bits, ty)
+            }
+            Builtin::IsNan => {
+                // A value that is not equal to itself.
+                let value =
+                    self.value(argument(0).ok_or(LowerError::Unsupported("__builtin_isnan without its value"))?)?;
+                let equal = self.emit(Ir::new(Op::Cmp, self.int()).over(value, value).with(ir::binary(Binary::Eq)))?;
+                self.emit(Ir::new(Op::Un, self.int()).over(equal, NO_REG).with(ir::unary(Unary::Not)))
+            }
+            Builtin::IsInf => {
+                // A value whose absolute value is infinite: equal to the infinity of
+                // its type and not a NaN.
+                let value =
+                    self.value(argument(0).ok_or(LowerError::Unsupported("__builtin_isinf without its value"))?)?;
+                let ty = self.bare(self.tables.typed(argument(0).expect("the value")).ty);
+                let bits = if self.ty(ty).kind == TypeKind::Float { 0x7f80_0000 } else { 0x7ff0_0000_0000_0000 };
+                let infinity = self.constant(bits, ty)?;
+                let magnitude = self.emit(
+                    Ir::new(Op::Machine, ty).over(value, NO_REG).with(crate::ir::machine(crate::ir::Machine::Fabs)),
+                )?;
+                self.emit(Ir::new(Op::Cmp, self.int()).over(magnitude, infinity).with(ir::binary(Binary::Eq)))
+            }
+            Builtin::Signbit => {
+                // The sign bit of the value's representation.
+                let node = argument(0).ok_or(LowerError::Unsupported("__builtin_signbit without its value"))?;
+                let ty = self.bare(self.tables.typed(node).ty);
+                let value = self.value(node)?;
+                let shift = if self.ty(ty).kind == TypeKind::Float { 31 } else { 63 };
+                let shift = self.constant(shift, self.int())?;
+                let shifted = self.binary(Binary::Shr, value, shift, self.address())?;
+                let one = self.constant(1, self.int())?;
+                self.binary(Binary::BitAnd, shifted, one, self.int())
+            }
+            Builtin::Alloca => {
+                let bytes =
+                    self.value(argument(0).ok_or(LowerError::Unsupported("__builtin_alloca without its size"))?)?;
+                self.emit(Ir::new(Op::Alloca, ty).over(bytes, NO_REG).with(u64::MAX))
+            }
+        }
+    }
+
     /// when the type is held in memory.
     fn call(&mut self, callee: VReg, first: u32, ty: TypeId) -> Lowered<VReg> {
         let function = self.tables.typed(callee).ty;
+        // A builtin's call is what the builtin does: a machine operation, a call to a
+        // library function of another name, an argument, a constant or nothing.
+        // The designator decays to a pointer before the call: the identifier is under
+        // the conversions.
+        let mut designator = self.tables.typed(callee).node;
+        while let Expr::Convert(_, inner) = designator {
+            designator = self.tables.typed(inner).node;
+        }
+        if let Expr::Ident(name) = designator
+            && let Some(builtin) = crate::builtins::builtin(name)
+        {
+            return self.builtin(builtin, first, ty);
+        }
         let callee = self.value(callee)?;
         let (mut last, mut first_arg) = (NO_REG, NO_REG);
         let mut entry = first;

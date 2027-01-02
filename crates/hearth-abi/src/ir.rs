@@ -105,6 +105,66 @@ pub enum Op {
     /// qualifiers ([`crate::body::ASM_VOLATILE`] and its kind). An empty list starts at
     /// [`NO_REG`].
     Asm,
+    /// `a` holds the machine operation `bits` holds ([`Machine`]) applied to `b`, of
+    /// the type `ty`: the operations of GCC's builtins that are one instruction or
+    /// one short sequence on the target — a byte swap, a count of leading or trailing
+    /// zeros, a population count, the first set bit, an absolute value, a floating
+    /// absolute value — and a trap, which has no operand and no result.
+    Machine,
+}
+
+/// A machine operation an [`Op::Machine`] record names in its `bits`: what GCC's
+/// builtins of the same names compute, by the operand's type.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Machine {
+    /// The bytes of `b` reversed, of the type `ty` (`__builtin_bswap16` and its kin).
+    Bswap = 0,
+    /// The count of zero bits before the first one of `b` (`__builtin_clz` and its kin);
+    /// of zero, undefined, as GCC's is.
+    Clz,
+    /// The count of zero bits before the first one from the end of `b`
+    /// (`__builtin_ctz` and its kin).
+    Ctz,
+    /// The count of one bits in `b` (`__builtin_popcount` and its kin).
+    Popcount,
+    /// One past the place of the first set bit from the end, or zero when there is
+    /// none (`__builtin_ffs` and its kin).
+    Ffs,
+    /// The parity of `b`: its population count's low bit (`__builtin_parity` and its
+    /// kin).
+    Parity,
+    /// The absolute value of the integer `b`, of the type `ty` (`__builtin_abs` and
+    /// its kin).
+    Abs,
+    /// The absolute value of the floating value `b`, of the type `ty` (`__builtin_fabs`
+    /// and its kin).
+    Fabs,
+    /// The program stops as a trap does (`__builtin_trap`); `a` and `b` are [`NO_REG`].
+    Trap,
+}
+
+/// The machine operation as the byte an instruction's `bits` hold.
+pub const fn machine(op: Machine) -> u64 {
+    op as u64
+}
+
+impl Machine {
+    /// The operation the value `bits` names, by [`machine`]'s numbering.
+    pub const fn from_bits(bits: u64) -> Option<Machine> {
+        Some(match bits {
+            0 => Machine::Bswap,
+            1 => Machine::Clz,
+            2 => Machine::Ctz,
+            3 => Machine::Popcount,
+            4 => Machine::Ffs,
+            5 => Machine::Parity,
+            6 => Machine::Abs,
+            7 => Machine::Fabs,
+            8 => Machine::Trap,
+            _ => return None,
+        })
+    }
 }
 
 /// The binary operation as the byte an instruction's `bits` hold.
@@ -301,5 +361,24 @@ mod tests {
         assert_eq!(IrAsm::clobber(4).ty, NO_TYPE);
         assert_eq!(IrAsm::clobber(4).value, NO_REG);
         assert_eq!((IrAsm::label(3, 9).value, IrAsm::label(3, 9).constraint), (3, NO_REG));
+    }
+
+    #[test]
+    fn every_machine_operation_round_trips_through_its_byte() {
+        use super::{Machine, machine};
+        for op in [
+            Machine::Bswap,
+            Machine::Clz,
+            Machine::Ctz,
+            Machine::Popcount,
+            Machine::Ffs,
+            Machine::Parity,
+            Machine::Abs,
+            Machine::Fabs,
+            Machine::Trap,
+        ] {
+            assert_eq!(Machine::from_bits(machine(op)), Some(op), "{op:?}");
+        }
+        assert_eq!(Machine::from_bits(9), None);
     }
 }
