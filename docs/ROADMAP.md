@@ -284,10 +284,14 @@ every call by the System V AMD64 ABI. The IR is the optimizer's input (M7).
       bound evaluated and its storage taken from the stack for its block; a statement
       expression's value; a label a statement's index, or a number above the
       statements' for the lowering's own places.
-- [ ] The lowering's tests by construct: aggregates (assignment, return, argument,
-      nested and designated initializers, unions, arrays of structures), strings
-      initializing arrays, compound literals, statement expressions, `va_arg`,
-      variably modified objects in loops; what a test finds missing is lowered.
+- [x] The lowering's meaning, measured: `tests/lower_run.rs` runs each of its
+      programs's IR in an interpreter of the records and runs the program as GCC
+      compiles it at `-O0`, and the two results must be one — 181 programs over the
+      integer and floating conversions, pointers and their arithmetic, bit-fields in
+      their storage units, aggregates and every shape of initializer, compound
+      literals, statement expressions, variably modified objects in loops, and the
+      control flow's corners. Calls, `va_arg` and `asm` are checked by their records
+      (`tests/lower.rs`) until the emitter runs them.
 - [ ] Register allocation: liveness by a backward walk, a linear scan in instruction
       order, nothing live in a caller-saved register across a call, spill slots in
       the frame.

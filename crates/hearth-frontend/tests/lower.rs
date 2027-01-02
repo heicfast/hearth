@@ -31,6 +31,11 @@ fn lowered(source: &'static str, which: usize) -> (Unit<'static>, Vec<Ir>) {
     let mut unit = read(tokens, &index, sources, arena);
     let bound = bind(&mut unit);
     assert!(bound.errors.is_empty(), "{source}: {:?}", bound.errors);
+    // The function defined, from the declaration `which` on: the declarations before
+    // it may be the types it names.
+    let which = (which..index.declarations.len())
+        .find(|at| index.declarations[*at].body != hearth_abi::index::NO_TOKEN)
+        .expect("a function");
     let open = index.declarations[which].body;
     assert_ne!(open, hearth_abi::index::NO_TOKEN, "declaration {which} defines no function");
     let close = index.partner[open as usize];
@@ -187,4 +192,40 @@ fn an_asm_statement_lowers_to_its_template_operands_clobbers_and_labels() {
         .expect("the label's statement");
     assert_eq!(labels[0].value, done);
     assert!(ir.iter().any(|ir| ir.op == Op::Label && ir.label() == labels[0].value), "the label is placed");
+}
+
+/// The constructs a caller runs: a call's callee and its arguments in their order, a
+/// structure argument as the address of its object, a structure's return through a
+/// temporary, a call through a pointer, and `va_arg` over its list.
+#[test]
+fn calls_and_va_arg_lower_to_their_operands() {
+    let (unit, ir) = lowered(
+        "struct S { int a, b; };\n\
+         struct S g(struct S, int);\n\
+         int f(int n) { struct S s = { 1, 2 }; struct S t = g(s, n); return t.a + t.b; }\n",
+        2,
+    );
+    // The instruction that defines a register: the registers are not the positions.
+    let defining =
+        |ir: &[Ir], register: u32| ir.iter().find(|ir| ir.a == register).copied().expect("a defined register");
+    let call = ir.iter().position(|ir| ir.op == Op::Call).expect("the call");
+    let callee = defining(&ir, ir[call].b);
+    assert_eq!((callee.op, callee.bits), (Op::Symbol, name_hash(b"g")));
+    let first = unit.ir_args[ir[call].c as usize];
+    let second = unit.ir_args[first.next as usize];
+    assert_eq!((defining(&ir, first.value).op, defining(&ir, second.value).op), (Op::Local, Op::Load));
+    assert_eq!(defining(&ir, ir[call].a).op, Op::Temp);
+
+    let (unit, ir) = lowered("int g(int); int f(void) { int (*p)(int) = g; return p(2); }\n", 1);
+    let call = ir.iter().position(|ir| ir.op == Op::Call).expect("the call");
+    assert_eq!(defining(&ir, ir[call].b).op, Op::Load);
+    assert_eq!(unit.ir_args.len(), 1);
+
+    let (_unit, ir) = lowered(
+        "int f(int n, ...) { __builtin_va_list ap; __builtin_va_start(ap, n); int x = __builtin_va_arg(ap, int); __builtin_va_end(ap); return x; }\n",
+        0,
+    );
+    let arg = ir.iter().position(|ir| ir.op == Op::VaArg).expect("the va_arg");
+    assert_eq!(ir.iter().find(|found| found.a == ir[arg].b).map(|found| found.op), Some(Op::Local));
+    assert_eq!(ir.iter().filter(|ir| ir.op == Op::Call).count(), 2);
 }

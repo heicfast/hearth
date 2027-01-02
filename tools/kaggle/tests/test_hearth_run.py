@@ -5,8 +5,10 @@ runner, which executes it as a script. Its GPU-dependent parts (the command of t
 clock monitor, the working directory) are replaced for the tests.
 """
 
+import contextlib
 import hashlib
 import importlib.util
+import io
 import tempfile
 import time
 import unittest
@@ -343,3 +345,27 @@ class SnapshotAmalgamation(unittest.TestCase):
     def test_nothing_is_shipped_unless_named(self):
         with mock.patch.dict("os.environ", {"HEARTH_SQLITE": ""}):
             self.assertIsNone(self.runner.amalgamation())
+
+    def test_a_kernel_queued_longer_than_the_limit_is_pushed_again(self):
+        """The session's rule, in the runner: queued past the limit, a kernel is run again."""
+        now = [1000.0]
+        statuses = iter(["QUEUED"] * 24 + ["RUNNING", "COMPLETE"])
+        pushes = []
+
+        class Kaggle:
+            username = "user"
+
+            def cli(self, *words):
+                if words[1] == "status":
+                    return f'user/slug has status "KernelWorkerStatus.{next(statuses)}"'
+                pushes.append(words[1])
+                return "pushed"
+
+        kernel_dir = Path(tempfile.mkdtemp(prefix="hearth-kernel-"))
+        def pause(seconds):
+            now[0] += seconds
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            status, count = self.runner.wait_for_kernel(Kaggle(), kernel_dir, now[0] + 3600, clock=lambda: now[0], pause=pause)
+        self.assertEqual((status, count), ("COMPLETE", 2))
+        self.assertEqual(pushes, ["push"])

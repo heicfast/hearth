@@ -76,6 +76,9 @@ pub enum Op {
     Jmp,
     /// The label `bits`: the position a [`Op::Br`] or an [`Op::Jmp`] names.
     Label,
+    /// `a` holds the value `b`, of the type `ty`: a value moved from one register to
+    /// another, as each arm of a conditional's into its result.
+    Copy,
     /// The `c` bytes at the address `b` are copied to the address `a`: a structure's,
     /// a union's or an array's value, of the type `ty`.
     Memcpy,

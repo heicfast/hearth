@@ -43,7 +43,10 @@ python3 tools/kaggle/run.py --account 2 --mode bench --corpus sqlite
 The runner snapshots the working tree, uploads it as a private Kaggle dataset, pushes a
 notebook with two T4 GPUs, waits for completion, and downloads the logs and result files
 into `results/<run-id>/`. Each run consumes GPU quota; batch changes so that one session
-validates as much as possible.
+validates as much as possible. A kernel queued for more than ten minutes is pushed again,
+as Kaggle has no cancel for a queued kernel and a push supersedes it; the run record
+counts the pushes (`pushes`), and a session that finds every account queued for an hour
+records the wait in the benchmark entry rather than spending more of the day on it.
 
 ## 5. Analyse
 

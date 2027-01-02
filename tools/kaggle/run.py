@@ -149,6 +149,37 @@ def wait_for_dataset(kaggle: "Kaggle", reference: str) -> None:
         time.sleep(5)
 
 
+# The seconds a kernel may stay queued before the session's rule applies: a runner
+# queued longer is cancelled and run again. Kaggle has no cancel for a queued kernel,
+# and a push supersedes the queued version, so the push is the cancellation.
+QUEUE_LIMIT = 600
+
+
+def wait_for_kernel(kaggle: "Kaggle", kernel_dir: Path, deadline: float, clock=time.time, pause=time.sleep) -> tuple[str, int]:
+    """Waits for the kernel to finish, within `deadline`: its last status, and how many
+    pushes it took, as a kernel queued for `QUEUE_LIMIT` seconds is pushed again."""
+    status = ""
+    pushes = 1
+    queued_since = None
+    while clock() < deadline:
+        pause(30)
+        raw = kaggle.cli("kernels", "status", f"{kaggle.username}/{KERNEL_SLUG}")
+        # Example: 'user/slug has status "KernelWorkerStatus.COMPLETE"'
+        status = raw.strip().rstrip('")').rsplit(".", 1)[-1]
+        if status in ("COMPLETE", "ERROR", "CANCEL"):
+            return status, pushes
+        if status == "QUEUED":
+            queued_since = clock() if queued_since is None else queued_since
+            if clock() - queued_since > QUEUE_LIMIT:
+                print(kaggle.cli("kernels", "push", "-p", str(kernel_dir)).strip(), flush=True)
+                pushes += 1
+                queued_since = None
+        else:
+            queued_since = None
+        print(f"waiting: {status}", flush=True)
+    return status, pushes
+
+
 def write_metadata(folder: Path, username: str, slug: str, config: dict, extra_datasets: list[str]) -> None:
     (folder / slug / "dataset-metadata.json").write_text(json.dumps({
         "title": slug,
@@ -231,16 +262,8 @@ def main() -> None:
         print(kaggle.cli("kernels", "push", "-p", str(kernel_dir)).strip(), flush=True)
 
         deadline = time.time() + args.timeout_min * 60
-        status = ""
-        while time.time() < deadline:
-            time.sleep(30)
-            raw = kaggle.cli("kernels", "status", f"{username}/{KERNEL_SLUG}")
-            # Example: 'user/slug has status "KernelWorkerStatus.COMPLETE"'
-            status = raw.strip().rstrip('")').rsplit(".", 1)[-1]
-            if status in ("COMPLETE", "ERROR", "CANCEL"):
-                break
-            print(f"waiting: {status}", flush=True)
-        else:
+        status, pushes = wait_for_kernel(kaggle, kernel_dir, deadline)
+        if status not in ("COMPLETE", "ERROR", "CANCEL"):
             fail(f"kernel did not finish within {args.timeout_min} minutes; last status {status}")
 
         output = ROOT / "results" / run_id
@@ -255,7 +278,7 @@ def main() -> None:
             quota_seconds = run_summary.get("wall_seconds")
             snapshot_used = run_summary.get("snapshot")
         snapshot_match = snapshot_used == identity
-        record = {"run_id": run_id, "account": args.account, "username": username, "commit": commit, "snapshot_match": snapshot_match, "config": config, "status": status, "wall_seconds": quota_seconds, "runner_seconds": round(time.time() - started, 1)}
+        record = {"run_id": run_id, "account": args.account, "username": username, "commit": commit, "snapshot_match": snapshot_match, "config": config, "status": status, "wall_seconds": quota_seconds, "runner_seconds": round(time.time() - started, 1), "pushes": pushes}
         (output / "run-record.json").write_text(json.dumps(record, indent=1))
         with (ROOT / "results" / "quota-log.jsonl").open("a") as handle:
             handle.write(json.dumps(record) + "\n")
