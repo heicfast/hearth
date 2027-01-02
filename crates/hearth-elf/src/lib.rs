@@ -146,6 +146,10 @@ pub enum RelocKind {
     /// `G + GOT + A - P`: an address loaded from the global offset table, in a
     /// position-independent `mov r64, [rip + sym@GOTPCREL]`.
     GotPcRel = 9,
+    /// `G + GOT + A - P`, as the above for a `mov r64, [rip + sym@GOTPCREL]` the linker
+    /// may relax to a `lea` of the symbol's own address when the link resolves it: what
+    /// the assembler writes for that instruction.
+    GotPcRelX = 42,
     /// `S + A`: a 32-bit address, zero-extended, in a build that is not
     /// position-independent.
     Abs32 = 10,

@@ -178,7 +178,7 @@ pub fn object(
             };
             let kind = match fixup.relocation {
                 Relocation::Plt32 => RelocKind::Plt32,
-                Relocation::GotPcRel => RelocKind::GotPcRel,
+                Relocation::GotPcRelX => RelocKind::GotPcRelX,
                 Relocation::Pc32 => RelocKind::Pc32,
             };
             elf.relocate(sections.text, Reloc { offset: at + fixup.at as u64, kind, symbol, addend: fixup.addend })?;
