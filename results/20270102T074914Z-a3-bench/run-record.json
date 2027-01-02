@@ -1,0 +1,36 @@
+{
+ "run_id": "20270102T074914Z-a3-bench",
+ "account": 3,
+ "username": "heicjpg",
+ "commit": "026fa45",
+ "identity": {
+  "run_id": "20270102T074914Z-a3-bench",
+  "commit": "026fa45",
+  "sha256": "8fb0b376860442315737c926a6cf846fde72343f1d19a572a1e86a729f172656"
+ },
+ "dataset": "heicjpg/hearth-src-20270102t074914z",
+ "config": {
+  "mode": "bench",
+  "inputs": [
+   "tests/data/boundary.c",
+   "tests/data/boundary_offsets.c",
+   "tests/data/comments_literals.c",
+   "tests/data/whitespace_runs.c",
+   "tests/data/realistic.c:1",
+   "tests/data/realistic.c:4",
+   "tests/data/realistic.c:16",
+   "tests/data/realistic.c:64",
+   "tests/data/realistic.c:256"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "emit-t4-bench-9",
+  "commit": "026fa45"
+ },
+ "status": "ERROR",
+ "started": 1798876154.539426,
+ "pushes": null,
+ "snapshot_match": true,
+ "wall_seconds": 472.3,
+ "runner_seconds": 7100.2
+}

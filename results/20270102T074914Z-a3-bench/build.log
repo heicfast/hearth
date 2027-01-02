@@ -1,0 +1,9 @@
+   Compiling hearth-abi v0.1.0 (/tmp/hearth/crates/hearth-abi)
+   Compiling hearth-gpu v0.1.0 (/tmp/hearth/crates/hearth-gpu)
+   Compiling xtask v0.1.0 (/tmp/hearth/xtask)
+   Compiling hearth-codegen v0.1.0 (/tmp/hearth/crates/hearth-codegen)
+   Compiling hearth-emit v0.1.0 (/tmp/hearth/crates/hearth-emit)
+   Compiling hearth-frontend v0.1.0 (/tmp/hearth/crates/hearth-frontend)
+   Compiling hearth-bench v0.1.0 (/tmp/hearth/crates/hearth-bench)
+   Compiling hearthc v0.1.0 (/tmp/hearth/crates/hearthc)
+    Finished `release` profile [optimized] target(s) in 1m 36s

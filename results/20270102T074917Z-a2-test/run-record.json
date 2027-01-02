@@ -1,0 +1,31 @@
+{
+ "run_id": "20270102T074917Z-a2-test",
+ "account": 2,
+ "username": "heicfast",
+ "commit": "026fa45",
+ "identity": {
+  "run_id": "20270102T074917Z-a2-test",
+  "commit": "026fa45",
+  "sha256": "8fb0b376860442315737c926a6cf846fde72343f1d19a572a1e86a729f172656"
+ },
+ "dataset": "heicfast/hearth-src-20270102t074917z",
+ "config": {
+  "mode": "test",
+  "inputs": [
+   "tests/data/boundary.c",
+   "tests/data/boundary_offsets.c",
+   "tests/data/comments_literals.c",
+   "tests/data/whitespace_runs.c"
+  ],
+  "tile": 1,
+  "iterations": 20,
+  "label": "emit-t4-10",
+  "commit": "026fa45"
+ },
+ "status": "ERROR",
+ "started": 1798876157.133079,
+ "pushes": null,
+ "snapshot_match": true,
+ "wall_seconds": 274.9,
+ "runner_seconds": 6870.4
+}

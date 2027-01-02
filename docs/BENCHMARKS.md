@@ -451,3 +451,61 @@ does not need, and the error did not say which size was refused: from commit
 `d08d462`'s successor a refused allocation reports the bytes asked for and the memory
 the device had left (`hearth_gpu::Error::Allocation`), and the next bench run measures
 it. The type pass and the lowering over the amalgamation wait on it.
+
+
+## The body pass over the amalgamation fills a T4 (2027-01-02)
+
+Run `20270102T074914Z-a3-bench` (`heicjpg`, T4, commit `026fa45`, kernel 472 s of
+its 7,100 s on the queue and the run) and the test run `20270102T080751Z-a1-test`
+(`umar0x`, the same commit, 275 s): the host's tests, the release build and the GPU
+steps of the bench and the test modes, both ending at the body pass.
+
+| Step (bench mode) | Result |
+|---|---|
+| Host tests (`cargo test --workspace`) | 255.5 s, exit 0 |
+| Release build of the workspace | 96.7 s, exit 0 |
+| Lexing benchmarks (8 inputs, 20 iterations, verified) | 12.3 s, exit 0 |
+| Region probe, clock probe, page-locked transfers, `counter.c` expansion | 2.9 / 0.9 / 1.1 / 3.7 s, exit 0 |
+| Index over the amalgamation | 7.0 s, exit 0; 688,156 tokens, 7,072 declarations, 2,544 functions, 11.2 ms of kernel time at 585 MHz |
+| Declarations over the amalgamation | 9.0 s, exit 0; 118,498 records, 45.8 ms of host time at 1,590 MHz |
+| Function bodies over the amalgamation | **exit 1 in 7.3 s: `cuMemAlloc_v2 of 24 bytes failed: CUDA_ERROR_OUT_OF_MEMORY (2); the device then had 2/14911 MiB free`** |
+
+The test mode (host tests 264.5 s, build 102.5 s, the lexing steps, the index in
+29.5 s and the declarations in 34.4 s over `macros.c`, 0 records differing from the
+host's) ends at the body pass under the memory checker with the same refusal: 0
+errors reported before it.
+
+The refusal is of 24 bytes with 2 MiB of 14,911 left: the body pass fills the
+device. Its regions are 804 bytes a token, 553 MiB for the amalgamation's bodies, so
+something in the pass allocates more than twenty times that — a region per body or
+per thread block sized by the capacity of the largest, or an allocation the loop
+never gives back. The type pass and the lowering over the amalgamation wait on it.
+
+## The code's size over the corpus (2027-01-02)
+
+The 178 programs of `crates/hearth-frontend/tests/common/programs.rs`, each emitted to
+assembly by the allocated scheme (`hearthc -c --emit asm`; the emission test's
+`TEXT=<dir>` hook writes every program's assembly under its hash), assembled by GNU
+`as --64` and summed by `size -A`'s `.text`; `gcc -std=gnu99 -O0` on the same sources
+for the reference. Host measurements of this sandbox, by commit:
+
+| Emitter | Corpus `.text` | Ours over GCC's `-O0`, per program (min / median / max) |
+|---|---|---|
+| `cea99fe`, before the selection | 63,548 bytes | not measured per program |
+| Addresses folded | 48,373 bytes | 1.16× / 2.64× / 5.22× |
+| and single-use loads | 46,994 bytes | not measured per program |
+| and integer constants as immediates | 41,162 bytes | 1.08× / 2.37× / 4.45× |
+| and the lowering's constant fold and unwritten records | 37,989 bytes | 1.08× / 2.28× / 3.74× |
+| and displacements folded into addresses | 36,486 bytes | 1.08× / 2.20× / 3.43× |
+| `gcc -std=gnu99 -O0` | 17,224 bytes | |
+| `gcc -Os` | 1,505 bytes | |
+
+Every step passed the four emission oracles (the text and the corpus run as GCC's
+binaries, the bytes are `as`'s byte for byte, the object of the bytes links and runs
+for 280 programs). The method:
+
+```sh
+TEXT=/tmp/text cargo test -p hearth-emit --test text the_lowering_s_programs
+cd /tmp/text && for f in *.s; do as --64 -o /tmp/o.o "$f" && size -A /tmp/o.o | awk '$1==".text"{t+=$2} END{print t}'; done | awk '{s+=$1} END{print s}'
+for f in *.c; do gcc -std=gnu99 -O0 -c -o /tmp/g.o "$f" && size -A /tmp/g.o | awk '$1==".text"{print $2}'; done | awk '{s+=$1} END{print s}'
+```
