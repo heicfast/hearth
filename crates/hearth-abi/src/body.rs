@@ -401,6 +401,27 @@ impl Layout {
         self.tokens * records.per_token()
     }
 
+    /// Where a body's packed records begin, table by table: the records each table
+    /// holds per `lens`, one table after another, each aligned as its records ask.
+    pub fn packed_offsets(lens: &[u32; RECORDS]) -> [u32; RECORDS] {
+        let mut offsets = [0; RECORDS];
+        let mut at = 0u64;
+        for (table, records) in Records::ALL.iter().enumerate() {
+            let align = u64::from(records.align());
+            offsets[table] = at as u32;
+            at += (u64::from(lens[table]) * u64::from(records.size()) + align - 1) & !(align - 1);
+        }
+        offsets
+    }
+
+    /// The bytes a body's packed records take.
+    pub fn packed_bytes(lens: &[u32; RECORDS]) -> u32 {
+        let offsets = Self::packed_offsets(lens);
+        let last = RECORDS - 1;
+        let bytes = u64::from(lens[last]) * u64::from(Records::ALL[last].size());
+        offsets[last] + bytes as u32
+    }
+
     /// The table of [`Records`] the declaration grammar's `table` is.
     pub fn table(table: declare::Table) -> Records {
         // The declaration grammar's tables follow `Records::Specifiers` in the
@@ -419,6 +440,21 @@ impl Layout {
             declare::Table::Attributes => Records::Attributes,
         }
     }
+}
+
+/// The arrays the packing kernel reads and writes: each body's records as its
+/// lengths say, from its region, into one buffer in the order of the bodies.
+#[derive(Debug, Clone, Copy)]
+#[repr(C)]
+pub struct PackParams {
+    pub bodies: *const Body,
+    pub body_count: u32,
+    pub regions: *const u8,
+    /// Per body, its [`RECORDS`] lengths, as the reading kernel wrote them.
+    pub lens: *const u32,
+    /// Per body, where its records begin in `packed`.
+    pub packed_at: *const u32,
+    pub packed: *mut u8,
 }
 
 /// A body the device's kernel reads: its tokens, the braces included, and where its

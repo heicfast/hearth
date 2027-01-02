@@ -21,8 +21,8 @@
 use hearth_abi::TokenKind;
 use hearth_abi::bind::{Symbol, Tables};
 use hearth_abi::body::{
-    self, Binding, BodyError, BodyErrorKind, BodyParams, Layout, READ_ERROR, RECORDS, Records, Static, Status, Stmt,
-    TYPE, TYPED, UNUSED,
+    self, Binding, BodyError, BodyErrorKind, BodyParams, Layout, PackParams, READ_ERROR, RECORDS, Records, Static,
+    Status, Stmt, TYPE, TYPED, UNUSED,
 };
 use hearth_abi::declare::{
     self, Attribute, Declaration, DeclareError, DeclareErrorKind, EnumeratorDecl, InitDeclarator, Initializer, Layer,
@@ -261,8 +261,10 @@ unsafe fn read(p: &BodyParams, which: u32) -> Status {
             }
             Ok(root) if p.typing == TYPE => {
                 // The typed arguments of the body's initializers, before the pass sets
-                // any: none, as the host's table holds none.
-                for at in 0..reading.tables.len(Records::Initializers) {
+                // any: none, as the host's table holds none. The pass may read more
+                // initializers, a statement expression's declarations, so the table is
+                // filled to its capacity and its length taken after the pass.
+                for at in 0..reading.tables.layout.capacity(Records::InitializerTypes) {
                     reading.tables.set(Records::InitializerTypes, at, expr::Args { first: NO_ARG, count: 0 });
                 }
                 // `which` is below `body_count`, as `functions` is long.
@@ -276,6 +278,8 @@ unsafe fn read(p: &BodyParams, which: u32) -> Status {
         if reading.fault && status.state == TYPED {
             status = Status::type_error(hearth_abi::sema::SemaErrorKind::OutOfStorage.code(), span.start);
         }
+        reading.tables.lens[Records::InitializerTypes as usize] =
+            if p.typing == TYPE { reading.tables.len(Records::Initializers) } else { 0 };
         // `which` is below `body_count`; the lens are the host's.
         let lens = core::slice::from_raw_parts_mut(p.lens.add(which as usize * RECORDS), RECORDS);
         lens.copy_from_slice(&reading.tables.lens);
@@ -316,6 +320,71 @@ pub unsafe extern "ptx-kernel" fn hearth_body_read(p: BodyParams) {
     unsafe {
         let _ = (block_idx(), thread_idx());
         body_thread(&p);
+    }
+}
+
+/// Copies the body `which`'s records, as its lengths say, from its region to the
+/// packed buffer at its place: a block's threads share the words.
+///
+/// # Safety
+///
+/// As [`pack_thread`]'s.
+unsafe fn pack_body(p: &PackParams, which: u32, thread: usize, step: usize) {
+    // SAFETY: `which` is below `body_count`; the region and the packed buffer hold
+    // what the layout and the lengths name.
+    unsafe {
+        let found = p.bodies.add(which as usize).read();
+        let mut lens = [0u32; RECORDS];
+        lens.copy_from_slice(core::slice::from_raw_parts(p.lens.add(which as usize * RECORDS), RECORDS));
+        let layout = Layout::of(found.end - found.start);
+        let offsets = Layout::packed_offsets(&lens);
+        let region = p.regions.add(found.region as usize);
+        let packed = p.packed.add(p.packed_at.add(which as usize).read() as usize);
+        for (table, records) in Records::ALL.iter().enumerate() {
+            let words = lens[table] as usize * records.size() as usize / 4;
+            let from = region.add(layout.offsets[table] as usize) as *const u32;
+            let to = packed.add(offsets[table] as usize) as *mut u32;
+            let mut word = thread;
+            while word < words {
+                // SAFETY: `word` is below the table's records, and the packed range was
+                // made for them.
+                to.add(word).write(from.add(word).read());
+                word += step;
+            }
+        }
+    }
+}
+
+/// Copies every body's records into the packed buffer, the host running the blocks
+/// one after another.
+///
+/// # Safety
+///
+/// The host uploads the arrays `p` names for the kernel's duration, and `packed`
+/// holds the bytes the lengths name.
+pub unsafe fn pack_thread(p: &PackParams) {
+    for which in 0..p.body_count {
+        // SAFETY: `which` is below `body_count`.
+        unsafe { pack_body(p, which, 0, 1) };
+    }
+}
+
+#[cfg(not(feature = "host"))]
+#[unsafe(no_mangle)]
+/// Copies each body's records, as its lengths say, from its region into one packed
+/// buffer; a block takes a body, its threads the words.
+///
+/// # Safety
+///
+/// The host uploads the arrays `p` names for the kernel's duration, and `packed`
+/// holds the bytes the lengths name.
+pub unsafe extern "ptx-kernel" fn hearth_body_pack(p: PackParams) {
+    // SAFETY: as the kernel's.
+    unsafe {
+        let (block, thread) = (block_idx(), thread_idx());
+        if block < p.body_count {
+            pack_body(&p, block, thread as usize, BLOCK as usize);
+        }
     }
 }
 

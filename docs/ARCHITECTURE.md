@@ -376,7 +376,10 @@ with the host's pass (`hearth_abi::sema::type_body`), bound in depth by the stac
 host gives the thread (`hearth_frontend::body_gpu::TYPE_DEPTH`); a static object of
 the body is recorded for the host to write, its initializer checked by the writer as
 the host writes it. The host brings its records to the body's indices when it
-compares (`hearth_frontend::body_gpu`).
+compares (`hearth_frontend::body_gpu`). A region holds each table at its capacity; a
+second kernel (`hearth_body_pack`) copies the records each table holds, as the
+lengths say, into one buffer in the order of the bodies, which is what the host
+downloads: 13 MiB of the amalgamation's records against the 389 MiB of its regions.
 
 ## Toolchain constraints
 

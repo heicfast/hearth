@@ -2191,7 +2191,7 @@ fn body(cli: &Cli) -> Result<BodyReport, Box<dyn std::error::Error>> {
                     .into_iter()
                     .map(|difference| format!("run {iteration}: {difference}")),
                 );
-                regions = found.regions.len();
+                regions = found.bytes();
                 calls.push(timing.into());
             }
             Err(error) => differences.extend(std::iter::once(format!("run {iteration}: {error}"))),

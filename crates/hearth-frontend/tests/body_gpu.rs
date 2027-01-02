@@ -8,8 +8,8 @@ use hearth_abi::declare::Slab;
 use hearth_abi::pp::expand::PpToken;
 use hearth_abi::types::TypeId;
 use hearth_frontend::body_gpu::{
-    Bodies, Names, Ranges, UnitCounts, differences, host_bodies, host_typed_bodies, typed_differences, unit_counts,
-    unit_tables,
+    Bodies, Names, Ranges, Storage, UnitCounts, differences, host_bodies, host_typed_bodies, typed_differences,
+    unit_counts, unit_tables,
 };
 use hearth_frontend::declare::Unit;
 use hearth_frontend::index::Index;
@@ -64,9 +64,10 @@ fn device_bodies(
             .collect()
     };
     let bytes = spans.last().map_or(0, |body| body.region + Layout::of(body.end - body.start).bytes) as usize;
+    let mut regions = vec![0u8; bytes];
     let mut found = Bodies {
         spans: host.iter().map(|(span, _)| *span).collect(),
-        regions: vec![0u8; bytes],
+        storage: Storage::Regions(Vec::new()),
         lens: vec![0u32; host.len() * RECORDS],
         statuses: vec![body::Status { state: 0, kind: 0, nested: 0, at: 0 }; host.len().max(1)],
     };
@@ -82,12 +83,32 @@ fn device_bodies(
         functions: functions.as_ptr(),
         max_depth: hearth_frontend::body_gpu::TYPE_DEPTH,
         typing,
-        regions: found.regions.as_mut_ptr(),
+        regions: regions.as_mut_ptr(),
         lens: found.lens.as_mut_ptr(),
         statuses: found.statuses.as_mut_ptr(),
         taken: &mut taken,
     };
     unsafe { hearth_device::body::body_thread(&params) };
+    // The records packed as the lengths say, as the device's packing kernel does it.
+    let mut at = Vec::with_capacity(spans.len());
+    let mut packed_bytes = 0u64;
+    for which in 0..spans.len() {
+        at.push(packed_bytes as u32);
+        let mut lens = [0u32; RECORDS];
+        lens.copy_from_slice(&found.lens[which * RECORDS..(which + 1) * RECORDS]);
+        packed_bytes += u64::from(Layout::packed_bytes(&lens));
+    }
+    let mut packed = vec![0u8; packed_bytes as usize];
+    let packing = body::PackParams {
+        bodies: spans.as_ptr(),
+        body_count: spans.len() as u32,
+        regions: regions.as_ptr(),
+        lens: found.lens.as_ptr(),
+        packed_at: at.as_ptr(),
+        packed: packed.as_mut_ptr(),
+    };
+    unsafe { hearth_device::body::pack_thread(&packing) };
+    found.storage = Storage::Packed { bytes: packed, at };
     found
 }
 
@@ -167,7 +188,7 @@ fn the_device_reads_and_types_the_amalgamations_bodies_as_the_host_does() {
     eprintln!(
         "{} bodies read by the host in {host_ns:?} and by the device's thread body in {device_ns:?}; {} MiB of regions",
         host.len(),
-        device.regions.len() >> 20
+        device.bytes() >> 20
     );
     let errors = device.reading_errors();
     assert!(errors.is_empty(), "{errors:?}");

@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use hearth_abi::bind::Slot;
 use hearth_abi::body::{
-    Body, BodyParams, Layout, READ, READ_ERROR, RECORDS, Records, Static, Status, TYPE_ERROR, TYPED,
+    Body, BodyParams, Layout, PackParams, READ, READ_ERROR, RECORDS, Records, Static, Status, TYPE_ERROR, TYPED,
 };
 use hearth_abi::declare::{Slab, Span, Table};
 use hearth_abi::expr::{self, Arg, Value};
@@ -27,6 +27,8 @@ pub const BLOCK: u32 = 64;
 
 /// The kernel of the body pass.
 pub const KERNEL: &CStr = c"hearth_body_read";
+/// The kernel that packs each body's records as its lengths say, for the download.
+pub const PACK_KERNEL: &CStr = c"hearth_body_pack";
 
 /// The per-thread stack the kernel needs. The body grammar recurses over statements
 /// nested to its limit of 256 and the expression grammar over operands nested to its
@@ -437,20 +439,53 @@ pub fn host_bodies(unit: &mut Unit<'_>, index: &Index) -> Vec<(hearth_abi::decla
     bodies
 }
 
-/// The bodies of a unit as the device read them: each body's region of memory, the
-/// lengths of its tables and what reading it came to.
+/// The bodies of a unit as the device wrote them: the lengths of their tables, what
+/// each came to, and their records, either in the regions the kernel wrote or packed
+/// by [`hearth_device::body::pack_thread`] as the lengths say.
 pub struct Bodies {
     pub spans: Vec<hearth_abi::declare::Span>,
-    pub regions: Vec<u8>,
+    pub storage: Storage,
     pub lens: Vec<u32>,
     pub statuses: Vec<Status>,
 }
 
+/// Where a body's records are.
+pub enum Storage {
+    /// The regions as the kernel laid them out, every table at its capacity.
+    Regions(Vec<u8>),
+    /// The records each table holds, one table after another per body, the bodies one
+    /// after another; `at` is where each body's begin.
+    Packed { bytes: Vec<u8>, at: Vec<u32> },
+}
+
 impl Bodies {
-    /// The body `which`'s region.
-    pub fn region(&self, which: usize) -> &[u8] {
-        let at: usize = self.spans[..which].iter().map(|span| Layout::of(span.end - span.start).bytes as usize).sum();
-        &self.regions[at..at + Layout::of(self.spans[which].end - self.spans[which].start).bytes as usize]
+    /// The bytes the records take.
+    pub fn bytes(&self) -> usize {
+        match &self.storage {
+            Storage::Regions(bytes) => bytes.len(),
+            Storage::Packed { bytes, .. } => bytes.len(),
+        }
+    }
+
+    /// The records the table `records` of the body `which` holds.
+    pub fn table<T: Copy>(&self, which: usize, records: Records) -> Vec<T> {
+        let len = self.lens[which * RECORDS + records as usize];
+        let (at, bytes) = match &self.storage {
+            Storage::Regions(regions) => {
+                let start: usize =
+                    self.spans[..which].iter().map(|span| Layout::of(span.end - span.start).bytes as usize).sum();
+                let layout = Layout::of(self.spans[which].end - self.spans[which].start);
+                (start + layout.offsets[records as usize] as usize, regions)
+            }
+            Storage::Packed { bytes, at } => {
+                let lens: Vec<u32> = self.lens[which * RECORDS..(which + 1) * RECORDS].to_vec();
+                let mut packed = [0u32; RECORDS];
+                packed.copy_from_slice(&lens);
+                (at[which] as usize + Layout::packed_offsets(&packed)[records as usize] as usize, bytes)
+            }
+        };
+        let size = core::mem::size_of::<T>();
+        (0..len as usize).map(|index| unsafe { (bytes.as_ptr().add(at + index * size) as *const T).read() }).collect()
     }
 
     /// The bodies that did not read, with their errors.
@@ -475,13 +510,6 @@ impl Bodies {
             .map(|(which, status)| (which, status.at))
             .collect()
     }
-}
-
-/// A table of a body's region, as the device wrote it.
-pub fn table<T: Copy>(region: &[u8], layout: &Layout, records: Records, len: u32) -> Vec<T> {
-    let at = layout.offsets[records as usize] as usize;
-    let size = core::mem::size_of::<T>();
-    (0..len as usize).map(|index| unsafe { (region.as_ptr().add(at + index * size) as *const T).read() }).collect()
 }
 
 /// Copies `records` to the device; an empty table is one record's room, for a pointer.
@@ -614,6 +642,9 @@ pub struct GpuBodyReader {
     lens: DeviceBuffer<u32>,
     statuses: DeviceBuffer<Status>,
     taken: DeviceBuffer<u32>,
+    pack: Function,
+    packed_at: DeviceBuffer<u32>,
+    packed: DeviceBuffer<u8>,
 }
 
 impl GpuBodyReader {
@@ -633,6 +664,9 @@ impl GpuBodyReader {
             lens: context.alloc::<u32>(1)?,
             statuses: context.alloc::<Status>(1)?,
             taken: context.alloc::<u32>(1)?,
+            pack: module.function(PACK_KERNEL)?,
+            packed_at: context.alloc::<u32>(1)?,
+            packed: context.alloc::<u8>(1)?,
         })
     }
 
@@ -703,22 +737,48 @@ impl GpuBodyReader {
         };
         let upload = started.elapsed();
 
+        // The lengths come first: the packed records are laid out by them.
         let launched = Instant::now();
         // SAFETY: the buffers hold what the parameters name for the kernel's duration.
         unsafe { self.kernel.launch(spans.len().div_ceil(BLOCK as usize).max(1) as u32, BLOCK, 0, &params)? }
         self.context.synchronize().map_err(gpu)?;
-        let kernel = launched.elapsed();
-
-        let downloading = Instant::now();
+        let lens = vec![0u32; spans.len() * RECORDS];
         let mut found = Bodies {
             spans: bodies.iter().map(|(span, _)| *span).collect(),
-            regions: vec![0u8; regions_bytes],
-            lens: vec![0u32; spans.len() * RECORDS],
+            storage: Storage::Packed { bytes: Vec::new(), at: Vec::new() },
+            lens,
             statuses: vec![Status { state: 0, kind: 0, nested: 0, at: 0 }; spans.len().max(1)],
         };
         self.lens.download_prefix(&mut found.lens).map_err(gpu)?;
         self.statuses.download_prefix(&mut found.statuses).map_err(gpu)?;
-        self.regions.download_prefix(&mut found.regions).map_err(gpu)?;
+        let mut at = Vec::with_capacity(spans.len() + 1);
+        let mut packed_bytes = 0u64;
+        for which in 0..spans.len() {
+            at.push(packed_bytes as u32);
+            let mut lens = [0u32; RECORDS];
+            lens.copy_from_slice(&found.lens[which * RECORDS..(which + 1) * RECORDS]);
+            packed_bytes += u64::from(Layout::packed_bytes(&lens));
+        }
+        grow(&self.context, &mut self.packed_at, spans.len()).map_err(gpu)?;
+        grow(&self.context, &mut self.packed, packed_bytes as usize).map_err(gpu)?;
+        self.packed_at.upload_prefix(&at).map_err(gpu)?;
+        let packing = PackParams {
+            bodies: self.bodies.as_ptr(),
+            body_count: spans.len() as u32,
+            regions: self.regions.as_ptr(),
+            lens: self.lens.as_ptr(),
+            packed_at: self.packed_at.as_ptr(),
+            packed: self.packed.as_ptr(),
+        };
+        // SAFETY: as the reading kernel's; the packed buffer holds what the lengths name.
+        unsafe { self.pack.launch(spans.len().max(1) as u32, BLOCK, 0, &packing)? }
+        self.context.synchronize().map_err(gpu)?;
+        let kernel = launched.elapsed();
+
+        let downloading = Instant::now();
+        let mut packed = vec![0u8; packed_bytes as usize];
+        self.packed.download_prefix(&mut packed).map_err(gpu)?;
+        found.storage = Storage::Packed { bytes: packed, at };
         let download = downloading.elapsed();
         let timing = Timing {
             upload_ns: upload.as_nanos(),
@@ -920,19 +980,15 @@ impl Base {
 /// What differs between the device's reading of a body and the host's.
 fn body_differences(
     which: usize,
-    region: &[u8],
-    lens: &[u32],
-    tokens: u32,
+    records: &Bodies,
     unit: &Unit<'_>,
     ranges: Ranges,
     counts: &UnitCounts,
 ) -> Vec<String> {
-    let layout = Layout::of(tokens);
     let mut found = Vec::new();
-    let len = |records: Records| lens[records as usize];
     let between = |range: (u32, u32)| range.0 as usize..range.1 as usize;
     let base = Base::of(&ranges, counts);
-    let statements: Vec<hearth_abi::body::Stmt> = table(region, &layout, Records::Statements, len(Records::Statements));
+    let statements: Vec<hearth_abi::body::Stmt> = records.table(which, Records::Statements);
     let host: Vec<hearth_abi::body::Stmt> =
         unit.stmts[between(ranges.statements)].iter().map(|found| base.stmt_record(*found)).collect();
     if statements != host {
@@ -944,13 +1000,12 @@ fn body_differences(
             &host[from..]
         ));
     }
-    let next: Vec<u32> = table(region, &layout, Records::Next, len(Records::Next));
+    let next: Vec<u32> = records.table(which, Records::Next);
     let host: Vec<u32> = unit.next_stmt[between(ranges.statements)].iter().map(|&at| base.stmt(at)).collect();
     if next != host {
         found.push(format!("body {which}: the statements' links {next:?} against the host's {host:?}"));
     }
-    let expressions: Vec<hearth_abi::expr::Expr> =
-        table(region, &layout, Records::Expressions, len(Records::Expressions));
+    let expressions: Vec<hearth_abi::expr::Expr> = records.table(which, Records::Expressions);
     let host: Vec<hearth_abi::expr::Expr> =
         unit.exprs[between(ranges.expressions)].iter().map(|found| base.expr_record(*found)).collect();
     if expressions != host {
@@ -968,12 +1023,12 @@ fn body_differences(
             spans
         ));
     }
-    let spans: Vec<hearth_abi::declare::Span> = table(region, &layout, Records::Spans, len(Records::Spans));
+    let spans: Vec<hearth_abi::declare::Span> = records.table(which, Records::Spans);
     let host = &unit.expr_spans[between(ranges.expressions)];
     if spans != host {
         found.push(format!("body {which}: the expressions' tokens {spans:?} against the host's {host:?}"));
     }
-    let arguments: Vec<hearth_abi::expr::Arg> = table(region, &layout, Records::Arguments, len(Records::Arguments));
+    let arguments: Vec<hearth_abi::expr::Arg> = records.table(which, Records::Arguments);
     let host: Vec<hearth_abi::expr::Arg> = unit.args[between(ranges.arguments)]
         .iter()
         .map(|found| hearth_abi::expr::Arg { expr: base.expr(found.expr), next: base.arg(found.next) })
@@ -981,7 +1036,7 @@ fn body_differences(
     if arguments != host {
         found.push(format!("body {which}: arguments {arguments:?} against the host's {host:?}"));
     }
-    let blocks: Vec<hearth_abi::declare::Declaration> = table(region, &layout, Records::Blocks, len(Records::Blocks));
+    let blocks: Vec<hearth_abi::declare::Declaration> = records.table(which, Records::Blocks);
     let host: Vec<hearth_abi::declare::Declaration> = unit.body_declarations[between(ranges.blocks)]
         .iter()
         .map(|found| hearth_abi::declare::Declaration {
@@ -1002,7 +1057,7 @@ fn body_differences(
     // The declaration grammar's records of the body's declarations.
     macro_rules! same {
         ($records:ident, $record:ty, $host:expr, $lower:expr) => {{
-            let device: Vec<$record> = table(region, &layout, Records::$records, len(Records::$records));
+            let device: Vec<$record> = records.table(which, Records::$records);
             let range = ranges.records[Records::$records as usize];
             let host: Vec<$record> =
                 $host[range.0 as usize..range.1 as usize].iter().map(|found| $lower(&base, *found)).collect();
@@ -1083,22 +1138,13 @@ pub fn differences(
     counts: &UnitCounts,
 ) -> Vec<String> {
     let mut all = Vec::new();
-    for (which, ((span, ranges), status)) in host.iter().zip(&found.statuses).enumerate() {
+    for (which, (ranges, status)) in host.iter().zip(&found.statuses).enumerate() {
         if status.state != READ && status.state != TYPED {
             let error = hearth_abi::body::BodyError::from_code(status.kind, status.nested, status.at);
             all.push(format!("body {which} did not read on the device: {error:?}"));
             continue;
         }
-        let tokens = span.end - span.start;
-        all.extend(body_differences(
-            which,
-            found.region(which),
-            &found.lens[which * RECORDS..(which + 1) * RECORDS],
-            tokens,
-            unit,
-            *ranges,
-            counts,
-        ));
+        all.extend(body_differences(which, found, unit, ranges.1, counts));
     }
     all
 }
@@ -1109,9 +1155,6 @@ pub fn differences(
 pub fn typed_differences(found: &Bodies, unit: &Unit<'_>, host: &[TypedBody], counts: &UnitCounts) -> Vec<String> {
     let mut all = Vec::new();
     for (which, (body, status)) in host.iter().zip(&found.statuses).enumerate() {
-        let tokens = body.span.end - body.span.start;
-        let region = found.region(which);
-        let lens = &found.lens[which * RECORDS..(which + 1) * RECORDS];
         let device_error = match status.state {
             TYPE_ERROR => Some((status.at, String::from_utf8_lossy(unit.spelling(status.at)).into_owned())),
             READ_ERROR => hearth_abi::body::BodyError::from_code(status.kind, status.nested, status.at)
@@ -1142,12 +1185,10 @@ pub fn typed_differences(found: &Bodies, unit: &Unit<'_>, host: &[TypedBody], co
         if body.error.is_some() || too_deep {
             continue;
         }
-        let layout = Layout::of(tokens);
-        let len = |records: Records| lens[records as usize];
         let base = Base::of(&body.ranges, counts);
         macro_rules! same {
             ($records:ident, $record:ty, $host:expr, $lower:expr, $what:expr) => {{
-                let device: Vec<$record> = table(region, &layout, Records::$records, len(Records::$records));
+                let device: Vec<$record> = found.table(which, Records::$records);
                 let host: Vec<$record> = $host.iter().map(|found| $lower(&base, *found)).collect();
                 if device != host {
                     let common = device.len().min(host.len());
@@ -1181,8 +1222,7 @@ pub fn typed_differences(found: &Bodies, unit: &Unit<'_>, host: &[TypedBody], co
         as_written!(TypeParams, hearth_abi::types::Param, body.params, "the parameters");
         as_written!(TypeEnumerators, hearth_abi::types::Enumerator, body.enumerators, "the enumerators");
         // The typed arguments of the initializers, by the initializer's index in the body.
-        let initializer_types: Vec<expr::Args> =
-            table(region, &layout, Records::InitializerTypes, len(Records::Initializers));
+        let initializer_types: Vec<expr::Args> = found.table(which, Records::InitializerTypes);
         if initializer_types != body.initializer_types {
             let common = initializer_types.len().min(body.initializer_types.len());
             let first =
@@ -1195,7 +1235,7 @@ pub fn typed_differences(found: &Bodies, unit: &Unit<'_>, host: &[TypedBody], co
             ));
         }
         // The static objects: the host's records in the device's indices.
-        let statics: Vec<Static> = table(region, &layout, Records::Statics, len(Records::Statics));
+        let statics: Vec<Static> = found.table(which, Records::Statics);
         let host: Vec<Static> = body
             .statics
             .iter()
@@ -1214,7 +1254,7 @@ pub fn typed_differences(found: &Bodies, unit: &Unit<'_>, host: &[TypedBody], co
         }
         // The parse tables as the typing left them, with the statements a statement
         // expression added.
-        all.extend(body_differences(which, region, lens, tokens, unit, body.ranges, counts));
+        all.extend(body_differences(which, found, unit, body.ranges, counts));
     }
     all
 }
