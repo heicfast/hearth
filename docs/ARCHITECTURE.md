@@ -26,7 +26,8 @@ host (stable Rust 1.101)                         device (nightly Rust → PTX)
 | `hearth-frontend` | host | Stage orchestration and the reference implementations used as oracles in differential tests. |
 | `hearth-x86` | host | The x86-64 instruction encoder: an instruction's bytes from its operands, every instruction checked against GNU `as` (ADR 0008). |
 | `hearth-elf` | host | The ELF64 relocatable object writer: sections, symbols and relocations into the file `ld` links, checked by linking and running (ADR 0009). |
-| `hearth-codegen` | host | The x86-64 emitter: a function's IR to machine bytes through `hearth-x86` into `hearth-elf`, with the System V ABI's classification of types; every value in a frame slot, `-O0`'s scheme, checked by running against GCC (ADR 0010). |
+| `hearth-emit` | host | Register allocation (a linear scan over liveness ranges) and the function as AT&T assembly for GNU `as`, with `asm` statements by their constraints: the allocated code's oracle, run against GCC's binaries (`docs/review/2027-01-02-x86-emission.md`). |
+| `hearth-codegen` | host | The x86-64 emitter of machine bytes: a function's IR through `hearth-x86` into `hearth-elf`, with the System V ABI's classification of types; every value in a frame slot, `-O0`'s scheme, checked by running against GCC (ADR 0010). |
 | `hearth-bench` | host | Benchmark harness; writes machine-readable results. |
 | `hearthc` | host | Command-line interface. |
 | `xtask` | host | Build orchestration: PTX build, PTX validation with `ptxas`, gates. |

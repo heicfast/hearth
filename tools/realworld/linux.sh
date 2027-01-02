@@ -99,8 +99,22 @@ chmod +x "$WORK/initramfs/init"
 
 elapsed() { python3 -I -c "import sys; print(f'{float(sys.argv[2]) - float(sys.argv[1]):.3f}')" "$1" "$2"; }
 
+# A JSON object from the shell's values: `record key=kind:value...` with the numbers
+# as Python reads them, so a malformed value fails here, at its own record.
+record() {
+  python3 -I - "$@" <<'EOF'
+import json, sys
+record = {}
+for item in sys.argv[1:]:
+    key, value = item.split("=", 1)
+    kind, value = value.split(":", 1)
+    record[key] = {"int": int, "float": float, "json": json.loads}[kind](value) if value != "" else None
+print(json.dumps(record))
+EOF
+}
+
 # The timed builds: each from a clean tree; the last one's tree is kept for the boots.
-builds=""
+: > "$WORK/builds.jsonl"
 for run in $(seq 1 "$RUNS"); do
   rm -rf "$WORK/linux-6.12.6" "$WORK/build"
   tar -xJf "$WORK/linux.tar.xz" -C "$WORK"
@@ -108,17 +122,17 @@ for run in $(seq 1 "$RUNS"); do
   started=$(date +%s.%N)
   ( cd "$WORK/linux-6.12.6" && make O="$WORK/build" defconfig >/dev/null 2>&1 && PATH="$SHIMDIR:$PATH" make O="$WORK/build" -j"$JOBS" CC="$COMPILER" KCFLAGS="$FLAGS" >"$WORK/build.log" 2>&1 )
   wall=$(elapsed "$started" "$(date +%s.%N)")
-  compiler=$(python3 -I -c "import json; calls=[json.loads(l) for l in open('$SHIM.log') if l.strip()]; print(json.dumps({'seconds': sum(c['seconds'] for c in calls), 'calls': len(calls)}))")
+  compiler=$(python3 -I -c "import json,sys; calls=[json.loads(l) for l in open(sys.argv[1]) if l.strip()]; print(json.dumps({'seconds': sum(c['seconds'] for c in calls), 'calls': len(calls)}))" "$SHIM.log")
   objects=$(find "$WORK/build" -name '*.o' | wc -l)
   kernel_bytes=$(stat -c %s "$WORK/build/arch/x86/boot/bzImage")
   rm -rf "$WORK/linux-6.12.6"
-  builds="$builds{\"run\": $run, \"wall_seconds\": $wall, \"compiler\": $compiler, \"objects\": $objects, \"bzimage_bytes\": $kernel_bytes},"
+  record "run=int:$run" "wall_seconds=float:$wall" "compiler=json:$compiler" "objects=int:$objects" "bzimage_bytes=int:$kernel_bytes" >> "$WORK/builds.jsonl"
 done
 [ -f "$WORK/build/arch/x86/boot/bzImage" ] || { echo "the kernel did not build; see $WORK/build.log" >&2; tail -40 "$WORK/build.log" >&2; exit 1; }
 
 # The boots of that kernel: QEMU's emulation, serial to a file, until the marker
 # or the bound; each from QEMU's start to the first user process.
-boots=""
+: > "$WORK/boots.jsonl"
 for boot in 1 2 3; do
   rm -f "$WORK/serial-$boot.log"
   started=$(date +%s.%N)
@@ -128,14 +142,14 @@ for boot in 1 2 3; do
   wall=$(elapsed "$started" "$(date +%s.%N)")
   uptime=$(grep -o 'HEARTH_BOOT_OK uptime=[0-9.]*' "$WORK/serial-$boot.log" | tail -1 | cut -d= -f2)
   ok=false; [ -n "$uptime" ] && ok=true
-  boots="$boots{\"boot\": $boot, \"wall_seconds\": $wall, \"kernel_uptime_seconds\": ${uptime:-null}, \"ok\": $ok},"
+  record "boot=int:$boot" "wall_seconds=float:$wall" "kernel_uptime_seconds=float:${uptime:-}" "ok=json:$ok" >> "$WORK/boots.jsonl"
 done
 
-python3 -I - "$OUT" "$COMPILER" "$VERSION" "$FLAGS" "$JOBS" "$builds" "$boots" <<'EOF'
+python3 -I - "$OUT" "$COMPILER" "$VERSION" "$FLAGS" "$JOBS" "$WORK/builds.jsonl" "$WORK/boots.jsonl" <<'EOF'
 import json, sys
-out, compiler, version, flags, jobs, builds, boots = sys.argv[1:8]
-def array(text): return json.loads("[" + text.rstrip(",")) if text else []
-builds, boots = array(builds), array(boots)
+out, compiler, version, flags, jobs, builds_file, boots_file = sys.argv[1:8]
+def lines(path): return [json.loads(line) for line in open(path) if line.strip()]
+builds, boots = lines(builds_file), lines(boots_file)
 record = {
     "schema": 1, "target": "linux", "target_sha256": "d450ab215de4e1f8bb85e0f4216760fa33fd024b4526b144f4ce0d9012b29c9e",
     "compiler": compiler, "compiler_version": version, "flags": flags, "host": f"{jobs} cpus",
