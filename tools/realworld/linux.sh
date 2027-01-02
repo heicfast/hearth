@@ -17,15 +17,23 @@ FLAGS=-O2
 RUNS=1
 WORK=/tmp/hearth-linux
 OUT=""
+# Each option as `--name value` or `--name=value`; a value that begins with a dash is
+# written the second way.
 while [ $# -gt 0 ]; do
-  case "$1" in
-    --compiler) COMPILER=$2; shift 2;;
-    --flags) FLAGS=$2; shift 2;;
-    --runs) RUNS=$2; shift 2;;
-    --work) WORK=$2; shift 2;;
-    --json) OUT=$2; shift 2;;
+  name=${1%%=*}; value=${1#*=}
+  case "$name" in
+    --compiler|--flags|--runs|--work|--json) ;;
     *) echo "unknown argument $1" >&2; exit 2;;
   esac
+  if [ "$name" = "$1" ]; then value=$2; shift; fi
+  case "$name" in
+    --compiler) COMPILER=$value;;
+    --flags) FLAGS=$value;;
+    --runs) RUNS=$value;;
+    --work) WORK=$value;;
+    --json) OUT=$value;;
+  esac
+  shift
 done
 mkdir -p "$WORK"
 JOBS=$(nproc)
@@ -66,7 +74,9 @@ fetch https://busybox.net/downloads/busybox-1.37.0.tar.bz2 $BUSYBOX_SUM busybox.
 if [ ! -x "$WORK/busybox-1.37.0/busybox" ]; then
   rm -rf "$WORK/busybox-1.37.0"
   tar -xjf "$WORK/busybox.tar.bz2" -C "$WORK"
-  ( cd "$WORK/busybox-1.37.0" && make defconfig >/dev/null && sed -i 's/^# CONFIG_STATIC is not set/CONFIG_STATIC=y/' .config && make -j"$JOBS" >/dev/null 2>&1 )
+  # Static, and without `tc`, which reads CBQ structures the kernel headers of 6.8 on no
+  # longer define (tools/realworld/targets.json).
+  ( cd "$WORK/busybox-1.37.0" && make defconfig >/dev/null && sed -i -e 's/^# CONFIG_STATIC is not set/CONFIG_STATIC=y/' -e 's/^CONFIG_TC=y/# CONFIG_TC is not set/' .config && make -j"$JOBS" >/dev/null 2>&1 )
 fi
 [ -x "$WORK/busybox-1.37.0/busybox" ] || { echo "BusyBox did not build" >&2; exit 1; }
 

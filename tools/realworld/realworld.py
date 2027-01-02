@@ -82,6 +82,14 @@ def run(command: list[str], cwd: Path, env: dict | None = None, check: bool = Tr
     return subprocess.run(command, cwd=cwd, env={**os.environ, **(env or {})}, capture_output=True, text=True, check=check)
 
 
+class BuildFailed(Exception):
+    """A build step exited with an error: the step, its exit code and its output's end."""
+
+    def __init__(self, step: str, result: subprocess.CompletedProcess):
+        output = (result.stdout + result.stderr).strip().splitlines()
+        super().__init__(f"the build step `{step}` exited with {result.returncode}; its output's end:\n" + "\n".join(output[-40:]))
+
+
 def build_once(target: str, compiler: str, flags: list[str], work: Path, jobs: int) -> dict:
     """One clean build of `target`: the wall time, the compilers' times, the sizes."""
     spec = TARGETS[target]
@@ -102,7 +110,9 @@ def build_once(target: str, compiler: str, flags: list[str], work: Path, jobs: i
     env = {"PATH": f"{shim_dir}:{os.environ['PATH']}", **spec.get("env", {})}
     started = time.perf_counter()
     for step in spec["build"]:
-        run(["bash", "-c", step], cwd=source / spec.get("build_dir", ""), env={**env, "JOBS": str(jobs), "FLAGS": " ".join(flags), "CC": compiler})
+        result = run(["bash", "-c", step], cwd=source / spec.get("build_dir", ""), env={**env, "JOBS": str(jobs), "FLAGS": " ".join(flags), "CC": compiler}, check=False)
+        if result.returncode != 0:
+            raise BuildFailed(step, result)
     wall = time.perf_counter() - started
     calls = [json.loads(line) for line in Path(str(shim) + ".log").read_text().splitlines() if line]
     objects = [path for path in source.rglob("*.o")]
@@ -140,6 +150,9 @@ def measure(target: str, compiler: str, flags: list[str], runs: int, work: Path)
         "compiler_version": version,
         "flags": flags,
         "host": f"{platform.system()} {platform.machine()}, {jobs} cpus",
+        # The compiler's time is the sum over its calls, which the build runs in
+        # parallel; the wall time is the build's own.
+        "method": "each run a clean build with -j of the host's cpus; compiler_seconds the sum of the shim's timings of every call, in parallel",
         "runs": builds,
         "wall_seconds_best": min(build["wall_seconds"] for build in builds),
         "wall_seconds_median": statistics.median(build["wall_seconds"] for build in builds),
@@ -168,7 +181,10 @@ def main() -> None:
         print(fetch(args.target))
         return
     args.work.mkdir(parents=True, exist_ok=True)
-    record = measure(args.target, args.compiler, args.flags or ["-O2"], args.runs, args.work)
+    try:
+        record = measure(args.target, args.compiler, args.flags or ["-O2"], args.runs, args.work)
+    except BuildFailed as failure:
+        sys.exit(f"{args.target}: {failure}")
     text = json.dumps(record, indent=1)
     if args.json:
         args.json.write_text(text + "\n")

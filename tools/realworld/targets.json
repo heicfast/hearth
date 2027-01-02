@@ -13,6 +13,7 @@
     "binary": "sqlite3",
     "smoke": "./sqlite3 :memory: 'select 6*7;' | grep -qx 42"
   },
+  "_busybox": "The `tc` applet reads the CBQ qdisc's structures, which the kernel headers of 6.8 on no longer define: it is disabled after defconfig.",
   "busybox": {
     "url": "https://busybox.net/downloads/busybox-1.37.0.tar.bz2",
     "sha256": "3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4",
@@ -20,6 +21,7 @@
     "lines": "about 350,000 lines in some 700 translation units",
     "build": [
       "make defconfig",
+      "sed -i 's/^CONFIG_TC=y/# CONFIG_TC is not set/' .config",
       "make -j$JOBS CC=$CC CONFIG_EXTRA_CFLAGS=\"$FLAGS\""
     ],
     "binary": "busybox",
