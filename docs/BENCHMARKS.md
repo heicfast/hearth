@@ -481,6 +481,29 @@ something in the pass allocates more than twenty times that — a region per bod
 per thread block sized by the capacity of the largest, or an allocation the loop
 never gives back. The type pass and the lowering over the amalgamation wait on it.
 
+## The emitted code's running time against GCC's `-O0` (2027-01-02)
+
+`tools/perf/speed.py`: five loop-heavy programs (an integer loop, recursive `fib(30)`,
+a floating loop, a memory sum over 64 KiB, a loop passing and returning 8-byte
+structures by value), each compiled by `gcc -std=gnu99 -O0` and by `hearthc -c`
+(the allocated scheme, linked with gcc), run alternately five times after a warm run,
+the medians compared, the printed checksums required equal. Host of this sandbox,
+release build of `hearthc` at the commit named:
+
+| Program | GCC `-O0` | Hearth | Hearth / GCC |
+|---|---|---|---|
+| `intloop` | 85.7 ms | 83.9 ms | 0.98 |
+| `fib` | 7.4 ms | 6.4 ms | 0.87 |
+| `doubleloop` | 56.8 ms | 54.6 ms | 0.96 |
+| `memsum` | 55.7 ms | 55.9 ms | 1.00 |
+| `structs` | 115.5 ms | 113.8 ms | 0.99 |
+| Geometric mean | | | **0.96** |
+
+Before the structure changes of the same session (`structs` copied each returned value
+through a temporary and a call to `memcpy`), the means were 1.00 and 1.11 for
+`structs`; an earlier run of the same binaries measured 0.97 and 1.12. The sandbox is
+shared, so single runs move by a few percent; the direction is stable over the runs.
+
 ## The code's size over the corpus (2027-01-02)
 
 The 178 programs of `crates/hearth-frontend/tests/common/programs.rs`, each emitted to
@@ -514,6 +537,7 @@ by the emitter:
 | The defining instruction is not within a value's range | 32,265 bytes | 0.83× / 1.63× / 4.15× |
 | `leave` for the move and the pop | 31,089 bytes | 0.81× / 1.56× / 4.04× |
 | A comparison in place; no extension of a narrow return; the red zone for a leaf | 30,123 bytes | 0.80× / 1.51× / 3.96× |
+| Small objects moved inline; a structure returned into its object | 29,926 bytes | 0.80× / 1.51× / 3.96× |
 | `gcc -std=gnu99 -O0`, the 196 | 20,001 bytes | |
 
 Every step passed the four emission oracles (the text and the corpus run as GCC's

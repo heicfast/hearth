@@ -443,6 +443,10 @@ struct Emitter<'f, 'a> {
     dead: HashSet<VReg>,
     /// The objects the unit defines, by the register holding each one's address.
     objects: HashMap<VReg, Folded>,
+    /// The temporaries a call fills in the object a copy would have moved the value
+    /// to, by the temporary's register: the copy's destination's address register.
+    /// The copies are not written.
+    direct: HashMap<VReg, VReg>,
     /// Whether the function keeps its frame in the red zone: the stack pointer stays
     /// at the frame pointer, and the epilogue pops the frame pointer alone.
     red_zone: bool,
@@ -589,7 +593,13 @@ impl<'f, 'a> Emitter<'f, 'a> {
 
     /// The register holding the address the register `address` holds: its own, or
     /// the scratch `scratch` with the address loaded from its slot.
+    /// The address the register `address` holds, in a register: one folded into its
+    /// readers is loaded from its place's operand into `scratch`.
     fn base(&mut self, address: VReg, scratch: u8) -> Result<u8, Error> {
+        if let Some(operand) = self.folded_address(address, 8) {
+            self.push(inst::Op::Lea, [Operand::register(scratch, 8), operand]);
+            return Ok(scratch);
+        }
         let place = self.place_of(address)?;
         if place.register == SPILLED {
             let slot = self.spilled(place, 8)?;
@@ -745,7 +755,20 @@ impl<'f, 'a> Emitter<'f, 'a> {
                 copies.insert(record.a, record.b);
             }
             for register in reads {
-                let through = matches!(record.op, Op::Load | Op::Store) && record.b == register;
+                let mut through = matches!(record.op, Op::Load | Op::Store) && record.b == register
+                    || record.op == Op::Memcpy && (record.a == register || record.b == register);
+                // An argument held in memory passes as its address: a use to read
+                // the object through, not a value.
+                if record.op == Op::Call {
+                    let mut entry = record.c;
+                    while entry != NO_REG {
+                        let value = self.function.args[entry as usize].value;
+                        if value == register && held_in_memory(self.type_of_register(value)?) {
+                            through = true;
+                        }
+                        entry = self.function.args[entry as usize].next;
+                    }
+                }
                 if !through {
                     taken.insert(register);
                 }
@@ -877,6 +900,24 @@ impl<'f, 'a> Emitter<'f, 'a> {
                 self.folded.insert(record.a, folded);
             }
         }
+        // A value returned in memory, whose temporary one copy reads to the object it
+        // is assigned to: the call writes the object itself, and the copy is not
+        // written — `c = add(c, a)` without the round trip through the temporary.
+        for (at, &record) in records.iter().enumerate() {
+            if record.op != Op::Memcpy {
+                continue;
+            }
+            let temporary = record.b;
+            let Some(call) = records.iter().position(|found| found.op == Op::Call && found.a == temporary) else {
+                continue;
+            };
+            let readers = (0..records.len())
+                .filter(|other| *other != at && *other != call && read_all[*other].contains(&temporary))
+                .count();
+            if readers == 0 {
+                self.direct.insert(temporary, record.a);
+            }
+        }
         // An instruction that only computes a value, which no instruction that is
         // written reads, is not written: the constants an operation folded away, the
         // address a displacement absorbed. As an instruction left unwritten reads
@@ -907,6 +948,10 @@ impl<'f, 'a> Emitter<'f, 'a> {
 
     /// Whether an instruction that is written defines `register`.
     fn held(&self, register: VReg) -> bool {
+        // A folded register holds nothing: its readers read through its place.
+        if self.folded.contains_key(&register) {
+            return false;
+        }
         let mut definers = self.function.ir.iter().filter(|record| regalloc::defines(**record) == Some(register));
         match definers.next() {
             None => true,
@@ -1395,12 +1440,36 @@ impl<'f, 'a> Emitter<'f, 'a> {
                 self.code.push(Piece::Instruction(Inst::to(inst::Op::Jmp, self.statement_label(record.label()))));
             }
             Op::Ret => return self.epilogue((record.a != NO_REG).then_some(record.a)),
+            Op::Memcpy if self.direct.contains_key(&record.b) => {}
             Op::Memcpy => {
+                // A small object is moved in eight-byte pieces: the call to the library
+                // costs more than the moves. A word at folded addresses moves directly.
+                let size = record.bits;
+                if size == 8
+                    && let (Some(from), Some(to)) = (self.folded_address(record.b, 8), self.folded_address(record.a, 8))
+                {
+                    self.push(inst::Op::Mov, [Operand::register(reg::RAX, 8), from]);
+                    self.push(inst::Op::Mov, [to, Operand::register(reg::RAX, 8)]);
+                    return Ok(());
+                }
+                if size <= 32 && size % 8 == 0 {
+                    let from = self.base(record.b, reg::R10)?;
+                    let to = self.base(record.a, reg::R11)?;
+                    for offset in (0..size).step_by(8) {
+                        self.push(inst::Op::Mov, [Operand::register(reg::RAX, 8), Operand::at(from, offset as i64, 8)]);
+                        self.push(inst::Op::Mov, [Operand::at(to, offset as i64, 8), Operand::register(reg::RAX, 8)]);
+                    }
+                    return Ok(());
+                }
                 // The library copies: the operands are the addresses, the size constant.
-                let from = self.source(record.b, 8)?;
-                self.push(inst::Op::Mov, [Operand::register(reg::R10, 8), from]);
-                let to = self.source(record.a, 8)?;
-                self.push(inst::Op::Mov, [Operand::register(reg::RDI, 8), to]);
+                let from = self.base(record.b, reg::R10)?;
+                if from != reg::R10 {
+                    self.push(inst::Op::Mov, [Operand::register(reg::R10, 8), Operand::register(from, 8)]);
+                }
+                let to = self.base(record.a, reg::RDI)?;
+                if to != reg::RDI {
+                    self.push(inst::Op::Mov, [Operand::register(reg::RDI, 8), Operand::register(to, 8)]);
+                }
                 self.push(inst::Op::Mov, [Operand::register(reg::RSI, 8), Operand::register(reg::R10, 8)]);
                 self.push(inst::Op::Mov, [Operand::register(reg::RDX, 8), Operand::immediate(record.bits as i64)]);
                 let copy = self.symbol("memcpy");
@@ -2136,9 +2205,16 @@ impl<'f, 'a> Emitter<'f, 'a> {
             }
         }
         let hidden = self.at(staging) + staging.size as i64 - 8;
-        if memory_return {
-            let pointer = self.in_register(record.a, 8, reg::R11)?;
-            self.push(inst::Op::Mov, [Operand::at(reg::RBP, hidden, 8), pointer]);
+        if let Some(object) = self.direct.get(&record.a).copied() {
+            // The object itself: the call returns its value where the copy would have
+            // moved it.
+            let pointer = self.base(object, reg::R11)?;
+            self.push(inst::Op::Mov, [Operand::at(reg::RBP, hidden, 8), Operand::register(pointer, 8)]);
+        } else if memory_return {
+            // The pointer of the return in memory: the temporary's address, which the
+            // call's registers do not hold yet.
+            let pointer = self.base(record.a, reg::R11)?;
+            self.push(inst::Op::Mov, [Operand::at(reg::RBP, hidden, 8), Operand::register(pointer, 8)]);
         }
         for (index, eightbyte, size, register) in targets {
             let (ty, value) = (plan[index].0, values[index]);
@@ -2185,12 +2261,19 @@ impl<'f, 'a> Emitter<'f, 'a> {
             return Ok(());
         }
         if let Some(slot) = result_slot {
+            // Where the returned value is written: the temporary's slot, or — when one
+            // copy alone would read the temporary to its object — the object itself,
+            // and that copy is not written.
+            let (direct, base, at) = match self.direct.get(&record.a) {
+                Some(object) => (true, self.base(*object, reg::R11)?, 0),
+                None => (false, reg::RBP, self.at(slot)),
+            };
             if !memory_return {
-                // The registers the value returned in are stored into its temporary.
+                // The registers the value returned in are stored there.
                 let (mut integers, mut floats) = (0, 0);
                 for (eightbyte, class) in passing.classes.iter().enumerate() {
                     let size = (returns.size - 8 * eightbyte as u64).clamp(1, 8);
-                    let operand = Operand::at(reg::RBP, self.at(slot) + 8 * eightbyte as i64, size);
+                    let operand = Operand::at(base, at + 8 * eightbyte as i64, size);
                     match class {
                         Class::Integer => {
                             self.push(inst::Op::Mov, [operand, Operand::register(RETURNS[integers], size)]);
@@ -2207,15 +2290,19 @@ impl<'f, 'a> Emitter<'f, 'a> {
                     }
                 }
             }
-            // The result is the temporary's address, which the call's registers no
-            // longer hold.
-            let address = Operand::at(reg::RBP, self.at(slot), 8);
-            if result_place.register != SPILLED {
-                self.push(inst::Op::Lea, [Operand::register(result_place.register, 8), address]);
-            } else {
-                let spill = self.spilled(result_place, 8)?;
-                self.push(inst::Op::Lea, [Operand::register(reg::R10, 8), address]);
-                self.push(inst::Op::Mov, [spill, Operand::register(reg::R10, 8)]);
+            if !direct {
+                // The result is the temporary's address, which the call's registers no
+                // longer hold.
+                let address = Operand::at(reg::RBP, self.at(slot), 8);
+                if self.folded.contains_key(&record.a) {
+                    // Every reader reads the temporary through its folded address.
+                } else if result_place.register != SPILLED {
+                    self.push(inst::Op::Lea, [Operand::register(result_place.register, 8), address]);
+                } else {
+                    let spill = self.spilled(result_place, 8)?;
+                    self.push(inst::Op::Lea, [Operand::register(reg::R10, 8), address]);
+                    self.push(inst::Op::Mov, [spill, Operand::register(reg::R10, 8)]);
+                }
             }
             return Ok(());
         }
@@ -2686,6 +2773,7 @@ pub fn pieces(
         folded: HashMap::new(),
         dead: HashSet::new(),
         objects: HashMap::new(),
+        direct: HashMap::new(),
         marks: 0,
         shift: 0,
         red_zone: false,
