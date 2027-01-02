@@ -10,6 +10,9 @@ description = "Front-end stages of Hearth and their reference implementations"
 
 [dependencies]
 hearth-abi.workspace = true
+# The emitter and the object writer a unit's object file goes through.
+hearth-codegen = { path = "../hearth-codegen" }
+hearth-elf = { path = "../hearth-elf" }
 hearth-gpu.workspace = true
 thiserror.workspace = true
 

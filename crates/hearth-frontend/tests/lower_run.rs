@@ -4,8 +4,12 @@
 //! holds every object in one memory and every value in a register of the record's type,
 //! as the emitter will.
 
+#[allow(dead_code)]
+mod common;
+
 use std::collections::HashMap;
 
+use common::programs::PROGRAMS;
 use hearth_abi::bind::Tables;
 use hearth_abi::expr::{Binary, Unary};
 use hearth_abi::ir::{Ir, NO_REG, Op};
@@ -248,13 +252,23 @@ impl<'u> Machine<'u> {
                     self.regs[a] = entry;
                 }
                 Op::Symbol => {
-                    let symbol = self.unit.symbol(ir.bits).expect("a symbol the unit has");
-                    if symbol.kind == hearth_abi::bind::SymbolKind::Function {
+                    let function = match self.unit.symbol(ir.bits) {
+                        Some(symbol) => symbol.kind == hearth_abi::bind::SymbolKind::Function,
+                        // A static object of the body: an object of the unit, named
+                        // by its identifier, initialized as its image says.
+                        None if self.unit.block_statics.iter().any(|found| found.name == ir.bits) => false,
+                        None => panic!("a symbol the unit has: {:#x}", ir.bits),
+                    };
+                    if function {
                         self.regs[a] = 0;
                     } else {
                         let size = self.size(ir.ty);
                         let entry = self.statics.get(&ir.bits).copied().unwrap_or_else(|| {
                             let at = self.alloc(size);
+                            if let Some(object) = self.unit.block_objects.iter().find(|object| object.name == ir.bits) {
+                                let to = at as usize + object.image.len();
+                                self.memory[at as usize..to].copy_from_slice(&object.image);
+                            }
                             self.statics.insert(ir.bits, at);
                             at
                         });
@@ -426,294 +440,6 @@ fn convert(bits: u64, from: Type, to: Type) -> u64 {
         (true, true) => as_float(bits, &from).to_bits(),
     }
 }
-
-/// The programs: a function and the arguments it is run with, and its result as GCC
-/// runs it at `-O0`.
-const PROGRAMS: &[(&str, &[i64])] = &[
-    ("int f(int a, int b) { int c = a + b * 2; return c - a; }", &[7, 3]),
-    ("int f(int n) { int s = 0; for (int i = 0; i < n; i++) { if (i == 3) continue; s += i; } return s; }", &[8]),
-    ("int f(int n) { int s = 0; while (s < n) { s += 3; if (s == 9) break; } return s; }", &[20]),
-    ("int f(int n) { int s = 0; do { s++; } while (s < n); return s; }", &[5]),
-    ("int f(int n) { switch (n) { case 1: return 10; case 2: case 3: return 20; default: break; } return 0; }", &[2]),
-    ("int f(int n) { int x = 0; goto skip; x = 1; skip: return x + n; }", &[4]),
-    ("int f(int a, int b) { return a < b ? a * 2 : b * 3; }", &[9, 4]),
-    ("int f(int a, int b) { return (a && b) || !a; }", &[0, 5]),
-    (
-        "int f(void) { int x = 1; x += 2; x -= 1; x *= 3; x /= 2; x %= 2; x <<= 4; x >>= 1; x &= 12; x |= 8; x ^= 1; return x; }",
-        &[],
-    ),
-    ("int f(void) { int x = 0; int y = x++; ++x; x--; int z = --x; return x * 100 + y * 10 + z; }", &[]),
-    ("int f(int x) { return -x + +x + ~x; }", &[3]),
-    ("int f(void) { int x = 7; return x / -2 + x % 3; }", &[]),
-    ("int f(void) { unsigned x = 1u; return x - 2u > 0; }", &[]),
-    ("int f(void) { char c = 'a'; short s = c * 3; long l = s * 1000; return (int)(l / 7) + (char)300; }", &[]),
-    ("int f(void) { int x = 5; int *p = &x; *p = 6; p[0] += 2; return *p; }", &[]),
-    ("int f(void) { int a[2] = { 1, 2 }; int *p = a; return *(p + 1) * 10 + p[0]; }", &[]),
-    ("int f(void) { float x = 1.5; double y = x * 2.0; return (int)y * 100 + (int)(x * 4.0f); }", &[]),
-    ("int f(void) { double d = 7.5; int i = (int)d; float g = (float)i / 2.0f; return i * 10 + (int)g; }", &[]),
-    (
-        "int f(void) { struct S { int a; int b : 3; unsigned c : 5; }; struct S s = { 1, 2, 3 }; s.b = -1; s.c += 2; return s.a * 100 + (s.b + 4) * 10 + (int)s.c; }",
-        &[],
-    ),
-    ("int f(void) { int x = 0; { int x = 1; x += 2; } return x; }", &[]),
-    ("int f(void) { int a[2] = { 0, 0 }; return sizeof a + sizeof(int[3]); }", &[]),
-    ("int f(void) { int x = 1; return (int)(long)(void *)&x != 0; }", &[]),
-    ("int f(int n) { enum E { A = 1, B } e = B; return e == A ? n : -n; }", &[5]),
-    ("int f(void) { struct S { int a; } s = { 1 }, t = s; t.a += s.a; return t.a; }", &[]),
-    ("int f(void) { int a[3] = { 7, 1 }; return a[0] * 100 + a[1] * 10 + a[2]; }", &[]),
-    (
-        "int f(void) { int a[2][2] = { 1, { 2, 3 } }; return a[0][0] * 1000 + a[0][1] * 100 + a[1][0] * 10 + a[1][1]; }",
-        &[],
-    ),
-    ("int f(void) { int b[2][2] = { 0 }; return b[1][1]; }", &[]),
-    (
-        "int f(void) { struct A { int a[2]; int b; }; struct A s = { 1, 2, 3 }; return s.a[0] * 100 + s.a[1] * 10 + s.b; }",
-        &[],
-    ),
-    (
-        "int f(void) { struct B { int x, y; }; struct C { struct B p; int z; }; struct C c = { 1, 2, 3 }; return c.p.x * 100 + c.p.y * 10 + c.z; }",
-        &[],
-    ),
-    ("int f(void) { int g[3] = { [1] = 7, 8 }; return g[0] * 100 + g[1] * 10 + g[2]; }", &[]),
-    (
-        "int f(void) { union U { int i; char c[4]; }; union U u = { .c = { 1, 2 } }; return u.c[0] * 100 + u.c[1] * 10 + u.c[2]; }",
-        &[],
-    ),
-    ("int f(void) { char h[8] = \"abc\"; return h[0] + h[2] * 10 + h[3] * 100 + h[7]; }", &[]),
-    (
-        "int f(void) { struct A { int a[2]; int b; }; struct A t = { .b = 5, .a = { 1 } }; return t.a[0] * 100 + t.a[1] * 10 + t.b; }",
-        &[],
-    ),
-    (
-        "int f(void) { int k[2][2] = { { 1 }, { 2 } }; return k[0][0] + k[0][1] * 10 + k[1][0] * 100 + k[1][1] * 1000; }",
-        &[],
-    ),
-    ("int f(void) { int m[2][2] = { { 1, 2 }, 3 }; return m[0][1] * 100 + m[1][0] * 10 + m[1][1]; }", &[]),
-    ("int f(void) { int n[2][2] = { { { 1 } } }; return n[0][0] * 10 + n[1][1]; }", &[]),
-    (
-        "int f(void) { struct B { int x, y; }; struct B w[2] = { { 1 }, { 2, 3 } }; return w[0].x * 100 + w[0].y * 10 + w[1].y; }",
-        &[],
-    ),
-    (
-        "int f(void) { struct B { int x, y; }; struct { int a[2]; struct B b; } v = { 1, 2, { 3 } }; return v.a[1] * 100 + v.b.x * 10 + v.b.y; }",
-        &[],
-    ),
-    ("int f(void) { struct S { char a; char b; }; struct S s = { 1, 2 }; return s.a * 10 + s.b; }", &[]),
-    ("int f(void) { int x = {}; return x + 7; }", &[]),
-    ("int f(void) { int x = { 5 }; return x; }", &[]),
-    ("int f(void) { struct S { int a; }; struct S s = { { 5 } }; return s.a; }", &[]),
-    (
-        "int f(void) { struct S { int a[2]; int b; }; struct S s = { .a[1] = 1, .b = 3 }; return s.a[0] * 100 + s.a[1] * 10 + s.b; }",
-        &[],
-    ),
-    ("int f(void) { char s[][3] = { \"ab\", \"cd\" }; return s[1][1] + s[0][2] * 10; }", &[]),
-    ("int f(void) { struct { int a[2][2]; } s = { 1, 2, 3, 4 }; return s.a[1][0] * 10 + s.a[1][1]; }", &[]),
-    ("int f(void) { struct S { int a, b, c; }; struct S s = { .b = 1 }; return s.a + s.b * 10 + s.c * 100; }", &[]),
-    ("int f(void) { int x = (struct { int a; }){ 3 }.a; return x; }", &[]),
-    ("int f(void) { int x = ({ int t = 3; t * 2; }); return x; }", &[]),
-    ("int f(void) { typedef struct { int a, b; } S; S s = { 1, 2 }; S *p = &s; return p->b * 10 + p->a; }", &[]),
-    ("int f(void) { int x = 1; int y = x++; int z = ++x; return x * 100 + y * 10 + z; }", &[]),
-    ("int f(int n) { int s = 0; for (int i = 0; i < n; i++) { int a[n]; a[0] = i; s += a[0]; } return s; }", &[4]),
-    (
-        "int f(int n) { int a[n]; for (int i = 0; i < n; i++) a[i] = i * i; int s = 0; for (int i = 0; i < n; i++) s += a[i]; return s; }",
-        &[5],
-    ),
-    ("int f(void) { const char *p = \"abc\"; return p[0] + p[2]; }", &[]),
-    (
-        "int f(void) { int a[4] = { 1, 2, 3, 4 }; int *p = a + 1; int *q = &a[3]; return *p * 100 + *q * 10 + (int)(q - p); }",
-        &[],
-    ),
-    ("int f(void) { int a[3] = { 1, 2, 3 }; return *(a + 2) + *(2 + a) * 10 + *(a + 2 - 1) * 100; }", &[]),
-    ("int f(void) { char c[3] = { 1, 2, 3 }; char *p = c + 1; return *p + (int)(p - c) * 10; }", &[]),
-    ("int f(void) { struct S { int x, y; } s = { .y = 2, .x = 1 }; return s.x * 10 + s.y; }", &[]),
-    ("int f(void) { int x = 1, y = x + 1, z = y * 2; return z; }", &[]),
-    ("int f(void) { int x = 300; return (char)x; }", &[]),
-    ("int f(void) { return 1, 2; }", &[]),
-    ("int f(int a, int b) { return a < b ? a : b; }", &[3, 9]),
-    ("int f(void) { struct S { int a[3]; char c; }; struct S s = { { 1, 2, 3 }, 'x' }; return s.a[1] + s.c; }", &[]),
-    ("int f(void) { int a[2][3] = { { 1, 2, 3 }, { 4, 5, 6 } }; return a[1][2]; }", &[]),
-    ("int f(void) { struct D { int a; int b : 3; }; struct D d = { 1, 2, 3 }; return d.a * 10 + d.b; }", &[]),
-    ("int f(void) { int i = 0; while (i < 3) { i++; if (i == 2) continue; if (i == 3) break; } return i; }", &[]),
-    ("int f(void) { int x[2][2] = { 0 }; return x[1][1] + x[0][0]; }", &[]),
-    ("int f(void) { int q[2][2] = { 1, 2, 3, 4, 5 }; return q[1][1]; }", &[]),
-    ("int f(int a, int b) { return a / b * 100 + a % b; }", &[-17, 5]),
-    ("int f(int a, int b) { return a / b * 100 + a % b; }", &[17, -5]),
-    ("int f(void) { unsigned a = 4000000000u; int b = -1; return a > b; }", &[]),
-    ("int f(void) { unsigned char c = 200; return c + 100; }", &[]),
-    ("int f(void) { signed char c = -1; return (unsigned char)c; }", &[]),
-    ("int f(void) { long long a = 1234567890123LL; return (int)(a / 1000000LL); }", &[]),
-    ("int f(void) { int a = -8; return (a >> 1) * 10 + (a << 28 != 0); }", &[]),
-    ("int f(void) { unsigned a = 0x80000000u; return (a >> 31) + (a << 1 == 0); }", &[]),
-    (
-        "int f(int n) { int c = 0; for (int i = 0; i < n; i++) for (int j = i; j < n; j++) { if (j == 2) break; c++; } return c; }",
-        &[5],
-    ),
-    ("int f(int n) { int c = 0; for (int i = 0; i < n; i++) { if (i & 1) continue; c += i; } return c; }", &[10]),
-    ("int f(int n) { int c = 0; int i = 0; do { i++; if (i == 2) continue; c += i; } while (i < n); return c; }", &[5]),
-    ("int f(void) { int i = 0; int c = 0; again: i++; if (i < 5) { c += i; goto again; } return c; }", &[]),
-    (
-        "int f(int n) { switch (n) { case 1: case 2: n += 10; case 3: n += 100; break; default: n = -1; } return n; }",
-        &[1],
-    ),
-    (
-        "int f(int n) { switch (n) { case 1: case 2: n += 10; case 3: n += 100; break; default: n = -1; } return n; }",
-        &[3],
-    ),
-    ("int f(void) { int a = 1; int b = 0; a && (b = 5); int c = a || (b = 7); return a * 100 + b * 10 + c; }", &[]),
-    ("int f(void) { int a = 0; int b = 0; a && (b = 5); int c = a || (b = 7); return a * 100 + b * 10 + c; }", &[]),
-    ("int f(void) { int x = 0; int y = (x++, x + 3, x * 2); return y * 10 + x; }", &[]),
-    (
-        "int f(void) { int a[3] = { 1, 2, 3 }; int *p = a; int s = 0; while (p < a + 3) s += *p++; return s * 10 + (int)(p - a); }",
-        &[],
-    ),
-    ("int f(void) { int a[4] = { 10, 20, 30, 40 }; int *p = a; p += 2; p[-1] += 5; return *p + a[1]; }", &[]),
-    ("int f(void) { int x = 3; int *p = &x; *p *= 4; *p -= 2; return x; }", &[]),
-    ("int f(void) { int x = 1; int y = sizeof(x++); return x * 10 + y; }", &[]),
-    ("int f(void) { _Bool b = 5; _Bool c = 0; return b * 100 + c * 10 + (int)!b; }", &[]),
-    ("int f(void) { int x = -5; unsigned u = x; return (int)(u == 4294967291u); }", &[]),
-    ("int f(void) { float x = 1.0f / 3.0f; double y = 1.0 / 3.0; return (x == y) * 10 + (x < y); }", &[]),
-    ("int f(void) { double d = -2.75; return (int)d * 10 + (int)(d < 0); }", &[]),
-    ("int f(void) { int x = 7; double d = x; d = d / 2.0; return (int)(d * 10); }", &[]),
-    ("int f(void) { float f = 3.5f; int i = (int)f; float g = f - i; return i * 10 + (int)(g * 2); }", &[]),
-    (
-        "int f(void) { struct S { int a; char b; }; struct S s = { 1, 2 }; struct S t = s; t.a = 5; return s.a * 100 + t.a * 10 + t.b; }",
-        &[],
-    ),
-    (
-        "int f(void) { struct S { int a[2]; }; struct S s = { { 1, 2 } }; struct S *p = &s; p->a[1] = 9; return s.a[0] * 10 + s.a[1]; }",
-        &[],
-    ),
-    (
-        "int f(void) { struct P { int x, y; }; struct P pts[3] = { { 1, 2 }, { 3, 4 } }; int s = 0; for (int i = 0; i < 3; i++) s += pts[i].x + pts[i].y; return s; }",
-        &[],
-    ),
-    (
-        "int f(void) { struct S { int a; int b; }; struct S s = { 1, 2 }; struct S t = { 3, 4 }; struct S u = s.a < t.a ? s : t; return u.a * 10 + u.b; }",
-        &[],
-    ),
-    (
-        "int f(void) { struct S { int a; int b; }; struct S s = { 1, 2 }; struct S t = { 3, 4 }; struct S u = s.a > t.a ? s : t; return u.a * 10 + u.b; }",
-        &[],
-    ),
-    ("int f(void) { int x = 3; int *p = &x; int **q = &p; **q = 8; return x + *p + **q; }", &[]),
-    ("int f(void) { int a[2][3] = { 0 }; a[1][2] = 7; int *p = &a[0][0]; return p[5]; }", &[]),
-    ("int f(void) { int a[3]; a[0] = a[1] = a[2] = 4; return a[0] + a[1] + a[2]; }", &[]),
-    ("int f(void) { int x, y, z; x = y = z = 2; return x * 100 + y * 10 + z; }", &[]),
-    ("int f(void) { int x = 10; int y = x -= 4; return x * 10 + y; }", &[]),
-    (
-        "int f(int n) { int s = 0; for (int i = 0; i < 3; i++) { int a[n]; for (int j = 0; j < n; j++) a[j] = i + j; s += a[n - 1]; } return s; }",
-        &[4],
-    ),
-    (
-        "int f(int n) { int s = 0; { int a[n]; s += (int)sizeof(a); } { int a[n + 1]; s += (int)sizeof(a); } return s; }",
-        &[3],
-    ),
-    ("int f(int n) { int a[n]; int (*p)[n] = &a; return (int)sizeof(*p) + (int)sizeof(p); }", &[6]),
-    ("int f(void) { int x = ({ int s = 0; for (int i = 0; i < 4; i++) s += i; s; }); return x; }", &[]),
-    ("int f(void) { int x = 2; int y = ({ int t = x * 3; t + 1; }); return y; }", &[]),
-    (
-        "int f(void) { int a[5] = { 9, 8, 7, 6, 5 }; int *p = a + 1; int *q = a + 4; return (int)(q - p) * 100 + *(q - 1) + *p; }",
-        &[],
-    ),
-    (
-        "int f(void) { char s[] = \"hello\"; char *p = s; int n = 0; while (*p) { n++; p++; } return n * 10 + s[1]; }",
-        &[],
-    ),
-    ("int f(void) { const char *names[] = { \"ab\", \"cde\" }; return names[1][2] + names[0][1]; }", &[]),
-    (
-        "int f(void) { struct S { int a; int b[2]; char c; } s = { 1, { 2, 3 }, 4 }; s.b[1] += s.a; return s.a + s.b[0] + s.b[1] + s.c; }",
-        &[],
-    ),
-    (
-        "int f(void) { union U { int i; struct { char a, b, c, d; } bytes; }; union U u = { 0x01020304 }; return u.bytes.a + u.bytes.d * 10; }",
-        &[],
-    ),
-    (
-        "int f(void) { struct S { unsigned a : 4; int b : 5; unsigned c : 23; }; struct S s = { 15, -16, 100 }; s.b += 1; return s.a + s.b + (int)s.c; }",
-        &[],
-    ),
-    ("int f(void) { struct S { int a : 1; int : 0; int b : 1; }; struct S s = { 1, 1 }; return s.a * 10 + s.b; }", &[]),
-    ("int f(void) { int x = 5; if (x > 3) if (x > 10) return 1; else return 2; return 3; }", &[]),
-    ("int f(void) { int x = 5; if (x > 3) { if (x > 10) return 1; } else return 2; return 3; }", &[]),
-    ("int f(void) { int x = 0; while (x < 10) { x += 2; if (x == 6) continue; if (x == 8) break; } return x; }", &[]),
-    ("int f(int n) { int r = 1; for (int i = 1; i <= n; i++) r *= i; return r; }", &[5]),
-    (
-        "int f(int n) { int a = 0, b = 1; for (int i = 0; i < n; i++) { int t = a + b; a = b; b = t; } return a; }",
-        &[10],
-    ),
-    ("int f(void) { int x = -7; return x / 2 * 100 + x % 2 * 10 + (-x) / 2; }", &[]),
-    ("int f(void) { int x = 300; int y = 200; return (char)(x + y) + (short)(x * y) % 1000; }", &[]),
-    ("int f(void) { unsigned short a = 65535; short b = a; return b; }", &[]),
-    ("int f(void) { int x = 1; return (int)(x - 2u > 0) * 10 + (x - 2 > 0); }", &[]),
-    ("int f(void) { int x = 10; int y = 3; return x / -y * 10 + -x / y * 3 + x % -y; }", &[]),
-    ("int f(void) { long x = 1L << 40; return (int)(x >> 32); }", &[]),
-    ("int f(void) { unsigned long x = 0; x -= 1; return (int)(x >> 60); }", &[]),
-    ("int f(void) { int a = 1, b = 2, c; c = a > b ? a : b > 0 ? b : 0; return c; }", &[]),
-    ("int f(void) { struct S { int a; }; struct S s = { 1 }; struct S t = (struct S){ 2 }; return s.a + t.a; }", &[]),
-    ("int f(void) { int *p = (int[]){ 3, 4, 5 }; return p[0] + p[2]; }", &[]),
-    ("int f(void) { int x = 3; return ({ x; }) + ({ int y = x; y; }); }", &[]),
-    ("int f(void) { int a[2] = { 1, 2 }; return a[*(int[]){ 1 }]; }", &[]),
-    ("int f(void) { int x = 5; int y = 0; if (x) y = 1; else y = 2; return y; }", &[]),
-    ("int f(void) { int x = 7; int y = x & 3 | x ^ 1; return y; }", &[]),
-    ("int f(void) { int x = 7; return x & 3 == 3; }", &[]),
-    ("int f(void) { int x = 1; return ~x + !x * 10 - -x; }", &[]),
-    ("int f(void) { int a = 2, b = 3; return a * b << 1 | a + b & 1; }", &[]),
-    ("int f(void) { char c = 127; c++; return c; }", &[]),
-    ("int f(void) { unsigned char c = 255; c++; return c; }", &[]),
-    ("int f(void) { int x = 2147483647; x++; return x < 0; }", &[]),
-    ("int f(void) { int x = 1; int y = 2; int *p = &x; p = &y; *p = 9; return x * 10 + y; }", &[]),
-    ("int f(void) { int x = 4; int y = (x > 2) ? x * 2 : x / 2; return y; }", &[]),
-    ("int f(void) { int x = 1; int y = (x > 2) ? x * 2 : x / 2; return y; }", &[]),
-    ("int f(void) { struct S { int v; } s = { 3 }; struct S *p = &s; p->v += 4; return p->v * s.v; }", &[]),
-    (
-        "int f(void) { int a[10]; for (int i = 0; i < 10; i++) a[i] = i * i; int s = 0; for (int i = 0; i < 10; i += 2) s += a[i]; return s; }",
-        &[],
-    ),
-    (
-        "int f(void) { int x = 0; for (int i = 0; i < 3; i++) { switch (i) { case 0: x += 1; break; case 1: x += 10; continue; default: x += 100; } x += 1000; } return x; }",
-        &[],
-    ),
-    ("int f(void) { int x = 0; int i = 0; while (1) { if (++i == 3) break; x += i; } return x * 10 + i; }", &[]),
-    ("int f(void) { int x = 0; for (;;) { x++; if (x == 4) break; } return x; }", &[]),
-    ("int f(void) { enum Color { RED, GREEN = 5, BLUE }; enum Color c = BLUE; return c + GREEN; }", &[]),
-    ("int f(void) { enum { A = -1, B = 1 } x = A; return (x < 0) * 10 + B; }", &[]),
-    ("int f(void) { int a = 1; int b = 2; int c = a ? b : 0; int d = 0 ? a : b; return c * 10 + d; }", &[]),
-    ("int f(void) { int x = 10; x = x + 1; x = x - 2; x = x * 3; x = x / 2; return x; }", &[]),
-    (
-        "int f(void) { struct S { int a; int b; }; struct S arr[2] = { { 1, 2 }, { 3, 4 } }; struct S *p = arr; p++; return p->a * 10 + arr[0].b; }",
-        &[],
-    ),
-    ("int f(void) { int x = 1; int y = 2; int z = 3; int *p = &x; p = &z; *p = x + y; return x + y + z; }", &[]),
-    (
-        "int f(void) { int v[3][2] = { { 1, 2 }, { 3, 4 }, { 5, 6 } }; int (*row)[2] = v + 1; return (*row)[0] * 10 + row[1][1]; }",
-        &[],
-    ),
-    ("int f(void) { int a = 1; a <<= 3; a >>= 1; a &= 6; a |= 8; a ^= 3; return a; }", &[]),
-    ("int f(void) { int x = 100; int *p = &x; *p += 1; *p -= 50; return x; }", &[]),
-    (
-        "int f(void) { int arr[3] = { 0, 0, 0 }; arr[0]++; ++arr[1]; arr[2] += 1; return arr[0] * 100 + arr[1] * 10 + arr[2]; }",
-        &[],
-    ),
-    ("int f(void) { int x = 6; int y = x % 4; int z = x / 4; return y * 10 + z; }", &[]),
-    ("int f(void) { double d = 1e10; float f = d; return (int)(f / 1e9f); }", &[]),
-    ("int f(void) { float a = 0.1f; float b = 0.2f; float c = a + b; return c == 0.3f; }", &[]),
-    ("int f(void) { double a = 0.1; double b = 0.2; return a + b == 0.3; }", &[]),
-    ("int f(void) { int x = 3; double y = 1.0 / x; return (int)(y * x); }", &[]),
-    ("int f(void) { float f = 16777217.0f; return (int)f; }", &[]),
-    ("int f(void) { int i = -5; unsigned u = i; return (int)(u % 3) + (i % 3) * 10; }", &[]),
-    ("int f(void) { int x = 1; return (int)((long)x - 1L); }", &[]),
-    ("int f(void) { long l = -1; unsigned long u = l; return (int)(u > 0); }", &[]),
-    ("int f(void) { char c = -1; return (int)(c < 0) * 10 + (int)((unsigned char)c < 0); }", &[]),
-    ("int f(void) { int a = 7; int b = -2; return a % b * 10 + b % a; }", &[]),
-    (
-        "int f(void) { int n = 0; int x = 5; if (x == 5) n = 1; if (x != 5) n = 2; if (x <= 5) n += 10; if (x >= 5) n += 100; if (x < 5) n += 1000; if (x > 5) n += 10000; return n; }",
-        &[],
-    ),
-    ("int f(void) { int x = 3; switch (x) { default: x = 0; case 1: x += 1; } return x; }", &[]),
-    ("int f(void) { int x = 3; switch (x + 0) { case 3: x = 1; break; } return x; }", &[]),
-    ("int f(void) { int x = 0; switch (x) { case 0: x = 7; } return x; }", &[]),
-    ("int f(void) { int x = 12; int y = x > 10 ? x > 11 ? 1 : 2 : 3; return y; }", &[]),
-];
 
 #[test]
 fn the_ir_means_what_gcc_compiles() {

@@ -1525,6 +1525,10 @@ fn expression_inner<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, at: 
         Expr::Ident(name) => {
             let scoped = tables.scoped(name);
             let binding = match scoped {
+                // An object of static storage duration, or one declared `extern`, is
+                // not in the frame: it is a symbol of the unit, named by the identifier
+                // (the object file gives a body's static object its private name).
+                Some(Scoped::Object(local)) if local.storage & (declare::STATIC | declare::EXTERN) != 0 => NO_BINDING,
                 Some(Scoped::Object(local)) => local.declarator,
                 Some(Scoped::Constant(_, index)) => ENUMERATOR | index,
                 _ => NO_BINDING,

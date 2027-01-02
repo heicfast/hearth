@@ -85,6 +85,11 @@ fn group(cases: Vec<Case>) {
                 loop {
                     let index = next.fetch_add(1, Ordering::Relaxed);
                     if index >= cases.len() {
+                        // The thread's files go with it: a difference reports both byte
+                        // strings, so nothing in the directory is needed afterwards.
+                        if let Some(directory) = directory.into_inner() {
+                            let _ = std::fs::remove_dir_all(directory);
+                        }
                         return;
                     }
                     let case = &cases[index];
@@ -518,6 +523,9 @@ fn the_stack_the_calls_and_the_jumps_match_gnu_as() {
     ] {
         cases.push(fixed(text, instruction));
     }
+    cases.push(fixed("movabsq $-559038737, %r9", hearth_x86::mov_imm64(Reg::R9, -559_038_737)));
+    cases.push(fixed("movabsq $1311768467463790320, %r9", hearth_x86::mov_imm64(Reg::R9, 0x1234_5678_9abc_def0)));
+    cases.push(fixed("rep movsb", hearth_x86::repeat_move_byte()));
     cases.push(fixed("ret $8", hearth_x86::ret_imm(8)));
     cases.push(fixed("enter $16, $0", hearth_x86::enter(16, 0)));
     group(cases);

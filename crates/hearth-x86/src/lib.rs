@@ -1016,3 +1016,21 @@ pub fn xchg(a: &Operand, b: &Operand) -> Encoded {
     }
     two_operand(0x86, None, a, b)
 }
+
+/// `MOV r64, imm64`: the ten-byte form of a 64-bit immediate, with the immediate written.
+pub fn mov_imm64(dst: Reg, value: i64) -> Instruction {
+    let mut e = Encoder::new();
+    e.rex(rex(true, None, Site::Operand(&Operand::qword(dst)), Size::Qword));
+    e.byte(0xB8 | dst.number() & 7);
+    e.immediate(value, Size::Qword);
+    e.finish()
+}
+
+/// `REP MOVSB`: the `RCX` bytes at `RSI` copied to `RDI`, upward (the direction flag is
+/// clear by the ABI), both pointers and the count advanced.
+pub fn repeat_move_byte() -> Instruction {
+    let mut e = Encoder::new();
+    e.byte(0xF3);
+    e.byte(0xA4);
+    e.finish()
+}

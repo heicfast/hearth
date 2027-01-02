@@ -286,15 +286,18 @@ every call by the System V AMD64 ABI. The IR is the optimizer's input (M7).
       statements' for the lowering's own places.
 - [x] The lowering's meaning, measured: `tests/lower_run.rs` runs each of its
       programs's IR in an interpreter of the records and runs the program as GCC
-      compiles it at `-O0`, and the two results must be one — 181 programs over the
+      compiles it at `-O0`, and the two results must be one — 178 programs over the
       integer and floating conversions, pointers and their arithmetic, bit-fields in
       their storage units, aggregates and every shape of initializer, compound
-      literals, statement expressions, variably modified objects in loops, and the
-      control flow's corners. Calls, `va_arg` and `asm` are checked by their records
-      (`tests/lower.rs`) until the emitter runs them.
+      literals, statement expressions, variably modified objects in loops, the
+      `static` objects of bodies, and the control flow's corners; and two emitters
+      run the same programs — `hearth-emit` as assembly for GNU `as`
+      (`tests/emit.rs`), `hearth-codegen` as machine bytes (`tests/emit_run.rs`) —
+      which found three defects the interpreter had hidden (ADR 0010). `va_arg` and
+      `asm` are checked by their records (`tests/lower.rs`) and `va_arg` by emission.
 - [x] The x86-64 encoder (`hearth-x86`, ADR 0008): the bytes of the integer and the
       scalar floating instructions from their operands, with the fields a branch, a
-      rip-relative operand or a symbol's address leaves to the emitter; 2,838
+      rip-relative operand or a symbol's address leaves to the emitter; 2,841
       spellings checked byte for byte against GNU `as` in its oracle tests.
 - [x] Register allocation (`hearth_emit::regalloc`): liveness by a backward flow over
       the body's branches, so a loop's back edge keeps a register live; a linear scan
@@ -302,8 +305,8 @@ every call by the System V AMD64 ABI. The IR is the optimizer's input (M7).
       — a call's, an `asm` statement's or a `memcpy`'s take every register the caller
       preserves, a division's `%rax` and `%rdx`, a shift's `%rcx`, a `va_arg`'s
       `%rax`; spill slots in the frame (`tests/allocate.rs`).
-- [x] x86-64 emission (`hearth_emit::emit`, AT&T assembly for GNU `as`; machine bytes
-      in M6): the frame below the saved registers and aligned to 16 bytes; the
+- [x] x86-64 emission as assembly (`hearth_emit::emit`, AT&T text for GNU `as`, the
+      allocated code's oracle; the machine bytes are `hearth-codegen`'s below): the frame below the saved registers and aligned to 16 bytes; the
       integer operations of 8, 16, 32 and 64 bits and the SSE2 operations of `float`
       and `double`; the conversions among them, an unsigned 64-bit integer to
       floating in halves; calls with the arguments classified by eightbytes, staged
@@ -325,11 +328,24 @@ every call by the System V AMD64 ABI. The IR is the optimizer's input (M7).
       among them): compiled by Hearth and by `gcc -O0`, both run, their outputs
       compared; the long double, the unions passed by registers, the `-mno-sse`
       corners.
-- [ ] x86-64 emission as machine bytes through the encoder (`hearth-x86`), the
-      selection of `hearth-emit` written twice — once as the text the oracle runs,
-      once as the bytes `ld` links — and the two checked to agree.
-- [ ] The System V ABI's corners: structures of two eightbytes in registers, unions,
-      bit-fields, `_Bool`, `long double` (x87), `-mno-sse`, the kernel code model.
+- [x] x86-64 emission as machine bytes through the encoder (`hearth-x86`) into an
+      ELF object (`hearth-codegen`, ADR 0010): the frame aligned to 16 bytes, the
+      integer operations of 8, 16, 32 and 64 bits and the SSE2 operations of `float`
+      and `double`, the conversions among them, calls with the variadic `%al` and the
+      stack arguments, arguments and returns of structures by registers and by
+      memory, `va_start`/`va_arg`, a frame pointer for storage taken from the stack.
+      Every virtual register in its frame slot, `-O0`'s scheme, without the register
+      allocation; `asm` statements are a typed `Unsupported` here.
+- [x] A unit's object, `hearth_frontend::codegen::object`: every function body typed,
+      lowered and emitted, the static objects of the unit and of its bodies placed
+      with their initializers (the bodies' under the private names GCC gives them),
+      the string constants in `.rodata`; linked by `gcc -no-pie` with GCC's objects.
+- [ ] The two emitters joined: the register allocation of `hearth-emit` over the
+      instruction selection of `hearth-codegen`, so that the bytes `ld` links carry
+      the allocated code; the text and the bytes checked to agree program by program.
+- [ ] `asm` statements in the byte emitter, and `__int128` and `long double` there.
+- [ ] The System V ABI's corners: unions and bit-fields as arguments, `_Bool`,
+      `long double` (x87), `-mno-sse`, the kernel code model.
 
 ## M6 — ELF64 emission, driver, daemon
 
@@ -337,9 +353,11 @@ every call by the System V AMD64 ABI. The IR is the optimizer's input (M7).
       in the ABI's order and the x86-64 relocations, with `.note.GNU-stack`; linked
       by GNU `ld` with GCC's objects into programs whose output is checked, and read
       by `readelf` as written.
-- [ ] Objects accepted by GNU `ld`; bit-identical program output against `gcc -O0` on the
-      benchmark corpus; resident mode.
-
+- [x] Objects accepted by GNU `ld`: every program of the corpus and the whole units
+      link with GCC's objects and print what GCC's do (ADR 0010).
+- [ ] The driver: `hearthc -c` reads a file through the GPU pipeline (or the host's
+      passes where a GPU is absent, said so) and writes the object; diagnostics with
+      source positions; the resident mode.
 ## M7 — Optimizer tier and diagnostics
 
 - [ ] Peephole and inlining passes; source-mapped diagnostics with recovery.

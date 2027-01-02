@@ -223,6 +223,16 @@ impl Object {
         index
     }
 
+    /// The index of the first section of `name`, if there is one.
+    pub fn section_index(&self, name: &str) -> Option<SectionIndex> {
+        self.sections.iter().position(|section| section.name == name).map(|position| position as SectionIndex)
+    }
+
+    /// The symbol of `index`.
+    pub fn symbol(&self, index: SymbolIndex) -> Option<&Symbol> {
+        self.symbols.get(index as usize)
+    }
+
     /// The section of `index`, or an error naming it.
     pub fn section(&self, index: SectionIndex) -> Result<&Section, Invalid> {
         self.sections.get(index as usize).ok_or_else(|| Invalid(format!("section {index} is not defined")))
@@ -269,6 +279,27 @@ impl Object {
         let index = self.symbols.len() as SymbolIndex;
         self.symbols.push(symbol);
         Ok(index)
+    }
+
+    /// Places the symbol `index` in the section `section` at `value`, spanning `size`
+    /// bytes: a symbol defined before its place was known, as a function's is before
+    /// its bytes are written.
+    pub fn place(&mut self, index: SymbolIndex, section: SectionIndex, value: u64, size: u64) -> Valid {
+        let symbol =
+            self.symbols.get_mut(index as usize).ok_or_else(|| Invalid(format!("symbol {index} is not defined")))?;
+        symbol.section = Some(section);
+        symbol.value = value;
+        symbol.size = size;
+        Ok(())
+    }
+
+    /// Sets the size of the symbol `index`: the bytes it spans, which the emitter of a
+    /// function knows once it has written it.
+    pub fn resize(&mut self, index: SymbolIndex, size: u64) -> Valid {
+        let symbol =
+            self.symbols.get_mut(index as usize).ok_or_else(|| Invalid(format!("symbol {index} is not defined")))?;
+        symbol.size = size;
+        Ok(())
     }
 
     /// Records that the `offset` field of the section of `index` names `symbol` as

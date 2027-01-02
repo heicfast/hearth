@@ -1474,7 +1474,13 @@ impl<T: Context> Lower<'_, T> {
             last = pushed;
             entry = arg.next;
         }
-        let variadic = u64::from(self.ty(self.bare(function)).count & types::VARIADIC != 0);
+        // The callee's type as it was typed: a function's, or the pointer a designator
+        // decays to, whose target is the function's.
+        let mut signature = self.ty(self.bare(function));
+        if signature.kind == TypeKind::Pointer {
+            signature = self.ty(signature.target);
+        }
+        let variadic = u64::from(signature.count & types::VARIADIC != 0);
         let call = Ir::new(Op::Call, ty).over(callee, first_arg).with(variadic);
         if self.in_memory(ty) {
             let temp = self.temp(ty)?;

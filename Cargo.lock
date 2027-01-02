@@ -122,6 +122,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-codegen"
+version = "0.1.0"
+dependencies = [
+ "hearth-abi",
+ "hearth-elf",
+ "hearth-x86",
+]
+
+[[package]]
 name = "hearth-device"
 version = "0.1.0"
 dependencies = [
@@ -148,7 +157,9 @@ name = "hearth-frontend"
 version = "0.1.0"
 dependencies = [
  "hearth-abi",
+ "hearth-codegen",
  "hearth-device",
+ "hearth-elf",
  "hearth-gpu",
  "thiserror",
 ]

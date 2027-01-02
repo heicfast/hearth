@@ -4,6 +4,7 @@
 
 pub mod bind;
 pub mod body_gpu;
+pub mod codegen;
 pub mod declare;
 pub mod declare_gpu;
 pub mod index;

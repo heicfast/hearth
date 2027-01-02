@@ -79,10 +79,14 @@ code that is already unreadable.
   objects).
 - **H5. A `-O0` code generator fed by the GPU's IR produces the behaviour `gcc -O0`
   produces, instruction for instruction's worth.** *Status:* the lowering's
-  meaning is checked by an interpreter of the IR against GCC on 181 programs
+  meaning is checked by an interpreter of the IR against GCC on 178 programs
   (`crates/hearth-frontend/tests/lower_run.rs`); the encoder is checked against
-  GNU `as` on 2,838 spellings; the object writer is checked by linking and
-  running. The emitter that joins them is not written.
+  GNU `as` on 2,841 spellings; the object writer is checked by linking and
+  running; and the emitter that joins them compiles the same 178 programs and six
+  whole units to objects whose programs print what `gcc -O0`'s do
+  (`tests/emit_run.rs`, `tests/emit_unit.rs`, ADR 0010). Emission found three
+  defects of the lowering the interpreter had hidden. The IR is the host's here:
+  the device's lowering is not started, and no real project has been compiled yet.
 
 ## Method
 
@@ -126,7 +130,9 @@ code that is already unreadable.
   a sustained clock on a unit the size of the amalgamation, in the same run as
   their verification: the passes exist and are verified on the host; the device
   pass of bodies is not started.
-- Any whole-program number for Hearth: no object has been emitted from a C unit yet.
+- Any whole-program number for Hearth: a unit's object is written on the host
+  (`hearth_frontend::codegen::object`), but no real project has been compiled with
+  it, and nothing has been timed.
 - Whether the T4's PCIe transfer of the source (12 GB/s page-locked) is the floor
   for a single unit, or whether a pipeline of overlapping transfers and kernels
   lowers it.

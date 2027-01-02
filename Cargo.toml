@@ -7,6 +7,7 @@ members = [
     "crates/hearth-x86",
     "crates/hearth-elf",
     "crates/hearth-emit",
+    "crates/hearth-codegen",
     "crates/hearth-bench",
     "crates/hearthc",
     "xtask",

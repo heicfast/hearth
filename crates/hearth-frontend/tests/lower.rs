@@ -108,6 +108,26 @@ fn arithmetic_and_a_call_lower_to_registers_and_instructions() {
 /// give it its meaning: the labels are the statements' indices, and the places the
 /// lowering needs its own numbers above them.
 #[test]
+fn a_static_object_of_a_body_is_a_symbol_of_the_unit_and_an_automatic_one_a_frame_slot() {
+    let (unit, ir) = lowered("int f(int x) { static int n = 10; int a = 0; n += x; a += x; return n + a; }\n", 0);
+    let lines = show(&unit, &ir);
+    for line in &lines {
+        eprintln!("{line}");
+    }
+    // The static object is named by its identifier, as a symbol of the unit is; the
+    // automatic one by its declarator, as a frame slot is.
+    let n = name_hash(b"n");
+    assert!(ir.iter().any(|ir| ir.op == Op::Symbol && ir.bits == n), "{lines:#?}");
+    let statics = &unit.block_statics;
+    assert_eq!(statics.len(), 1, "{lines:#?}");
+    assert!(
+        !ir.iter().any(|ir| ir.op == Op::Local && ir.bits == u64::from(statics[0].declarator)),
+        "the static object has a frame slot: {lines:#?}"
+    );
+    assert_eq!(unit.block_objects[0].image, [10, 0, 0, 0], "the static object's image");
+}
+
+#[test]
 fn control_flow_lowers_to_branches_and_labels() {
     let source = "int f(int n) {\n\
                   int s = 0;\n\

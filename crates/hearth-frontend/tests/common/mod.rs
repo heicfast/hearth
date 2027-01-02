@@ -143,3 +143,7 @@ impl ObjectFile {
         })
     }
 }
+
+/// The programs the lowering and the emitter run against GCC.
+#[allow(dead_code)]
+pub mod programs;
