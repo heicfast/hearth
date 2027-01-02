@@ -286,7 +286,7 @@ every call by the System V AMD64 ABI. The IR is the optimizer's input (M7).
       statements' for the lowering's own places.
 - [x] The lowering's meaning, measured: `tests/lower_run.rs` runs each of its
       programs's IR in an interpreter of the records and runs the program as GCC
-      compiles it at `-O0`, and the two results must be one — 178 programs over the
+      compiles it at `-O0`, and the two results must be one — 196 programs over the
       integer and floating conversions, pointers and their arithmetic, bit-fields in
       their storage units, aggregates and every shape of initializer, compound
       literals, statement expressions, variably modified objects in loops, the
@@ -399,14 +399,25 @@ checked by the project's own smoke command).
       (`HEARTH_BOOT_OK uptime=...`). The records are the artifacts of the workflow's
       runs.
 - [ ] A Hearth build of each target in the same matrix, with the smoke command's
-      verdict and the objects' sizes beside GCC's. First count, 2027-01-02, zlib 1.3.1
-      with glibc's headers on the host (`hearthc compile`, per file): 12 of 15 units
-      compile to objects; `gzlib.c`, `gzread.c` and `gzwrite.c` stop at the implicit
-      declarations of `lseek`, `read`, `write` and `close`, which the gnu modes allow
-      with a warning and Hearth does not yet; the objects do not link yet because
-      glibc's `<byteswap.h>` calls `__builtin_bswap16`, `32` and `64`, which no pass
-      knows. A lowering bug this found is fixed: a member through a pointer to a
-      qualified type (`desc->stat_desc->static_tree`).
+      verdict and the objects' sizes beside GCC's. Counts of 2027-01-02, per file on
+      the host with glibc's headers (`hearthc -c`, the slotted emitter): **zlib 1.3.1,
+      12 of 15 units** — with GCC's objects for the three, `example` passes and
+      `minigzip`'s compression of `trees.c` is byte for byte GCC's; `gzlib.c`,
+      `gzread.c` and `gzwrite.c` stop at the implicit declarations of `lseek`, `read`,
+      `write` and `close`, which the gnu modes allow with a warning and Hearth does
+      not yet. **Lua 5.4.7, 33 of 34 units** — `lvm.c` alone is refused, for GCC's
+      computed goto — and the interpreter linked with GCC's `lvm.o` passes Lua's own
+      test suite as GCC's build runs it (22 of the 24 files of `all.lua` print the
+      same bytes; `math` and `sort` differ in time-seeded random values and timings
+      alone, `files` fails at the same line on the runner). Six defects the two
+      found are fixed, each with a program in the corpus that failed first: a frame
+      rounded to 16 before its outgoing area was added; a pointer difference
+      divided unsigned; an unsigned 64-bit integer below 2^63 converted to floating
+      through no conversion; two bodies' static objects of one name as one object;
+      a structure passed by value as its address; `__builtin_signbit` shifting a
+      floating register as an integer. Open for the remaining units: the implicit
+      function declarations of the gnu modes, computed goto, `-D` and `-I` in the
+      driver, then BusyBox and the SQLite amalgamation through `hearthc`.
 - [ ] The kernel built with Hearth and booted the same way; its build's compiler time
       against `gcc -j$(nproc)` at the same host and the same clocks.
 - [ ] The binaries' quality: a program built by Hearth against `gcc -O0` on a
