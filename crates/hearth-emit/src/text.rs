@@ -94,6 +94,10 @@ const FLOAT_RETURNS: [u8; 2] = [reg::XMM0, reg::XMM0 + 1];
 /// The registers a call leaves as it found them, the frame pointer apart; the
 /// prologue saves those the function uses and the epilogue restores them.
 const CALLEE_SAVED: [u8; 5] = [reg::RBX, reg::R12, reg::R13, reg::R14, reg::R15];
+
+/// The bytes below the stack pointer the System V ABI leaves to a function that
+/// calls nothing: its frame may live there.
+const RED_ZONE: u64 = 128;
 /// The integer registers an `asm` operand may take, in the order the emitter offers
 /// them: the caller's first, so that the statement saves a callee's register only when
 /// every other is taken.
@@ -439,6 +443,9 @@ struct Emitter<'f, 'a> {
     dead: HashSet<VReg>,
     /// The objects the unit defines, by the register holding each one's address.
     objects: HashMap<VReg, Folded>,
+    /// Whether the function keeps its frame in the red zone: the stack pointer stays
+    /// at the frame pointer, and the epilogue pops the frame pointer alone.
+    red_zone: bool,
     /// The number of the emitter's next label of its own.
     marks: u32,
     /// The bytes between the saved frame pointer and the frame's slots: the callee's
@@ -989,7 +996,14 @@ impl<'f, 'a> Emitter<'f, 'a> {
         // registers — the padding in the shift and the frame — make a multiple of
         // sixteen with them.
         let below = (self.shift - 8 * self.saved.len() as i64) as u64 + self.frame.size;
-        if below != 0 {
+        // A function that calls nothing, runs no `asm` and takes no storage of a
+        // variable size keeps its frame in the red zone, the 128 bytes below the stack
+        // pointer the ABI leaves to a function: the stack pointer stays at the frame
+        // pointer, as gcc's `-O0` does for a leaf.
+        let leaf =
+            !self.function.ir.iter().any(|record| matches!(record.op, Op::Call | Op::Asm | Op::Memcpy | Op::Alloca));
+        self.red_zone = self.saved.is_empty() && leaf && below <= RED_ZONE;
+        if below != 0 && !self.red_zone {
             self.push(inst::Op::Sub, [Operand::register(reg::RSP, 8), Operand::immediate(below as i64)]);
         }
         if function.count & VARIADIC != 0 {
@@ -1139,6 +1153,12 @@ impl<'f, 'a> Emitter<'f, 'a> {
         if let Some(value) = value {
             self.return_value(value)?;
         }
+        if self.red_zone {
+            // The stack pointer never left the frame pointer.
+            self.push(inst::Op::Pop, [Operand::register(reg::RBP, 8)]);
+            self.push(inst::Op::Ret, []);
+            return Ok(());
+        }
         if self.saved.is_empty() {
             // The one-byte form of the move and the pop.
             self.push(inst::Op::Leave, []);
@@ -1208,16 +1228,9 @@ impl<'f, 'a> Emitter<'f, 'a> {
             return Ok(());
         }
         let source = self.not_immediate(value, w, regalloc::SCRATCH[0])?;
-        if w == 8 || !signed(returns) && w == 4 {
-            self.push(inst::Op::Mov, [Operand::register(RETURNS[0], w), source]);
-        } else {
-            // Narrower values are extended as the type reads them, so that a caller
-            // reading the whole register reads the value.
-            self.push(
-                if signed(returns) { inst::Op::Movsx } else { inst::Op::Movzx },
-                [Operand::register(RETURNS[0], 8), source],
-            );
-        }
+        // At the type's width: the ABI leaves the upper bits to the callee, and no
+        // instruction of this scheme reads a narrower value wider than its type.
+        self.push(inst::Op::Mov, [Operand::register(RETURNS[0], w), source]);
         Ok(())
     }
 
@@ -1656,9 +1669,23 @@ impl<'f, 'a> Emitter<'f, 'a> {
             _ => return Err(Error::Unsupported("a comparison")),
         };
         self.define(record.a, result, |this, to| {
-            this.move_into(record.b, to, w)?;
-            let source = this.source(record.c, w)?;
-            this.push(inst::Op::Cmp, [Operand::register(to, w), source]);
+            // Compared with a constant, a value in its place is compared there:
+            // `cmpl $-5, -8(%rbp)` for `movl -8(%rbp), %r9d` and `cmpl $-5, %r9d`.
+            let in_place = match this.folded_address(record.b, w) {
+                Some(
+                    operand @ (Operand::Direct(hearth_x86::operand::Operand::Mem(_))
+                    | Operand::String(_)
+                    | Operand::Rip(..)),
+                ) => this.immediate(record.c, w).map(|value| (operand, value)),
+                _ => None,
+            };
+            if let Some((first, value)) = in_place {
+                this.push(inst::Op::Cmp, [first, Operand::immediate(value)]);
+            } else {
+                this.move_into(record.b, to, w)?;
+                let source = this.source(record.c, w)?;
+                this.push(inst::Op::Cmp, [Operand::register(to, w), source]);
+            }
             let low = Operand::register(to, 1);
             this.push(inst::Op::Setcc(cond), [low]);
             this.push(inst::Op::Movzx, [Operand::register(to, 4), low]);
@@ -2094,13 +2121,15 @@ impl<'f, 'a> Emitter<'f, 'a> {
             }
             let place = self.place_of(*value)?;
             if place.register != SPILLED && targets.iter().any(|(.., register)| *register == place.register) {
-                // Eight bytes staged, a floating value by a floating move.
-                let at = Operand::at(reg::RBP, self.at(staging) + 8 * index as i64, 8);
+                // Staged at the value's width, a floating value by a floating move;
+                // read back at the argument's, which is the same.
+                let w = width(self.type_of_register(*value)?);
+                let at = Operand::at(reg::RBP, self.at(staging) + 8 * index as i64, w);
                 if reg::is_floating(place.register) {
-                    let source = self.float_source(*value, 8)?;
-                    self.push(inst::Op::MoveF(inst::precision(8)), [at, source]);
+                    let source = self.float_source(*value, w)?;
+                    self.push(inst::Op::MoveF(inst::precision(w)), [at, source]);
                 } else {
-                    let source = self.in_register(*value, 8, reg::R11)?;
+                    let source = self.in_register(*value, w, reg::R11)?;
                     self.push(inst::Op::Mov, [at, source]);
                 }
                 staged[index] = true;
@@ -2659,6 +2688,7 @@ pub fn pieces(
         objects: HashMap::new(),
         marks: 0,
         shift: 0,
+        red_zone: false,
     };
     emitter.run()?;
     Ok((emitter.code, emitter.symbols))

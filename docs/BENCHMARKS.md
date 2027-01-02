@@ -513,6 +513,7 @@ by the emitter:
 | A call's result prefers `%rax`; `cltq` | 34,225 bytes | 0.87× / 1.74× / 4.35× |
 | The defining instruction is not within a value's range | 32,265 bytes | 0.83× / 1.63× / 4.15× |
 | `leave` for the move and the pop | 31,089 bytes | 0.81× / 1.56× / 4.04× |
+| A comparison in place; no extension of a narrow return; the red zone for a leaf | 30,123 bytes | 0.80× / 1.51× / 3.96× |
 | `gcc -std=gnu99 -O0`, the 196 | 20,001 bytes | |
 
 Every step passed the four emission oracles (the text and the corpus run as GCC's
