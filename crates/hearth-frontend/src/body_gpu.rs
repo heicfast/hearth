@@ -900,6 +900,8 @@ impl Base {
             Expr::VaArg(ap, specs, declarator) => {
                 Expr::VaArg(ap, self.index(Records::Specifiers, specs), self.index(Records::Declarators, declarator))
             }
+            // An asm operand's expression is a typed node's index, the body's own as
+            // the host's, as every operand of a typed node is.
             found => found,
         };
         Typed { node, block: self.stmt(found.block), ..found }
@@ -975,8 +977,21 @@ impl Base {
             Stmt::Default { body, tokens } => Stmt::Default { body: self.stmt(body), tokens },
             Stmt::Return { value, tokens } => Stmt::Return { value: value.map(|at| self.expr(at)), tokens },
             Stmt::Label(name, labeled, tokens) => Stmt::Label(name, self.stmt(labeled), tokens),
+            Stmt::Asm { template, outputs, inputs, clobbers, labels, qualifiers, tokens } => Stmt::Asm {
+                template,
+                outputs: self.args(outputs),
+                inputs: self.args(inputs),
+                clobbers,
+                labels,
+                qualifiers,
+                tokens,
+            },
             found => found,
         }
+    }
+
+    fn args(&self, list: hearth_abi::expr::Args) -> hearth_abi::expr::Args {
+        hearth_abi::expr::Args { first: self.arg(list.first), count: list.count }
     }
 
     fn expr_record(&self, found: hearth_abi::expr::Expr) -> hearth_abi::expr::Expr {
@@ -1022,6 +1037,9 @@ impl Base {
                 self.index(Records::Specifiers, specs),
                 self.index(Records::Declarators, declarator),
             ),
+            Expr::AsmOperand { name, constraint, expression } => {
+                Expr::AsmOperand { name, constraint, expression: self.expr(expression) }
+            }
             found => found,
         }
     }

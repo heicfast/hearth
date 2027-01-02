@@ -15,7 +15,7 @@
 
 use crate::TokenKind;
 use crate::declare::{self, Declaration, DeclareErrorKind};
-use crate::expr::{self, ExprErrorKind, ExprParser};
+use crate::expr::{self, Args, ExprErrorKind, ExprParser, NO_ARG};
 use crate::sema::Scoped;
 
 /// The statement no statement follows in a block.
@@ -24,6 +24,10 @@ pub const NO_STMT: u32 = u32::MAX;
 const ASM: u64 = crate::pp::expand::name_hash(b"asm");
 const ASM_GNU: u64 = crate::pp::expand::name_hash(b"__asm__");
 const ASM_SHORT: u64 = crate::pp::expand::name_hash(b"__asm");
+const VOLATILE_GNU: u64 = crate::pp::expand::name_hash(b"__volatile__");
+const VOLATILE_GNU2: u64 = crate::pp::expand::name_hash(b"__volatile");
+const INLINE_GNU: u64 = crate::pp::expand::name_hash(b"__inline__");
+const INLINE_GNU2: u64 = crate::pp::expand::name_hash(b"__inline");
 /// The most statements nested in statements.
 pub const MAX_DEPTH: u32 = 256;
 
@@ -95,9 +99,26 @@ pub enum Stmt {
     Label(u64, u32, declare::Span),
     /// `;`
     Null(declare::Span),
-    /// `asm(...)` or `__asm__(...)`: its tokens, the parentheses included.
-    Asm(declare::Span),
+    /// `asm(...)`, `__asm__(...)` or `__asm(...)`: the template's tokens, the output
+    /// and the input operands, each linked in the argument table from its first entry,
+    /// the clobbers' tokens, the labels' tokens, and the qualifiers.
+    Asm {
+        template: declare::Span,
+        outputs: Args,
+        inputs: Args,
+        clobbers: declare::Span,
+        labels: declare::Span,
+        qualifiers: u8,
+        tokens: declare::Span,
+    },
 }
+
+/// `asm volatile (...)`: the statement's side effects are not to be moved or removed.
+pub const ASM_VOLATILE: u8 = 1;
+/// `asm inline (...)`: the statement is inlined however large.
+pub const ASM_INLINE: u8 = 2;
+/// `asm goto (...)`: the statement may jump to one of its labels.
+pub const ASM_GOTO: u8 = 4;
 
 /// The initial clause of a `for`: a declaration among the statements, or an expression.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,7 +147,7 @@ impl Stmt {
             | Stmt::Goto(_, tokens)
             | Stmt::Label(_, _, tokens)
             | Stmt::Null(tokens)
-            | Stmt::Asm(tokens) => tokens,
+            | Stmt::Asm { tokens, .. } => tokens,
         }
     }
 }
@@ -158,6 +179,8 @@ pub enum BodyErrorKind {
     TooDeep,
     /// A context's table has no room for another record.
     OutOfStorage,
+    /// An `asm` qualifier written twice.
+    DuplicateAsmQualifier,
 }
 
 /// An entry of a body's scope log: a name and what the block open where it was
@@ -589,6 +612,7 @@ impl BodyError {
             6 => BodyErrorKind::Declaration(DeclareErrorKind::from_code(nested)?),
             7 => BodyErrorKind::TooDeep,
             8 => BodyErrorKind::OutOfStorage,
+            9 => BodyErrorKind::DuplicateAsmQualifier,
             _ => return None,
         };
         Some(BodyError { kind, at })
@@ -607,6 +631,7 @@ impl BodyErrorKind {
             BodyErrorKind::Declaration(_) => 6,
             BodyErrorKind::TooDeep => 7,
             BodyErrorKind::OutOfStorage => 8,
+            BodyErrorKind::DuplicateAsmQualifier => 9,
         }
     }
 }
@@ -1012,33 +1037,157 @@ impl<'c, C: Context> Parser<'c, C> {
         self.context.push_stmt(stmt).map_err(|found| self.error(found.kind, found.at))
     }
 
-    /// `asm(...)`, `__asm__(...)` or `__asm(...)`: the balanced group, kept as tokens.
+    /// `asm(...)`, `__asm__(...)` or `__asm(...)`: the qualifiers, then in the
+    /// parentheses the template, the output operands, the input operands, the clobbers
+    /// and the labels, each list after a colon.
     fn assembly(&mut self) -> Read<u32> {
         let start = self.at;
         self.at += 1;
-        // Qualifiers may stand before the parentheses: `__asm__ volatile (...)`.
-        while matches!(self.kind(self.at), TokenKind::Volatile | TokenKind::Inline | TokenKind::Goto) {
-            self.at += 1;
-        }
+        let mut qualifiers = 0u8;
+        self.assembly_qualifiers(&mut qualifiers)?;
         if !self.take(TokenKind::LParen) {
             return Err(self.error(BodyErrorKind::Unbalanced, self.at));
         }
-        let mut depth = 1u32;
-        while depth > 0 {
-            if self.at >= self.end {
-                return Err(self.error(BodyErrorKind::CutShort, self.at));
+        let template = self.strings()?;
+        let outputs = if self.take(TokenKind::Colon) { self.operands()? } else { Args { first: NO_ARG, count: 0 } };
+        let inputs = if self.take(TokenKind::Colon) { self.operands()? } else { Args { first: NO_ARG, count: 0 } };
+        let clobbers = if self.take(TokenKind::Colon) { self.strings_list()? } else { declare::Span::NONE };
+        // The labels are the fourth list, which only `asm goto` has.
+        let labels = if self.take(TokenKind::Colon) {
+            if qualifiers & ASM_GOTO == 0 {
+                return Err(self.error(BodyErrorKind::UnexpectedToken, self.at - 1));
             }
-            match self.kind(self.at) {
-                TokenKind::LParen => depth += 1,
-                TokenKind::RParen => depth -= 1,
-                _ => {}
+            self.labels()?
+        } else {
+            declare::Span::NONE
+        };
+        self.close(TokenKind::RParen)?;
+        self.close(TokenKind::Semicolon)?;
+        let stmt = Stmt::Asm {
+            template,
+            outputs,
+            inputs,
+            clobbers,
+            labels,
+            qualifiers,
+            tokens: declare::Span { start, end: self.at },
+        };
+        self.context.push_stmt(stmt).map_err(|found| self.error(found.kind, found.at))
+    }
+
+    /// The qualifiers of an `asm` statement from the parser's position, set in
+    /// `qualifiers`; their GNU spellings are identifiers, not keywords. A qualifier
+    /// twice is an error.
+    fn assembly_qualifiers(&mut self, qualifiers: &mut u8) -> Read<()> {
+        loop {
+            let at = self.at;
+            let flag = match self.kind(at) {
+                TokenKind::Volatile => ASM_VOLATILE,
+                TokenKind::Inline => ASM_INLINE,
+                TokenKind::Goto => ASM_GOTO,
+                TokenKind::Identifier => match self.context.name(at) {
+                    VOLATILE_GNU | VOLATILE_GNU2 => ASM_VOLATILE,
+                    INLINE_GNU | INLINE_GNU2 => ASM_INLINE,
+                    _ => break,
+                },
+                _ => break,
+            };
+            if *qualifiers & flag != 0 {
+                return Err(self.error(BodyErrorKind::DuplicateAsmQualifier, at));
             }
+            *qualifiers |= flag;
             self.at += 1;
         }
-        self.close(TokenKind::Semicolon)?;
-        self.context
-            .push_stmt(Stmt::Asm(declare::Span { start, end: self.at }))
-            .map_err(|found| self.error(found.kind, found.at))
+        Ok(())
+    }
+
+    /// One or more string literals, which concatenate, from the parser's position.
+    fn strings(&mut self) -> Read<declare::Span> {
+        let start = self.at;
+        while self.kind(self.at) == TokenKind::StringLiteral {
+            self.at += 1;
+        }
+        if self.at == start {
+            return Err(self.error(BodyErrorKind::UnexpectedToken, start));
+        }
+        Ok(declare::Span { start, end: self.at })
+    }
+
+    /// The clobbers: string literals separated by commas, their tokens; none when the
+    /// list is empty.
+    fn strings_list(&mut self) -> Read<declare::Span> {
+        let start = self.at;
+        if self.kind(self.at) != TokenKind::StringLiteral {
+            return Ok(declare::Span { start, end: start });
+        }
+        loop {
+            self.strings()?;
+            if !self.take(TokenKind::Comma) {
+                break;
+            }
+        }
+        Ok(declare::Span { start, end: self.at })
+    }
+
+    /// The labels of an `asm goto`: names separated by commas, their tokens.
+    fn labels(&mut self) -> Read<declare::Span> {
+        let start = self.at;
+        loop {
+            if self.kind(self.at) != TokenKind::Identifier {
+                return Err(self.error(BodyErrorKind::UnexpectedToken, self.at));
+            }
+            self.at += 1;
+            if !self.take(TokenKind::Comma) {
+                break;
+            }
+        }
+        Ok(declare::Span { start, end: self.at })
+    }
+
+    /// The operands of one list: a symbolic name, its constraint as string literals,
+    /// and the expression in parentheses. Each is a node linked in the argument table;
+    /// the list's first entry and its length are returned, empty when the list is.
+    fn operands(&mut self) -> Read<Args> {
+        let mut first = NO_ARG;
+        let mut last = NO_ARG;
+        let mut count = 0u32;
+        while self.kind(self.at) == TokenKind::LBracket || self.kind(self.at) == TokenKind::StringLiteral {
+            let start = self.at;
+            let name = if self.take(TokenKind::LBracket) {
+                let name = self.at;
+                if self.kind(self.at) != TokenKind::Identifier {
+                    return Err(self.error(BodyErrorKind::UnexpectedToken, name));
+                }
+                self.at += 1;
+                self.close(TokenKind::RBracket)?;
+                name
+            } else {
+                declare::NO_NODE
+            };
+            let constraint = self.strings()?;
+            self.close(TokenKind::LParen)?;
+            let expression = self.expression(TokenKind::RParen)?;
+            self.close(TokenKind::RParen)?;
+            let node = self
+                .context
+                .push_expr(
+                    expr::Expr::AsmOperand { name, constraint, expression },
+                    declare::Span { start, end: self.at },
+                )
+                .map_err(|found| self.error(BodyErrorKind::Expression(found.kind), found.at))?;
+            last = self
+                .context
+                .push_arg(node, last)
+                .map_err(|found| self.error(BodyErrorKind::Expression(found.kind), found.at))?;
+            if first == NO_ARG {
+                first = last;
+            }
+            count += 1;
+            if !self.take(TokenKind::Comma) {
+                break;
+            }
+        }
+        Ok(Args { first, count })
     }
 
     fn enter(&mut self) -> Read<()> {

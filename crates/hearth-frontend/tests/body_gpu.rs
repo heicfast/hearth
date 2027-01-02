@@ -256,6 +256,11 @@ fn the_device_types_the_bodies_as_the_host_does() {
            l += (long)g(n, 0);\n\
            char buf[8]; buf[0] = 'x'; buf[1] = 0;\n\
            n += buf[0] == 'x' && !buf[1];\n\
+           int ax; asm(\"\" : \"=r\"(ax) : \"r\"(n + 1), \"m\"(local), \"g\"(d), [in]\"rm\"(n)); n += ax;\n\
+           asm volatile(\"mov %[out], %[in]\" : [out]\"+r\"(n) : [in]\"r\"(n) : \"memory\", \"cc\");\n\
+           asm(\"\" : \"+m\"(counter)); asm(\"nop\"); __asm__ __volatile__ (\"\");\n\
+           asm goto(\"jmp %l0\" : : : : asm_label); asm_label: n += 1;\n\
+           n += ({ asm(\"\" : \"=r\"(ax)); ax; });\n\
            counter = n; ptr = &counter;\n\
            out: return n + (int)d + c + (int)u + (int)l + (int)big + (q == r) + (w != 0);\n\
          }\n",

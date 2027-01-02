@@ -132,6 +132,15 @@ pub enum Expr {
     /// `__builtin_offsetof(type, member)`: the type's specifier list and abstract
     /// declarator, and the member designator's tokens.
     Offsetof(u32, u32, Span),
+    /// An operand of an `asm` statement: its symbolic name's token, or [`NO_NODE`]
+    /// when it has none; its constraint's tokens; and the expression in its
+    /// parentheses. The grammar of statements reads one; the grammar of expressions
+    /// never does.
+    AsmOperand {
+        name: u32,
+        constraint: Span,
+        expression: u32,
+    },
 }
 
 /// An entry of the argument table: an argument's expression and the entry of the next

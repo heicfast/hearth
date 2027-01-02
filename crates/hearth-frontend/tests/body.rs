@@ -72,7 +72,7 @@ fn statements_read_as_they_are_written() {
             Stmt::Goto(..) => "goto",
             Stmt::Label(..) => "label",
             Stmt::Compound { .. } => "block",
-            Stmt::Asm(..) => "asm",
+            Stmt::Asm { .. } => "asm",
             Stmt::Return { .. } => "return",
             other => panic!("a statement of another kind: {other:?}"),
         })

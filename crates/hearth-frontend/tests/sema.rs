@@ -225,3 +225,67 @@ fn the_amalgamations_bodies_type() {
     }
     assert!(errors.is_empty(), "{} bodies did not type", errors.len());
 }
+
+/// The operands of an `asm` statement are typed as GCC's rules measure them: an output
+/// is an lvalue that is not read-only and its constraint begins with `=` or `+`; an
+/// input is a value, or an lvalue when its constraint is memory alone; the symbolic
+/// names are the operands' once each and the template's references among them; the
+/// labels are the body's.
+#[test]
+fn the_operands_of_asm_are_typed_and_checked() {
+    use hearth_abi::pp::expand::name_hash;
+    use hearth_abi::sema::SemaErrorKind as Kind;
+    let accepted = [
+        "int f(int n) { int x; asm(\"\" : \"=r\"(x) : \"r\"(n + 1)); return x; }\n",
+        "int f(int n) { asm(\"\" : \"+r\"(n)); return n; }\n",
+        "int f(int n) { asm(\"mov %[out], %[in]\" : [out]\"=r\"(n) : [in]\"r\"(n)); return n; }\n",
+        "int f(int n) { asm(\"\" : : \"m\"(n), \"rm\"(n + 1), \"m,g\"(1 + 1), \"g\"(1 + 1), \"i\"(5)); return n; }\n",
+        "int f(int n) { asm volatile(\"\" : : \"r\"(n) : \"memory\", \"cc\"); return n; }\n",
+        "int f(void) { asm goto(\"jmp %l0\" : : : : a, b); a: return 1; b: return 2; }\n",
+        "int f(void) { int a[2]; asm(\"\" : \"=r\"(a)); return a[0]; }\n",
+        "int f(int n) { asm(\"100%% %[a] x%[a]y\" : [a]\"+r\"(n)); return n; }\n",
+        "int f(int n) { asm(\"\" \"\" : \"+r\" \"m\"(n)); return n; }\n",
+        "int f(void) { asm(\"nop\"); __asm__ __volatile__ (\"\"); __asm volatile (\"\"); return 0; }\n",
+        "int f(int n) { int x; asm(\"\" : \"=r\"(x) : \"r\"(n) : ); return x; }\n",
+        "int f(int n) { int b[2]; asm(\"\" : \"=m\"(b[n]) : \"r\"(n)); return b[0]; }\n",
+    ];
+    for source in accepted {
+        let (mut unit, index) = unit(source);
+        typed(&mut unit, &index, 0).unwrap_or_else(|error| panic!("{source}: {error:?}"));
+    }
+    let rejected = [
+        ("int f(void) { asm(\"\" : \"=r\"(1)); }\n", Kind::NotAnLvalue),
+        ("int f(void) { const int x = 1; asm(\"\" : \"=r\"(x)); }\n", Kind::AsmReadOnlyOutput),
+        ("int f(void) { const int a[2] = { 0, 1 }; asm(\"\" : \"=r\"(a)); }\n", Kind::AsmReadOnlyOutput),
+        ("int f(void) { int x; asm(\"\" : \"r\"(x)); }\n", Kind::AsmOutputConstraint),
+        ("int f(int n) { asm(\"\" : : \"=r\"(n)); }\n", Kind::AsmInputConstraint),
+        ("int f(int n) { asm(\"\" : : \"+r\"(n)); }\n", Kind::AsmInputConstraint),
+        ("int f(int n) { asm(\"\" : : \"m\"(n + 1)); }\n", Kind::AsmInputNotAddressable),
+        ("int f(int n) { asm(\"\" : : \"m,V\"(n + 1)); }\n", Kind::AsmInputNotAddressable),
+        ("int f(int n) { asm(\"\" : [a]\"+r\"(n) : [a]\"r\"(n)); }\n", Kind::AsmDuplicateOperand(name_hash(b"a"))),
+        ("int f(int n) { asm(\"%[c]\" : [a]\"+r\"(n)); }\n", Kind::AsmUnknownOperand(name_hash(b"c"))),
+        ("int f(int n) { asm(\"x%[a]y %[b]\" : [a]\"+r\"(n)); }\n", Kind::AsmUnknownOperand(name_hash(b"b"))),
+        ("int f(int n) { asm(\"%[a\" : [a]\"+r\"(n)); }\n", Kind::AsmUnterminatedName),
+        ("int f(void) { asm goto(\"\" : : : : nowhere); }\n", Kind::UnknownLabel(name_hash(b"nowhere"))),
+        ("int f(void) { asm goto(\"jmp %l0\" : : : : a); return 0; }\n", Kind::UnknownLabel(name_hash(b"a"))),
+    ];
+    for (source, kind) in rejected {
+        let (mut unit, index) = unit(source);
+        let error = typed(&mut unit, &index, 0).expect_err(source);
+        assert_eq!(error.kind, kind, "{source}");
+    }
+
+    // The operands' typed nodes: an output's is an lvalue of its expression's type, an
+    // input's a value; a memory input's an lvalue.
+    let (mut unit, index) = unit("int f(int n) { int x; asm(\"\" : \"=r\"(x) : \"r\"(n), \"m\"(n)); return x; }\n");
+    typed(&mut unit, &index, 0).unwrap();
+    let operands: Vec<(bool, hearth_abi::types::TypeKind)> = unit
+        .typed
+        .iter()
+        .filter_map(|typed| match typed.node {
+            hearth_abi::expr::Expr::AsmOperand { .. } => Some((typed.lvalue, unit.ty(typed.ty).kind)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(operands, [(true, TypeKind::Int), (false, TypeKind::Int), (true, TypeKind::Int)]);
+}

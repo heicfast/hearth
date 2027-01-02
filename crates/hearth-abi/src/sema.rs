@@ -27,6 +27,7 @@ use crate::bind::{self, BindErrorKind, Scope, SymbolKind, Tables, unqualified};
 use crate::body::{self, ForInit, Stmt};
 use crate::declare::{self, Declaration, Initializer, NO_NAME, NO_NODE, Span};
 use crate::expr::{self, Arg, Args, Binary, Convert, Expr, NO_ARG, Unary, Value};
+use crate::pp::expand::NameHasher;
 use core::cmp::Ordering;
 
 use crate::types::{self, NO_TYPE, Type, TypeId, TypeKind};
@@ -159,6 +160,21 @@ pub enum SemaErrorKind {
     TooDeep,
     /// A table has no room for another record.
     OutOfStorage,
+    /// An `asm` output operand whose constraint does not begin with `=` or `+`.
+    AsmOutputConstraint,
+    /// An `asm` input operand whose constraint begins with `=` or `+`.
+    AsmInputConstraint,
+    /// An `asm` output operand that is read-only.
+    AsmReadOnlyOutput,
+    /// An `asm` input operand whose constraint is memory alone and whose expression
+    /// has no address.
+    AsmInputNotAddressable,
+    /// Two `asm` operands of one statement with the same symbolic name.
+    AsmDuplicateOperand(u64),
+    /// A name the template of an `asm` statement refers to, which no operand has.
+    AsmUnknownOperand(u64),
+    /// A template's `%[name` whose `]` does not come.
+    AsmUnterminatedName,
 }
 
 type Typed_<T> = Result<T, SemaError>;
@@ -192,6 +208,13 @@ impl SemaErrorKind {
             SemaErrorKind::Unsupported(_) => 21,
             SemaErrorKind::TooDeep => 22,
             SemaErrorKind::OutOfStorage => 23,
+            SemaErrorKind::AsmOutputConstraint => 24,
+            SemaErrorKind::AsmInputConstraint => 25,
+            SemaErrorKind::AsmReadOnlyOutput => 26,
+            SemaErrorKind::AsmInputNotAddressable => 27,
+            SemaErrorKind::AsmDuplicateOperand(_) => 28,
+            SemaErrorKind::AsmUnknownOperand(_) => 29,
+            SemaErrorKind::AsmUnterminatedName => 30,
         }
     }
 }
@@ -534,8 +557,251 @@ fn statement_inner<T: Context>(pass: &mut Pass, tables: &mut T, at: u32) -> Type
             Ok(())
         }
         Stmt::Label(_, labeled, ..) => statement(pass, tables, labeled),
-        Stmt::Break(..) | Stmt::Continue(..) | Stmt::Null(..) | Stmt::Asm(..) => Ok(()),
+        Stmt::Break(..) | Stmt::Continue(..) | Stmt::Null(..) => Ok(()),
+        Stmt::Asm { template, outputs, inputs, labels, tokens, .. } => {
+            asm_operands(pass, tables, outputs, true)?;
+            asm_operands(pass, tables, inputs, false)?;
+            asm_names(pass, tables, outputs, inputs, tokens.start)?;
+            asm_template(pass, tables, template, outputs, inputs)?;
+            // Every label is one of the body's.
+            for at in labels.start..labels.end {
+                let name = tables.name(at);
+                if tables.kind(at) == TokenKind::Identifier && !has_label(tables, pass.root, name) {
+                    return Err(pass.error(SemaErrorKind::UnknownLabel(name), at));
+                }
+            }
+            Ok(())
+        }
     }
+}
+
+/// The bytes of one string of an `asm` statement read at once: a constraint, or a
+/// piece of its template.
+const ASM_STRING_BYTES: usize = 256;
+
+/// Types the operands of an `asm` statement's list `list`. An output is an lvalue that
+/// is not read-only, and its constraint begins with `=` or `+`; an input is a value,
+/// and its constraint begins with neither, or an lvalue when every alternative of its
+/// constraint is a memory class, as such an operand is addressed, not loaded. Each
+/// operand's typed node is its own record over its expression's typed node, with the
+/// expression's type and lvalue-ness.
+fn asm_operands<T: Context>(pass: &mut Pass, tables: &mut T, list: Args, output: bool) -> Typed_<()> {
+    let mut at = list.first;
+    while at != NO_ARG {
+        let entry = tables.arg(at);
+        at = entry.next;
+        let node = entry.expr;
+        let Expr::AsmOperand { name, constraint, expression: operand } = tables.expr(node) else {
+            let where_ = tables.expr_tokens(node).start;
+            return Err(pass.error(SemaErrorKind::Unsupported("an asm operand outside its statement"), where_));
+        };
+        let written = asm_constraint(pass, tables, constraint)?;
+        if output && !written {
+            return Err(pass.error(SemaErrorKind::AsmOutputConstraint, constraint.start));
+        }
+        if !output && written {
+            return Err(pass.error(SemaErrorKind::AsmInputConstraint, constraint.start));
+        }
+        let tokens = tables.expr_tokens(operand);
+        let value = if output {
+            let value = expression(pass, tables, operand)?;
+            if !value.lvalue {
+                return Err(pass.error(SemaErrorKind::NotAnLvalue, tokens.start));
+            }
+            if tables.ty(value.ty).kind == TypeKind::Void {
+                return Err(pass.error(SemaErrorKind::WrongOperand("a void value as an asm operand"), tokens.start));
+            }
+            // An array is read-only when its elements are.
+            let mut ty = value.ty;
+            while tables.ty(ty).qualifiers & types::QUAL_CONST == 0 && tables.ty(ty).kind == TypeKind::Array {
+                ty = tables.ty(ty).target;
+            }
+            if tables.ty(ty).qualifiers & types::QUAL_CONST != 0 {
+                return Err(pass.error(SemaErrorKind::AsmReadOnlyOutput, tokens.start));
+            }
+            value
+        } else if asm_memory_only(pass, tables, constraint)? {
+            let value = expression(pass, tables, operand)?;
+            if !value.lvalue {
+                return Err(pass.error(SemaErrorKind::AsmInputNotAddressable, tokens.start));
+            }
+            value
+        } else {
+            rvalue(pass, tables, operand)?
+        };
+        if tables.ty(value.ty).kind == TypeKind::Void {
+            return Err(pass.error(SemaErrorKind::WrongOperand("a void value as an asm operand"), tokens.start));
+        }
+        put(pass, tables, node, value.ty, value.lvalue, Expr::AsmOperand { name, constraint, expression: value.node })?;
+    }
+    Ok(())
+}
+
+/// Reads the constraint's first letter through its string literals, one or more that
+/// concatenate: whether it is `=` or `+`, which an output's must be and an input's
+/// must not be.
+fn asm_constraint<T: Context>(pass: &mut Pass, tables: &mut T, constraint: Span) -> Typed_<bool> {
+    let mut byte = [0u8; 1];
+    let (count, _) = {
+        let spelling = tables.spelling(constraint.start);
+        expr::string(spelling, 1, &mut byte)
+            .map_err(|found| pass.error(SemaErrorKind::String(found), constraint.start))?
+    };
+    Ok(count == 1 && (byte[0] == b'=' || byte[0] == b'+'))
+}
+
+/// Whether every alternative of the constraint `constraint` names a memory class and no
+/// other: `m`, `o`, `V`, `<` or `>` alone in each, as the alternatives are separated by
+/// commas. Such an operand is addressed, not loaded, so its expression must have an
+/// address; a constraint with an alternative of another class, as `rm` or `g`, takes the
+/// value in a register or as a constant instead. The letters are read a chunk at a time.
+fn asm_memory_only<T: Context>(pass: &mut Pass, tables: &mut T, constraint: Span) -> Typed_<bool> {
+    let mut buffer = [0u8; ASM_STRING_BYTES];
+    // The alternative being read: whether it names a memory class, and whether it names
+    // another.
+    let (mut memory, mut other) = (false, false);
+    let mut letters = 0usize;
+    for token in constraint.start..constraint.end {
+        let mut at = 1;
+        loop {
+            let (count, next) = {
+                let spelling = tables.spelling(token);
+                expr::string(spelling, at, &mut buffer)
+                    .map_err(|found| pass.error(SemaErrorKind::String(found), token))?
+            };
+            for &letter in &buffer[..count] {
+                letters += 1;
+                match letter {
+                    b',' => {
+                        if !(memory && !other) {
+                            return Ok(false);
+                        }
+                        (memory, other) = (false, false);
+                    }
+                    b'm' | b'o' | b'V' | b'<' | b'>' => memory = true,
+                    b'a'..=b'z' | b'A'..=b'Z' => other = true,
+                    _ => {}
+                }
+            }
+            at = next;
+            if count < buffer.len() {
+                break;
+            }
+        }
+    }
+    Ok(letters > 0 && memory && !other)
+}
+
+/// The operand `which` of an `asm` statement, its outputs first: the token of its
+/// symbolic name, or [`NO_NODE`] when it has none, and the entry of its list.
+fn asm_operand<T: Context>(tables: &mut T, outputs: Args, inputs: Args, which: u32) -> Option<(u32, u32)> {
+    let (list, steps) = if which < outputs.count { (outputs, which) } else { (inputs, which - outputs.count) };
+    let mut at = list.first;
+    for _ in 0..steps {
+        at = tables.arg(at).next;
+    }
+    if at == NO_ARG {
+        return None;
+    }
+    let node = tables.arg(at).expr;
+    let name = match tables.expr(node) {
+        Expr::AsmOperand { name, .. } => name,
+        _ => NO_NODE,
+    };
+    Some((name, at))
+}
+
+/// The symbolic names of an `asm` statement's operands are each the operands' once.
+fn asm_names<T: Context>(pass: &mut Pass, tables: &mut T, outputs: Args, inputs: Args, at: u32) -> Typed_<()> {
+    for which in 0..outputs.count.saturating_add(inputs.count) {
+        let Some((name, _)) = asm_operand(tables, outputs, inputs, which) else {
+            return Err(pass.error(SemaErrorKind::Unsupported("an asm operand outside its statement"), at));
+        };
+        if name == NO_NODE {
+            continue;
+        }
+        let hash = tables.name(name);
+        for before in 0..which {
+            if let Some((other, _)) = asm_operand(tables, outputs, inputs, before)
+                && other != NO_NODE
+                && tables.name(other) == hash
+            {
+                return Err(pass.error(SemaErrorKind::AsmDuplicateOperand(hash), name));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether one of the operands has the symbolic name whose hash is `hash`.
+fn asm_named<T: Context>(tables: &mut T, outputs: Args, inputs: Args, hash: u64) -> bool {
+    for list in [outputs, inputs] {
+        let mut at = list.first;
+        while at != NO_ARG {
+            let entry = tables.arg(at);
+            at = entry.next;
+            if let Expr::AsmOperand { name, .. } = tables.expr(entry.expr)
+                && name != NO_NODE
+                && tables.name(name) == hash
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Every name the template of an `asm` statement refers to, as `%[name]`, is the
+/// symbolic name of one of its operands. The template is a string literal or several
+/// adjacent ones, read a chunk at a time with the escapes decoded; `%%` is a percent.
+fn asm_template<T: Context>(
+    pass: &mut Pass,
+    tables: &mut T,
+    template: Span,
+    outputs: Args,
+    inputs: Args,
+) -> Typed_<()> {
+    let mut buffer = [0u8; ASM_STRING_BYTES];
+    let mut hasher = NameHasher::new();
+    // Whether a `%` was just read, and whether a `[` followed it: a name is being read.
+    let (mut percent, mut naming) = (false, false);
+    for token in template.start..template.end {
+        let mut at = 1;
+        loop {
+            let (count, next) = {
+                let spelling = tables.spelling(token);
+                expr::string(spelling, at, &mut buffer)
+                    .map_err(|found| pass.error(SemaErrorKind::String(found), token))?
+            };
+            for &byte in &buffer[..count] {
+                match (percent, naming, byte) {
+                    (false, false, b'%') => percent = true,
+                    (true, false, b'[') => {
+                        hasher = NameHasher::new();
+                        naming = true;
+                    }
+                    (true, false, _) => percent = false,
+                    (_, true, b']') => {
+                        let hash = hasher.finish();
+                        if !asm_named(tables, outputs, inputs, hash) {
+                            return Err(pass.error(SemaErrorKind::AsmUnknownOperand(hash), token));
+                        }
+                        (percent, naming) = (false, false);
+                    }
+                    (_, true, byte) => hasher.push(byte),
+                    _ => {}
+                }
+            }
+            at = next;
+            if count < buffer.len() {
+                break;
+            }
+        }
+    }
+    if naming {
+        return Err(pass.error(SemaErrorKind::AsmUnterminatedName, template.start));
+    }
+    Ok(())
 }
 
 /// Binds the block declaration `declaration`: its enumerators, typedefs and tags to the
@@ -1209,6 +1475,9 @@ fn expression_inner<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, at: 
             put(pass, tables, from, ty, false, Expr::VaArg(value.node, specs, declarator))
         }
         Expr::Convert(..) => Err(pass.error(SemaErrorKind::Unsupported("a conversion node in a parse tree"), at)),
+        Expr::AsmOperand { .. } => {
+            Err(pass.error(SemaErrorKind::Unsupported("an asm operand outside its statement"), at))
+        }
     }
 }
 
