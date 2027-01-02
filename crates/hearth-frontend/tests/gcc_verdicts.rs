@@ -4,12 +4,16 @@
 //! not the assembler's on a template.
 //!
 //! For `asm` statements, the rules as these units measure them: an output is an lvalue
-//! that is not read-only and its constraint begins with `=` or `+`; an input is a value,
-//! or an lvalue when every alternative of its constraint is memory; the symbolic names
-//! are the operands' once each and the template's references among them; the labels are
-//! the function's. For `va_arg`: the list is of the type `__builtin_va_list` names or a
-//! pointer to its element, and the type is complete. For variably modified types, the
-//! units are the constructs of C11 6.7.6.2 that GCC judges one way or another.
+//! that is not read-only and its constraint begins with `=` or `+` and has it once; an
+//! input is a value, or an lvalue when every alternative of its constraint is memory,
+//! and its constraint has neither marker; the
+//! symbolic names are the operands' once each and the template's references among them;
+//! the labels are the function's, once each; a `goto` has its four colons, and GCC 14
+//! lets it have outputs. The constraints' classes and the clobbers' names are the
+//! emitter's to judge, as they are GCC's backend's, which compiles to assembly. For
+//! `va_arg`: the list is of the type `__builtin_va_list` names or a pointer to its
+//! element, and the type is complete. For variably modified types, the units are the
+//! constructs of C11 6.7.6.2 that GCC judges one way or another.
 
 use std::collections::HashMap;
 use std::process::Command;
@@ -22,7 +26,7 @@ use hearth_frontend::pp::{self, MemoryHeaders};
 
 /// The units, each a function definition. A unit GCC rejects is one with a fault in its
 /// `asm` statement, or one GCC names a fault in that Hearth reports too.
-const UNITS: [&str; 46] = [
+const UNITS: [&str; 63] = [
     "int f(void) { asm(\"\"); return 0; }",
     "int f(void) { asm(\"nop\"); __asm__ __volatile__ (\"nop\"); __asm volatile (\"nop\"); return 0; }",
     "int f(void) { asm volatile(\"\"); asm inline(\"\"); asm __inline__ (\"\"); return 0; }",
@@ -69,6 +73,23 @@ const UNITS: [&str; 46] = [
     "int f(int a) { asm(\"\" :::: lab); return 1; lab: return 2; }",
     "int f(int a) { asm goto(\"jmp %l0\" :::: nowhere); return 1; }",
     "int f(void) { asm(\"\" :: \"r\"(a) : \"r\", 5); return 0; }",
+    "int f(void) { asm goto(\"\"); return 0; }",
+    "int f(void) { asm goto(\"\" : : : : ); return 0; }",
+    "int f(void) { int x; asm(\"\" : \"=r,=m\"(x)); return x; }",
+    "int f(void) { int x; asm(\"\" : \"=+r\"(x)); return x; }",
+    "int f(void) { int x; asm(\"\" : \"+r,+r\"(x)); return x; }",
+    "int f(void) { int x; asm(\"\" : \"=r\"(x) : \"r=,r\"(x)); return x; }",
+    "int f(void) { int x; asm goto(\"\" : \"=r\"(x) : [lab]\"r\"(x) : : lab); lab: return x; }",
+    "int f(void) { int x; asm goto(\"\" : : : : lab, lab); lab: return x; }",
+    "int f(void) { int x; asm goto(\"\" : \"=r\"(x) : \"r\"(x) : \"cc\" : lab); lab: return x; }",
+    "int f(void) { int x; asm(\"\" : \"+r,=r\"(x)); return x; }",
+    "int f(void) { int x; asm goto(\"\" : [lab]\"+r\"(x) : : : lab); lab: return x; }",
+    "int f(void) { int x; asm goto(\"\" : : : : lab); { { lab: return x; } } }",
+    "int f(void) { int x; asm(\"\" : \"=r\"(x) : \"0\"(x)); return x; }",
+    "int f(void) { int x; asm(\"\" : \"=r\"(x) : : \"rsp\", \"esp\"); return x; }",
+    "int f(void) { int x; asm(\"\" : \"=r\"(x) : : \"rax\", \"rbx\", \"xmm0\", \"mm0\", \"r8\", \"r15\", \"flags\"); return x; }",
+    "int f(void) { int x; asm(\"\" : \"=r\"(x) : : \"cc\", \"cc\", \"memory\", \"memory\"); return x; }",
+    "int f(void) { int x; asm(\"\" : \"=r,m\"(x) : \"r,m\"(x)); return x; }",
 ];
 
 /// A unit read, bound and typed body by body, as the GCC type oracle does.

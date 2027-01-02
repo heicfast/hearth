@@ -269,18 +269,25 @@ records. The host then allocates registers and emits x86-64. The semantics of `-
 every local object in its frame slot, every expression temporary a virtual register,
 every call by the System V AMD64 ABI. The IR is the optimizer's input (M7).
 
-- [ ] The IR (`hearth_abi::ir`): one record an instruction — its operation, the type of
-      its result, and its operands — with the operations `Const`, `Addr` (a frame slot
-      or a static object, with an offset), `Load`, `Store`, `Bin` and `Fbin` (integer
-      and floating arithmetic), `Cmp`, `Convert`, `Call`, `Ret`, `Br`, `Jmp`, `Label`,
-      `Memcpy` (a structure's), `Alloca` (a variably modified object's), and the
-      statement positions labels name.
-- [ ] The lowering of the typed tree: every expression kind with its conversion nodes;
-      the statements, with a `switch` as a chain of comparisons and a `goto` to the
-      label's position; calls with their arguments classified for the ABI; a
-      structure assigned or returned by memory; an `asm` statement's operands as its
-      typed nodes say; a variably modified object's bound evaluated and its storage
-      taken from the stack for its block; a statement expression's value.
+- [x] The IR (`hearth_abi::ir`): one record an instruction — its operation, the type of
+      its result, and its operands — with the operations `Const`, `Local` (a frame slot
+      by its binding), `Symbol`, `String`, `Load`, `Store`, `Bin` and `Fbin` (integer
+      and floating arithmetic), `Cmp`, `Un`, `Convert`, `Call` (its arguments linked
+      `IrArg`s), `Ret`, `Br`, `Jmp`, `Label`, `Memcpy` (a structure's), `Alloca` and
+      `Free` (a variably modified object's storage), `Temp`, `VaArg`, and `Asm` (its
+      operands, clobbers and labels linked `IrAsm`s, its template a string constant).
+- [x] The lowering of the typed tree (`hearth_abi::lower`): every expression kind
+      with its conversion nodes; the statements, with a `switch` as a chain of
+      comparisons and a `goto` to the label's statement; calls with their arguments in
+      order; a structure assigned by `Memcpy`, returned and passed by its address;
+      an `asm` statement's operands, clobbers and labels; a variably modified object's
+      bound evaluated and its storage taken from the stack for its block; a statement
+      expression's value; a label a statement's index, or a number above the
+      statements' for the lowering's own places.
+- [ ] The lowering's tests by construct: aggregates (assignment, return, argument,
+      nested and designated initializers, unions, arrays of structures), strings
+      initializing arrays, compound literals, statement expressions, `va_arg`,
+      variably modified objects in loops; what a test finds missing is lowered.
 - [ ] Register allocation: liveness by a backward walk, a linear scan in instruction
       order, nothing live in a caller-saved register across a call, spill slots in
       the frame.
@@ -289,7 +296,10 @@ every call by the System V AMD64 ABI. The IR is the optimizer's input (M7).
       bits and the SSE2 operations of `float` and `double`, the conversions among
       them, calls with the variadic `%al` and the stack arguments, the returns in
       `%rax`/`%rdx` or `%xmm0`/`%xmm1` or by memory, a frame pointer for storage
-      taken from the stack.
+      taken from the stack; `asm` statements with their operands' registers chosen by
+      their constraints, the constraints' classes and matching numbers and the
+      clobbers' names judged as GCC's backend judges them (the names and the errors
+      are listed in `docs/review/2027-01-02-asm-lowering.md`).
 - [ ] Differential testing against GCC: a corpus of units compiled by Hearth and by
       `gcc -O0`, both run, their outputs compared instruction for instruction's worth
       of behaviour — the integers, the floating values, the structures and the

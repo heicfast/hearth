@@ -10,7 +10,7 @@
 //! conversion is an instruction of its own. The optimizer (M7) works on these records.
 
 use crate::expr::{Binary, Unary};
-use crate::types::TypeId;
+use crate::types::{NO_NAME, NO_TYPE, TypeId};
 
 /// A virtual register: the result of one instruction of a function's IR, of the type
 /// the instruction names.
@@ -91,6 +91,14 @@ pub enum Op {
     /// `a` holds the value of the type `ty` that `va_arg` takes from the list whose
     /// address is `b`.
     VaArg,
+    /// The template, the string constant the low half of `bits` names, is run by the
+    /// processor where the statement stands: `a` is the first entry of the operands'
+    /// list ([`IrAsm`]), the outputs' objects' addresses in their order and then the
+    /// inputs' values; `b` is the first entry of the clobbers' and `c` the first of the
+    /// labels an `asm goto` may reach; the high half of `bits` is the statement's
+    /// qualifiers ([`crate::body::ASM_VOLATILE`] and its kind). An empty list starts at
+    /// [`NO_REG`].
+    Asm,
 }
 
 /// The binary operation as the byte an instruction's `bits` hold.
@@ -165,6 +173,22 @@ impl Ir {
     pub const fn otherwise(self) -> Label {
         if matches!(self.op, Op::Br) { self.c } else { NO_LABEL }
     }
+
+    /// The string constant an [`Op::Asm`] statement's template is, or [`NO_REG`].
+    pub const fn template(self) -> u32 {
+        if matches!(self.op, Op::Asm) { self.bits as u32 } else { NO_REG }
+    }
+
+    /// The qualifiers of an [`Op::Asm`] statement, or zero.
+    pub const fn qualifiers(self) -> u8 {
+        if matches!(self.op, Op::Asm) { (self.bits >> 32) as u8 } else { 0 }
+    }
+
+    /// An [`Op::Asm`] statement whose template is the string constant `template`, with
+    /// the qualifiers `qualifiers`.
+    pub const fn assembling(template: u32, qualifiers: u8) -> Self {
+        Ir::new(Op::Asm, NO_TYPE).with((qualifiers as u64) << 32 | template as u64)
+    }
 }
 
 /// The binary operation of its number, as [`binary`] numbers them.
@@ -202,9 +226,45 @@ pub struct IrArg {
     pub next: u32,
 }
 
+/// An entry of one of an `asm` statement's lists in a function's IR, and the entry of
+/// the next of the same list, or [`NO_REG`] after the last. An operand's `value` is its
+/// register — an output's object's address or an input's value — and its `constraint`
+/// the string constant of its constraint; its `name` is the hash of its symbolic name,
+/// or [`NO_NAME`] when it has none. A clobber's `constraint` is the string constant of
+/// its spelling. A label's `value` is the label an `asm goto` goes to, and its `name`
+/// the hash of the label's name as the template writes it. The fields a kind of entry
+/// has not are [`NO_REG`] and [`NO_NAME`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IrAsm {
+    pub value: VReg,
+    pub constraint: u32,
+    pub name: u64,
+    pub next: u32,
+}
+
+impl IrAsm {
+    /// An operand whose register is `value`, whose constraint is the string constant
+    /// `constraint` and whose symbolic name's hash is `name`, [`NO_NAME`] for none.
+    pub const fn operand(value: VReg, constraint: u32, name: u64) -> Self {
+        IrAsm { value, constraint, name, next: NO_REG }
+    }
+
+    /// A clobber whose spelling is the string constant `constraint`.
+    pub const fn clobber(constraint: u32) -> Self {
+        IrAsm { value: NO_REG, constraint, name: NO_NAME, next: NO_REG }
+    }
+
+    /// A label an `asm goto` goes to: the label `label`, named `name` in the template,
+    /// by the hash of the name.
+    pub const fn label(label: Label, name: u64) -> Self {
+        IrAsm { value: label, constraint: NO_REG, name, next: NO_REG }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::body::{ASM_GOTO, ASM_VOLATILE};
 
     #[test]
     fn an_instructions_bits_hold_its_operation_and_its_type() {
@@ -217,5 +277,18 @@ mod tests {
         let branch = Ir::new(Op::Br, 0).over(4, 20).with(10);
         assert_eq!((branch.label(), branch.otherwise()), (10, 20));
         assert_eq!(Ir::new(Op::Label, 0).with(10).label(), 10);
+    }
+
+    #[test]
+    fn an_asm_statement_keeps_its_template_and_its_qualifiers_apart() {
+        let asm = Ir::assembling(0xffff_ffff, ASM_VOLATILE | ASM_GOTO).into(1).over(2, 3);
+        assert_eq!((asm.template(), asm.qualifiers()), (0xffff_ffff, ASM_VOLATILE | ASM_GOTO));
+        assert_eq!((asm.ty, asm.a, asm.b, asm.c), (NO_TYPE, 1, 2, 3));
+        assert_eq!(Ir::new(Op::Ret, NO_TYPE).template(), NO_REG);
+        assert_eq!(Ir::new(Op::Ret, NO_TYPE).qualifiers(), 0);
+        let operand = IrAsm::operand(7, 4, 9);
+        assert_eq!((operand.value, operand.constraint, operand.name, operand.next), (7, 4, 9, NO_REG));
+        assert_eq!(IrAsm::clobber(4).value, NO_REG);
+        assert_eq!((IrAsm::label(3, 9).value, IrAsm::label(3, 9).constraint), (3, NO_REG));
     }
 }

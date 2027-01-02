@@ -1064,6 +1064,10 @@ impl<'c, C: Context> Parser<'c, C> {
             }
             self.labels()?
         } else {
+            // A `goto` has its labels' colon, though it names one label at the least.
+            if qualifiers & ASM_GOTO != 0 {
+                return Err(self.error(BodyErrorKind::UnexpectedToken, self.at));
+            }
             declare::Span::NONE
         };
         self.close(TokenKind::RParen)?;

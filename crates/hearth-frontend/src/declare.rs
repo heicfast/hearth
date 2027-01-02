@@ -156,6 +156,8 @@ pub struct Unit<'a> {
     /// The IR of the body lowered last, its instructions and their argument records.
     pub ir: Vec<hearth_abi::ir::Ir>,
     pub ir_args: Vec<hearth_abi::ir::IrArg>,
+    /// The entries of the `asm` statements' lists in `ir`.
+    pub asm: Vec<hearth_abi::ir::IrAsm>,
     /// The string constants of the unit, with their terminating zero, by number.
     pub strings: Vec<Vec<u8>>,
 }
@@ -403,6 +405,16 @@ impl hearth_abi::lower::Context for Unit<'_> {
 
     fn set_ir_arg(&mut self, index: u32, arg: hearth_abi::ir::IrArg) {
         self.ir_args[index as usize] = arg;
+    }
+    fn push_asm(&mut self, entry: hearth_abi::ir::IrAsm) -> Option<u32> {
+        self.asm.push(entry);
+        Some(self.asm.len() as u32 - 1)
+    }
+    fn asm(&self, index: u32) -> hearth_abi::ir::IrAsm {
+        self.asm[index as usize]
+    }
+    fn set_asm(&mut self, index: u32, entry: hearth_abi::ir::IrAsm) {
+        self.asm[index as usize] = entry;
     }
 
     fn string_constant(&mut self, tokens: hearth_abi::declare::Span) -> Option<u32> {
@@ -661,6 +673,7 @@ impl<'a> Unit<'a> {
             block_objects: Vec::new(),
             ir: Vec::new(),
             ir_args: Vec::new(),
+            asm: Vec::new(),
             strings: Vec::new(),
             static_data: crate::init::Data::new(),
         };

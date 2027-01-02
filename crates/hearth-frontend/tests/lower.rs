@@ -4,8 +4,12 @@
 use std::collections::HashMap;
 
 use hearth_abi::bind::Tables;
-use hearth_abi::ir::Ir;
+use hearth_abi::body::{ASM_GOTO, ASM_VOLATILE, Stmt};
+use hearth_abi::ir::{Ir, IrAsm, NO_REG, Op};
+use hearth_abi::lower::Context as _;
 use hearth_abi::pp::expand::PpToken;
+use hearth_abi::pp::expand::name_hash;
+use hearth_abi::sema::Context as _;
 use hearth_frontend::bind::bind;
 use hearth_frontend::declare::{Unit, read};
 use hearth_frontend::pp::{self, MemoryHeaders};
@@ -38,6 +42,7 @@ fn lowered(source: &'static str, which: usize) -> (Unit<'static>, Vec<Ir>) {
     unit.type_body(function, body).unwrap_or_else(|error| panic!("{source}: {error:?}"));
     unit.ir.clear();
     unit.ir_args.clear();
+    unit.asm.clear();
     hearth_abi::lower::lower(&mut unit, body).unwrap_or_else(|error| panic!("{source}: {error:?}"));
     let ir = unit.ir.clone();
     (unit, ir)
@@ -117,4 +122,69 @@ fn control_flow_lowers_to_branches_and_labels() {
     assert!(jumps("Br") >= 5, "{lines:#?}");
     assert!(jumps("Label") >= 7, "{lines:#?}");
     assert!(lines.iter().any(|line| line.starts_with("Ret")), "{lines:#?}");
+}
+
+/// An `asm` statement keeps what the emitter runs its template with: the template and
+/// the qualifiers; the operands' registers, an output's its object's address and an
+/// input's its value or, its constraint taking memory alone, its object's address, each
+/// with its constraint and its name; the clobbers; and the labels a `goto` reaches, by
+/// the statements that mark them.
+#[test]
+fn an_asm_statement_lowers_to_its_template_operands_clobbers_and_labels() {
+    let source = "int f(int n, int *p) {\n\
+                  int x;\n\
+                  asm volatile (\"addl %[in], %[out]\" : [out]\"=r\"(x) : [in]\"r\"(n), \"m\"(*p) : \"cc\", \"memory\");\n\
+                  asm goto (\"jmp %l[done]\" : : : : done);\n\
+                  return x;\n\
+                  done: return 1;\n\
+                 }\n";
+    let (unit, ir) = lowered(source, 0);
+    for line in show(&unit, &ir) {
+        eprintln!("{line}");
+    }
+    let asm: Vec<Ir> = ir.iter().copied().filter(|ir| ir.op == Op::Asm).collect();
+    assert_eq!(asm.len(), 2, "{ir:#?}");
+    let (first, second) = (asm[0], asm[1]);
+    assert_eq!(unit.strings[first.template() as usize], b"addl %[in], %[out]\0");
+    assert_eq!(unit.strings[second.template() as usize], b"jmp %l[done]\0");
+    assert_eq!((first.qualifiers(), second.qualifiers()), (ASM_VOLATILE, ASM_GOTO));
+
+    // The operands: x's address, n's value, and the address of *p.
+    let chain = |first: u32| {
+        let mut entries = Vec::new();
+        let mut at = first;
+        while at != NO_REG {
+            let entry = unit.asm[at as usize];
+            at = entry.next;
+            entries.push(entry);
+        }
+        entries
+    };
+    let operands = chain(first.a);
+    assert_eq!(operands.len(), 3, "{operands:?}");
+    let constraints: Vec<Vec<u8>> = operands.iter().map(|o| unit.strings[o.constraint as usize].clone()).collect();
+    let expected: Vec<Vec<u8>> = ["=r", "r", "m"].iter().map(|c| format!("{c}\0").into_bytes()).collect();
+    assert_eq!(constraints, expected);
+    assert_eq!(
+        (operands[0].name, operands[1].name, operands[2].name),
+        (name_hash(b"out"), name_hash(b"in"), hearth_abi::types::NO_NAME)
+    );
+    let defines = |entry: IrAsm| ir[entry.value as usize].op;
+    assert_eq!(operands.iter().map(|o| defines(*o)).collect::<Vec<_>>(), [Op::Local, Op::Load, Op::Load]);
+    assert_eq!(
+        chain(first.b).iter().map(|c| unit.strings[c.constraint as usize].clone()).collect::<Vec<_>>(),
+        [b"cc\0".to_vec(), b"memory\0".to_vec()]
+    );
+    assert_eq!(first.c, NO_REG);
+
+    // The `goto`'s one label is the statement `done:`, whose index is its label.
+    assert_eq!((second.a, second.b), (NO_REG, NO_REG));
+    let labels = chain(second.c);
+    assert_eq!(labels.len(), 1, "{labels:?}");
+    assert_eq!(labels[0].name, name_hash(b"done"));
+    let done = (0..unit.stmt_count())
+        .find(|at| matches!(unit.stmt(*at), Stmt::Label(name, ..) if name == labels[0].name))
+        .expect("the label's statement");
+    assert_eq!(labels[0].value, done);
+    assert!(ir.iter().any(|ir| ir.op == Op::Label && ir.label() == labels[0].value), "the label is placed");
 }

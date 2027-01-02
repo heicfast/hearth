@@ -15,8 +15,8 @@ use crate::TokenKind;
 use crate::bind::{self, SymbolKind};
 use crate::body::{self, ForInit, NO_STMT, Stmt};
 use crate::declare::{self, NO_NODE, Span};
-use crate::expr::{self, Assign, Binary, Convert, Expr, Unary};
-use crate::ir::{self, Ir, IrArg, Label, NO_LABEL, NO_REG, Op, VReg};
+use crate::expr::{self, Args, Assign, Binary, Convert, Expr, NO_ARG, Unary};
+use crate::ir::{self, Ir, IrArg, IrAsm, Label, NO_LABEL, NO_REG, Op, VReg};
 use crate::sema::{self, ENUMERATOR, INITIALIZER, NO_BINDING, PARAMETER};
 use crate::types::{self, Member, NO_NAME, NO_TYPE, Type, TypeId, TypeKind, VARIABLE_SIZE};
 
@@ -34,6 +34,11 @@ pub trait Context: sema::Context {
     fn push_ir_arg(&mut self, arg: IrArg) -> Option<u32>;
     fn ir_arg(&self, index: u32) -> IrArg;
     fn set_ir_arg(&mut self, index: u32, arg: IrArg);
+    /// Appends an entry of an `asm` statement's lists; [`None`] when the tables have no
+    /// room.
+    fn push_asm(&mut self, entry: IrAsm) -> Option<u32>;
+    fn asm(&self, index: u32) -> IrAsm;
+    fn set_asm(&mut self, index: u32, entry: IrAsm);
     /// The string the literals `tokens` spell, with the escapes decoded, as a constant
     /// of the unit's; its number, or [`None`] when the tables have no room.
     fn string_constant(&mut self, tokens: Span) -> Option<u32>;
@@ -508,8 +513,100 @@ impl<T: Context> Lower<'_, T> {
                 self.place_label(at)?;
                 self.statement(labeled, depth)
             }
-            Stmt::Asm { .. } => Err(LowerError::Unsupported("an asm statement")),
+            Stmt::Asm { template, outputs, inputs, clobbers, labels, qualifiers, .. } => {
+                let operands = self.asm_operands(outputs, inputs)?;
+                let clobbers = self.asm_clobbers(clobbers)?;
+                let labels = self.asm_labels(labels)?;
+                let template = self.tables.string_constant(template).ok_or(LowerError::OutOfStorage)?;
+                self.emit_into(Ir::assembling(template, qualifiers).into(operands).over(clobbers, labels))
+            }
         }
+    }
+
+    /// The entries of the operands of an `asm` statement, its outputs' then its inputs',
+    /// each in its list's order; the first's index, or [`NO_REG`] when there are none.
+    /// An output's register is its object's address, which the emitter stores the
+    /// output's register to; an input's is its value, or its object's address when its
+    /// constraint takes memory alone, as the pass typed it an lvalue.
+    fn asm_operands(&mut self, outputs: Args, inputs: Args) -> Lowered<VReg> {
+        let (mut first, mut last) = (NO_REG, NO_REG);
+        for (list, output) in [(outputs, true), (inputs, false)] {
+            let mut at = list.first;
+            while at != NO_ARG {
+                let node = self.tables.arg(at).expr;
+                let Expr::AsmOperand { name, constraint, expression } = self.tables.expr(node) else {
+                    return Err(LowerError::Unsupported("an asm operand outside its statement"));
+                };
+                let value = if output || self.tables.typed(node).lvalue {
+                    self.place(expression)?.address
+                } else {
+                    self.value(expression)?
+                };
+                let constraint = self.tables.string_constant(constraint).ok_or(LowerError::OutOfStorage)?;
+                let name = if name == NO_NODE { NO_NAME } else { self.tables.name(name) };
+                last = self.link(last, IrAsm::operand(value, constraint, name))?;
+                if first == NO_REG {
+                    first = last;
+                }
+                at = self.tables.arg(at).next;
+            }
+        }
+        Ok(first)
+    }
+
+    /// The entries of the clobbers of an `asm` statement, the string literals within
+    /// the tokens `span`, one or more a clobber: the first's index, or [`NO_REG`].
+    fn asm_clobbers(&mut self, span: Span) -> Lowered<VReg> {
+        let (mut first, mut last) = (NO_REG, NO_REG);
+        let mut at = span.start;
+        while at < span.end {
+            let start = at;
+            while self.tables.kind(at) == TokenKind::StringLiteral {
+                at += 1;
+            }
+            if at == start {
+                return Err(LowerError::Unsupported("a clobber that is not a string"));
+            }
+            let constant = self.tables.string_constant(Span { start, end: at }).ok_or(LowerError::OutOfStorage)?;
+            last = self.link(last, IrAsm::clobber(constant))?;
+            if first == NO_REG {
+                first = last;
+            }
+            if self.tables.kind(at) == TokenKind::Comma {
+                at += 1;
+            }
+        }
+        Ok(first)
+    }
+
+    /// The entries of the labels an `asm goto` may reach, the names within the tokens
+    /// `span`: each is the index of the labeled statement, which is its label in the IR;
+    /// the first's index, or [`NO_REG`].
+    fn asm_labels(&mut self, span: Span) -> Lowered<VReg> {
+        let (mut first, mut last) = (NO_REG, NO_REG);
+        for at in span.start..span.end {
+            if self.tables.kind(at) != TokenKind::Identifier {
+                continue;
+            }
+            let name = self.tables.name(at);
+            last = self.link(last, IrAsm::label(self.label_of(name)?, name))?;
+            if first == NO_REG {
+                first = last;
+            }
+        }
+        Ok(first)
+    }
+
+    /// Appends the entry `entry` to an `asm` statement's list after its last entry
+    /// `last`, or as the list's first when `last` is [`NO_REG`]; the entry's index.
+    fn link(&mut self, last: u32, entry: IrAsm) -> Lowered<u32> {
+        let pushed = self.tables.push_asm(entry).ok_or(LowerError::OutOfStorage)?;
+        if last != NO_REG {
+            let mut previous = self.tables.asm(last);
+            previous.next = pushed;
+            self.tables.set_asm(last, previous);
+        }
+        Ok(pushed)
     }
 
     /// The index of the statement the label `name` marks, which the jumps to the name

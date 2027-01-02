@@ -179,9 +179,10 @@ pub enum SemaErrorKind {
     TooDeep,
     /// A table has no room for another record.
     OutOfStorage,
-    /// An `asm` output operand whose constraint does not begin with `=` or `+`.
+    /// An `asm` output operand whose constraint does not begin with `=` or `+`, or has
+    /// one of them again after its first byte.
     AsmOutputConstraint,
-    /// An `asm` input operand whose constraint begins with `=` or `+`.
+    /// An `asm` input operand whose constraint has `=` or `+`.
     AsmInputConstraint,
     /// An `asm` output operand that is read-only.
     AsmReadOnlyOutput,
@@ -596,11 +597,21 @@ fn statement_inner<T: Context>(pass: &mut Pass, tables: &mut T, at: u32) -> Type
             asm_operands(pass, tables, inputs, false)?;
             asm_names(pass, tables, outputs, inputs, tokens.start)?;
             asm_template(pass, tables, template, outputs, inputs)?;
-            // Every label is one of the body's.
+            // Every label is one of the body's, and is named once among the labels
+            // and the inputs' symbolic names, as an output's may repeat a label's.
             for at in labels.start..labels.end {
+                if tables.kind(at) != TokenKind::Identifier {
+                    continue;
+                }
                 let name = tables.name(at);
-                if tables.kind(at) == TokenKind::Identifier && !has_label(tables, pass.root, name) {
+                if !has_label(tables, pass.root, name) {
                     return Err(pass.error(SemaErrorKind::UnknownLabel(name), at));
+                }
+                let twice = (labels.start..at)
+                    .any(|other| tables.kind(other) == TokenKind::Identifier && tables.name(other) == name)
+                    || asm_named(tables, Args { first: NO_ARG, count: 0 }, inputs, name);
+                if twice {
+                    return Err(pass.error(SemaErrorKind::AsmDuplicateOperand(name), at));
                 }
             }
             Ok(())
@@ -628,11 +639,14 @@ fn asm_operands<T: Context>(pass: &mut Pass, tables: &mut T, list: Args, output:
             let where_ = tables.expr_tokens(node).start;
             return Err(pass.error(SemaErrorKind::Unsupported("an asm operand outside its statement"), where_));
         };
-        let written = asm_constraint(pass, tables, constraint)?;
-        if output && !written {
-            return Err(pass.error(SemaErrorKind::AsmOutputConstraint, constraint.start));
-        }
-        if !output && written {
+        let markers = asm_constraint(pass, tables, constraint)?;
+        // An output's constraint has its marker at its first byte and nowhere else;
+        // an input's has none.
+        if output {
+            if markers.first.is_none() || markers.later {
+                return Err(pass.error(SemaErrorKind::AsmOutputConstraint, constraint.start));
+            }
+        } else if markers.first.is_some() || markers.later {
             return Err(pass.error(SemaErrorKind::AsmInputConstraint, constraint.start));
         }
         let tokens = tables.expr_tokens(operand);
@@ -670,17 +684,46 @@ fn asm_operands<T: Context>(pass: &mut Pass, tables: &mut T, list: Args, output:
     Ok(())
 }
 
-/// Reads the constraint's first letter through its string literals, one or more that
-/// concatenate: whether it is `=` or `+`, which an output's must be and an input's
-/// must not be.
-fn asm_constraint<T: Context>(pass: &mut Pass, tables: &mut T, constraint: Span) -> Typed_<bool> {
-    let mut byte = [0u8; 1];
-    let (count, _) = {
-        let spelling = tables.spelling(constraint.start);
-        expr::string(spelling, 1, &mut byte)
-            .map_err(|found| pass.error(SemaErrorKind::String(found), constraint.start))?
-    };
-    Ok(count == 1 && (byte[0] == b'=' || byte[0] == b'+'))
+/// The `=` and `+` of an `asm` operand's constraint: which of them is the first
+/// byte, when one is, and whether one stands later.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Markers {
+    first: Option<u8>,
+    later: bool,
+}
+
+/// Reads the constraint `constraint` through its string literals, one or more that
+/// concatenate, for the `=` and `+` in it: an output's must begin with one, and an
+/// input's must have none.
+fn asm_constraint<T: Context>(pass: &mut Pass, tables: &mut T, constraint: Span) -> Typed_<Markers> {
+    let mut buffer = [0u8; ASM_STRING_BYTES];
+    let mut markers = Markers { first: None, later: false };
+    let mut position = 0usize;
+    for token in constraint.start..constraint.end {
+        let mut at = 1;
+        loop {
+            let (count, next) = {
+                let spelling = tables.spelling(token);
+                expr::string(spelling, at, &mut buffer)
+                    .map_err(|found| pass.error(SemaErrorKind::String(found), token))?
+            };
+            for &byte in &buffer[..count] {
+                if byte == b'=' || byte == b'+' {
+                    if position == 0 {
+                        markers.first = Some(byte);
+                    } else {
+                        markers.later = true;
+                    }
+                }
+                position += 1;
+            }
+            at = next;
+            if count < buffer.len() {
+                break;
+            }
+        }
+    }
+    Ok(markers)
 }
 
 /// Whether every alternative of the constraint `constraint` names a memory class and no
