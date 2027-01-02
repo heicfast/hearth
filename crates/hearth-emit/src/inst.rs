@@ -73,6 +73,10 @@ pub enum Operand {
     /// The address of the symbol `at` of the unit's symbol table, read from the global
     /// offset table: eight bytes.
     Got(u32),
+    /// The object `displacement` bytes past the symbol `at` of the unit's symbol
+    /// table, `size` bytes wide, relative to the instruction: the unit defines the
+    /// symbol, so its place is the linker's to know.
+    Rip(u32, i64, Size),
 }
 
 impl Operand {
@@ -96,6 +100,18 @@ impl Operand {
         Operand::Direct(Encoded::Mem(hearth_x86::operand::Mem::at(integer(base), displacement as i32, size(width))))
     }
 
+    /// The object of the symbol `at` of the unit's table, `width` bytes wide, relative
+    /// to the instruction.
+    pub fn rip_symbol(at: u32, width: u64) -> Self {
+        Operand::Rip(at, 0, size(width))
+    }
+
+    /// The `width` bytes at `displacement` past the symbol `at` of the unit's symbol
+    /// table, relative to the instruction.
+    pub fn rip_symbol_at(at: u32, displacement: i64, width: u64) -> Self {
+        Operand::Rip(at, displacement, size(width))
+    }
+
     /// The `width` bytes at `displacement` from the instruction pointer: a label of the
     /// unit's data, which the caller names.
     pub fn rip(displacement: i64, width: u64) -> Self {
@@ -108,6 +124,7 @@ fn width(operand: &Operand) -> Size {
     match operand {
         Operand::Direct(Encoded::Gp(_, size)) => *size,
         Operand::Direct(Encoded::Mem(mem)) => mem.size,
+        Operand::Rip(_, _, size) => *size,
         _ => Size::Qword,
     }
 }
@@ -403,6 +420,11 @@ pub fn spelled(operand: &Operand, function: &str, symbol: Symbols<'_>) -> String
         Operand::Direct(Encoded::Mem(mem)) => address(mem),
         Operand::String(at) => format!(".LC{function}_{at}(%rip)"),
         Operand::Got(at) => format!("{}@GOTPCREL(%rip)", symbol(*at)),
+        Operand::Rip(at, displacement, _) => match displacement.cmp(&0) {
+            std::cmp::Ordering::Greater => format!("{}+{displacement}(%rip)", symbol(*at)),
+            std::cmp::Ordering::Less => format!("{}{displacement}(%rip)", symbol(*at)),
+            std::cmp::Ordering::Equal => format!("{}(%rip)", symbol(*at)),
+        },
     }
 }
 

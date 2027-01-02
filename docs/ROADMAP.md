@@ -384,6 +384,19 @@ every call by the System V AMD64 ABI. The IR is the optimizer's input (M7).
 - [ ] The resident mode.
 ## M7 — Optimizer tier and diagnostics
 
+- [x] The operands carry what the instructions read: frame, string and unit-defined
+      addresses folded into the loads and stores through them; a single-use load read
+      by its one reader from its place; integer constants as immediates, with the
+      immediate shift; a constant displacement folded into an address; instructions
+      nothing reads left unwritten (`hearth-emit`, ADR 0010's selection step).
+- [x] The lowering folds integer constants — operations, conversions and the
+      identities — leaving a division by zero, an overflowing quotient and a shift
+      past the width to the instructions (`hearth_abi::fold`). The corpus's text is
+      36,486 bytes against 63,548 before (GCC's `-O0`: 17,224).
+- [ ] The allocation gives an operation's result the register of its first operand
+      where the operand dies there, and the emitter computes in place: the moves
+      between registers, `movl %r9d, %r8d` before an `addl`, are the largest part of
+      the size left against GCC's `-O0`.
 - [ ] Peephole and inlining passes; source-mapped diagnostics with recovery.
 
 ## Real-world validation

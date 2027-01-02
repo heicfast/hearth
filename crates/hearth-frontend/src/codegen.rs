@@ -212,8 +212,15 @@ fn allocated(
                 .map(|found| hearth_emit::text::Symbol {
                     name: std::str::from_utf8(unit.text(hash)).unwrap_or(""),
                     function: found.kind == SymbolKind::Function,
+                    defined: found.definition,
                 })
-                .or_else(|| labels.get(&hash).map(|label| hearth_emit::text::Symbol { name: label, function: false }))
+                .or_else(|| {
+                    labels.get(&hash).map(|label| hearth_emit::text::Symbol {
+                        name: label,
+                        function: false,
+                        defined: true,
+                    })
+                })
         };
         let function = hearth_emit::text::Function {
             name,
@@ -254,11 +261,13 @@ pub fn allocated_object(
             function
                 .symbols
                 .iter()
-                .map(|name| hearth_emit::text::Symbol {
-                    name: name.as_str(),
-                    function: unit
-                        .symbol(hearth_abi::pp::expand::name_hash(name.as_bytes()))
-                        .is_some_and(|found| found.kind == SymbolKind::Function),
+                .map(|name| {
+                    let found = unit.symbol(hearth_abi::pp::expand::name_hash(name.as_bytes()));
+                    hearth_emit::text::Symbol {
+                        name: name.as_str(),
+                        function: found.is_some_and(|found| found.kind == SymbolKind::Function),
+                        defined: found.is_some_and(|found| found.definition),
+                    }
                 })
                 .collect()
         })

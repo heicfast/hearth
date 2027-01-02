@@ -18,7 +18,7 @@
 //! The labels of a function's statements and of its string constants are named in the
 //! function's own name space, so that the functions of a unit assemble together.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use hearth_abi::expr::{Binary, Unary};
 use hearth_abi::ir::{Ir, IrArg, IrAsm, NO_REG, Op, VReg};
@@ -45,11 +45,15 @@ pub enum Error {
     Undefined(VReg),
 }
 
-/// A symbol the IR names: its spelling and whether it is a function.
+/// A symbol the IR names: its spelling, whether it is a function, and whether the
+/// unit defines it — an object the unit defines is addressed relative to the
+/// instruction, as the code of an executable may, where another's is read from the
+/// global offset table.
 #[derive(Debug, Clone, Copy)]
 pub struct Symbol<'a> {
     pub name: &'a str,
     pub function: bool,
+    pub defined: bool,
 }
 
 /// The function to emit.
@@ -202,6 +206,25 @@ fn held_in_memory(ty: Type) -> bool {
 }
 
 /// The bytes an operand of the type takes: at most eight, a wider value being addressed.
+/// The bits of a constant of `width` bytes as the immediate an instruction of that
+/// width takes: thirty-two bits as they are, sixty-four sign-extended from thirty-two.
+fn immediate_of(bits: u64, width: u64) -> i64 {
+    match width {
+        4 => (bits & u32::MAX as u64) as i32 as i64,
+        _ => bits as i64,
+    }
+}
+
+/// Whether an instruction of `width` bytes takes the bits as an immediate: thirty-two
+/// bits always, sixty-four when a sign-extended thirty-two-bit immediate spells them.
+fn immediate_holds(bits: u64, width: u64) -> bool {
+    match width {
+        4 => true,
+        8 => bits <= i32::MAX as u64 || bits >= i32::MIN as i64 as u64,
+        _ => false,
+    }
+}
+
 fn width(ty: Type) -> u64 {
     if address_type(ty) { 8 } else { ty.size.max(1) }
 }
@@ -358,6 +381,37 @@ fn clobbered(name: &[u8]) -> Result<Option<u8>, Error> {
     Err(Error::Unsupported("an asm clobber the emitter has not"))
 }
 
+/// An address the emitter folds into the operands that read and write through it.
+/// The instructions that only compute a value: written for nothing when nothing
+/// reads the value.
+const PURE: &[Op] = &[
+    Op::Const,
+    Op::Local,
+    Op::Temp,
+    Op::Symbol,
+    Op::String,
+    Op::Bin,
+    Op::Fbin,
+    Op::Cmp,
+    Op::Un,
+    Op::Convert,
+    Op::Copy,
+];
+
+#[derive(Debug, Clone, Copy)]
+enum Folded {
+    /// A slot of the frame, by its offset from the frame pointer.
+    Frame(i64),
+    /// A string constant of the function, by number.
+    String(u32),
+    /// An object or a function the unit defines, by its index in the symbol table, and
+    /// the bytes past its start.
+    Symbol(u32, i64),
+    /// The bits of an integer constant and the width of its type: an operand of
+    /// every instruction that reads it, when its own width is read.
+    Immediate { bits: u64, width: u64 },
+}
+
 /// The emitter of one function: its decisions are records of instructions
 /// ([`Piece`]), which the text writer renders and the byte writer encodes.
 struct Emitter<'f, 'a> {
@@ -376,6 +430,14 @@ struct Emitter<'f, 'a> {
     live: Vec<Vec<VReg>>,
     /// The scopes whose stack pointer an emitted alloca saved.
     saved_scopes: HashSet<u64>,
+    /// The addresses folded into the operands that read and write through them, by the
+    /// register that would have held each.
+    folded: HashMap<VReg, Folded>,
+    /// The registers of the instructions that compute a value nothing reads: the
+    /// instructions are not written, as they have no effect besides.
+    dead: HashSet<VReg>,
+    /// The objects the unit defines, by the register holding each one's address.
+    objects: HashMap<VReg, Folded>,
     /// The number of the emitter's next label of its own.
     marks: u32,
     /// The bytes between the saved frame pointer and the frame's slots: the callee's
@@ -472,18 +534,15 @@ impl<'f, 'a> Emitter<'f, 'a> {
 
     /// The memory operand of the object or temporary the instruction at `at` names.
     fn frame_operand(&self, record: Ir, at: usize) -> Result<Operand, Error> {
-        let key = match record.op {
-            Op::Local => Key::Local(record.bits as u32),
-            Op::Temp => Key::Temp(at),
-            _ => return Err(Error::Unsupported("an operation without a frame slot")),
-        };
-        let slot = self.frame.slot(key).ok_or(Error::Unsupported("a value without a slot"))?;
-        Ok(Operand::at(reg::RBP, self.at(slot), 8))
+        Ok(Operand::at(reg::RBP, self.frame_offset(record, at)?, 8))
     }
 
     /// The operand an instruction reads the register's value through, `width` bytes
     /// wide: its register, or its slot.
     fn source(&self, register: VReg, width: u64) -> Result<Operand, Error> {
+        if let Some(folded) = self.folded_address(register, width) {
+            return Ok(folded);
+        }
         let place = self.place_of(register)?;
         if place.register == SPILLED {
             return self.spilled(place, width);
@@ -491,9 +550,28 @@ impl<'f, 'a> Emitter<'f, 'a> {
         Ok(Operand::register(place.register, width))
     }
 
+    /// The value of `register`, `wide` bytes wide, in a register: a folded value is
+    /// read into `scratch` first, where an instruction takes no memory operand — a
+    /// store into memory, a staging slot, the stack.
+    fn in_register(&mut self, register: VReg, wide: u64, scratch: u8) -> Result<Operand, Error> {
+        if !self.folded.contains_key(&register) {
+            return self.source(register, wide);
+        }
+        // A constant read wider than its type is read at its own width, which the
+        // move zero-extends, as a load of it would.
+        let own = width(self.type_of_register(register)?);
+        let read = if self.folded_address(register, wide).is_some() { wide } else { own };
+        let source = self.source(register, read)?;
+        self.push(inst::Op::Mov, [Operand::register(scratch, read), source]);
+        Ok(Operand::register(scratch, wide))
+    }
+
     /// The operand a floating instruction reads the register's value through, of a
     /// value `width` bytes wide.
     fn float_source(&self, register: VReg, width: u64) -> Result<Operand, Error> {
+        if let Some(folded) = self.folded_address(register, width) {
+            return Ok(folded);
+        }
         let place = self.place_of(register)?;
         if place.register == SPILLED {
             return self.spilled(place, width);
@@ -531,7 +609,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
     /// unless it is there.
     fn move_into(&mut self, register: VReg, to: u8, width: u64) -> Result<(), Error> {
         let place = self.place_of(register)?;
-        if place.register == to {
+        if place.register == to && !self.folded.contains_key(&register) {
             return Ok(());
         }
         let source = self.source(register, width)?;
@@ -542,7 +620,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
     /// Moves the floating register's value into the floating register `to`.
     fn move_float_into(&mut self, register: VReg, to: u8, width: u64) -> Result<(), Error> {
         let place = self.place_of(register)?;
-        if place.register == to {
+        if place.register == to && !self.folded.contains_key(&register) {
             return Ok(());
         }
         let source = self.float_source(register, width)?;
@@ -603,8 +681,254 @@ impl<'f, 'a> Emitter<'f, 'a> {
         self.define(register, Type::pointer(NO_TYPE), compute)
     }
 
+    /// The offset from the frame pointer of the slot the instruction at `at` names.
+    fn frame_offset(&self, record: Ir, at: usize) -> Result<i64, Error> {
+        let key = match record.op {
+            Op::Local => Key::Local(record.bits as u32),
+            Op::Temp => Key::Temp(at),
+            _ => return Err(Error::Unsupported("an operation without a frame slot")),
+        };
+        let slot = self.frame.slot(key).ok_or(Error::Unsupported("a value without a slot"))?;
+        Ok(self.at(slot))
+    }
+
+    /// Finds the addresses every reader reads through: the address of a slot of the
+    /// frame, of a string constant or of a symbol the unit defines, which no reader
+    /// takes as a value. Such an address is written into each operand that reads or
+    /// writes through it, and the instruction that would compute it is not written:
+    /// `movl -8(%rbp), %eax` for `leaq -8(%rbp), %r9` and `movl (%r9), %eax`.
+    fn fold(&mut self) -> Result<(), Error> {
+        let records = self.function.ir;
+        let mut taken: HashSet<VReg> = HashSet::new();
+        let (mut uses, mut stored) = (HashMap::<VReg, usize>::new(), HashSet::<VReg>::new());
+        let mut addresses: HashSet<VReg> = HashSet::new();
+        let mut frames: HashMap<VReg, i64> = HashMap::new();
+        // The copies, by the register each defines: a value moved from another, as an
+        // array's address is when the array decays to a pointer.
+        let mut copies: HashMap<VReg, VReg> = HashMap::new();
+        let mut read_all: Vec<Vec<VReg>> = Vec::with_capacity(records.len());
+        for &record in records {
+            let (reads, _) = regalloc::operands(record, records, self.function.args, self.function.asm, self.type_of)
+                .map_err(|error| match error {
+                regalloc::Error::Undefined(register) => Error::Undefined(register),
+                regalloc::Error::Unsupported(_) => Error::Unsupported("a value the allocation refuses"),
+            })?;
+            read_all.push(reads.to_vec());
+            if record.op == Op::Copy {
+                copies.insert(record.a, record.b);
+            }
+            for register in reads {
+                let through = matches!(record.op, Op::Load | Op::Store) && record.b == register;
+                if !through {
+                    taken.insert(register);
+                }
+                if through {
+                    addresses.insert(register);
+                } else {
+                    *uses.entry(register).or_default() += 1;
+                }
+                if record.op == Op::Store && record.a == register {
+                    stored.insert(register);
+                }
+            }
+        }
+        for (at, &record) in records.iter().enumerate() {
+            if record.a == NO_REG {
+                continue;
+            }
+            match record.op {
+                Op::Local if (self.type_of)(record.ty).size != hearth_abi::types::VARIABLE_SIZE => {
+                    let offset = self.frame_offset(record, at)?;
+                    frames.insert(record.a, offset);
+                    if !taken.contains(&record.a) {
+                        self.folded.insert(record.a, Folded::Frame(offset));
+                    }
+                }
+                Op::Temp => {
+                    let offset = self.frame_offset(record, at)?;
+                    frames.insert(record.a, offset);
+                    if !taken.contains(&record.a) {
+                        self.folded.insert(record.a, Folded::Frame(offset));
+                    }
+                }
+                Op::String if !taken.contains(&record.a) => {
+                    self.folded.insert(record.a, Folded::String(record.bits as u32));
+                }
+                Op::Symbol if !taken.contains(&record.a) => {
+                    let symbol = self.symbol_of(record.bits)?;
+                    if symbol.defined && !UNADDRESSED.contains(&symbol.name) {
+                        let index = self.symbol(symbol.name);
+                        self.folded.insert(record.a, Folded::Symbol(index, 0));
+                    }
+                }
+                _ => {}
+            }
+        }
+        // A value loaded through a folded address, which one instruction reads as a
+        // value and none as an address, and no store carries from memory to memory,
+        // is read by that instruction from its place: `addl -12(%rbp), %eax` for
+        // `movl -12(%rbp), %r9d` and `addl %r9d, %eax`.
+        for &record in records {
+            if record.op != Op::Load
+                || uses.get(&record.a).copied() != Some(1)
+                || addresses.contains(&record.a)
+                || stored.contains(&record.a)
+            {
+                continue;
+            }
+            if let Some(folded) = self.folded.get(&record.b).copied() {
+                self.folded.insert(record.a, folded);
+            }
+        }
+        // An integer constant is the immediate of every instruction that reads it,
+        // unless one of them reads it as an address.
+        for &record in records {
+            if record.op != Op::Const || addresses.contains(&record.a) {
+                continue;
+            }
+            let ty = (self.type_of)(record.ty);
+            if floating_type(ty) {
+                continue;
+            }
+            if immediate_holds(record.bits, width(ty)) {
+                self.folded.insert(record.a, Folded::Immediate { bits: record.bits, width: width(ty) });
+            }
+        }
+        // The objects the unit defines, by the register holding each one's address.
+        for &record in records {
+            if record.op == Op::Symbol {
+                let symbol = self.symbol_of(record.bits)?;
+                if symbol.defined && !UNADDRESSED.contains(&symbol.name) {
+                    let index = self.symbol(symbol.name);
+                    self.objects.insert(record.a, Folded::Symbol(index, 0));
+                }
+            }
+        }
+        // An address and a constant displacement, summed or subtracted, are the
+        // address at the displacement, when nothing reads the result as a value:
+        // `movl -16(%rbp), %eax` for `leaq -20(%rbp), %r9` and `addq $4, %r9`. The
+        // address is read as a value by the sum, whose record goes unwritten with
+        // the address's own.
+        for &record in records {
+            if record.op != Op::Bin || taken.contains(&record.a) {
+                continue;
+            }
+            let address = |register: VReg| {
+                // Through the copies of the value, to where it comes from.
+                let mut register = register;
+                while let Some(&from) = copies.get(&register) {
+                    register = from;
+                }
+                self.folded
+                    .get(&register)
+                    .copied()
+                    .or_else(|| frames.get(&register).map(|offset| Folded::Frame(*offset)))
+                    .or_else(|| self.objects.get(&register).copied())
+            };
+            let constant = |folded: Option<Folded>| match folded {
+                Some(Folded::Immediate { bits, width: 8 }) => Some(bits as i64),
+                _ => None,
+            };
+            let (left, right) = (address(record.b), address(record.c));
+            let summed = |at: i64, by: i64| Folded::Frame(at + by);
+            let combined = match (record.operation(), left, right) {
+                (Some(Binary::Add), Some(Folded::Frame(at)), found) => constant(found).map(|by| summed(at, by)),
+                (Some(Binary::Add), found, Some(Folded::Frame(at))) => constant(found).map(|by| summed(at, by)),
+                (Some(Binary::Add), Some(Folded::Symbol(at, past)), found) => {
+                    constant(found).map(|by| Folded::Symbol(at, past + by))
+                }
+                (Some(Binary::Add), found, Some(Folded::Symbol(at, past))) => {
+                    constant(found).map(|by| Folded::Symbol(at, past + by))
+                }
+                (Some(Binary::Sub), Some(Folded::Frame(at)), found) => constant(found).map(|by| Folded::Frame(at - by)),
+                (Some(Binary::Sub), Some(Folded::Symbol(at, past)), found) => {
+                    constant(found).map(|by| Folded::Symbol(at, past - by))
+                }
+                _ => None,
+            };
+            if let Some(folded) = combined {
+                self.folded.insert(record.a, folded);
+            }
+        }
+        // An instruction that only computes a value, which no instruction that is
+        // written reads, is not written: the constants an operation folded away, the
+        // address a displacement absorbed. As an instruction left unwritten reads
+        // nothing, the instructions that fed it may be left unwritten too, until no
+        // more go.
+        let reads: Vec<Vec<VReg>> = read_all;
+        loop {
+            let mut unwritten = 0;
+            for &record in records {
+                if !PURE.contains(&record.op) || self.unwritten(record) {
+                    continue;
+                }
+                let read = records
+                    .iter()
+                    .enumerate()
+                    .any(|(other, &reader)| !self.unwritten(reader) && reads[other].contains(&record.a));
+                if !read {
+                    self.dead.insert(record.a);
+                    unwritten += 1;
+                }
+            }
+            if unwritten == 0 {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the instruction defining `register` is not written: its result is
+    /// folded into the instructions reading it, or nothing reads it.
+    fn unwritten(&self, record: Ir) -> bool {
+        // Only a record whose `a` is the register it defines can be unwritten: an
+        // `asm` record's `a` indexes its operands.
+        let defines = PURE.contains(&record.op) || record.op == Op::Load;
+        defines && (self.folded.contains_key(&record.a) || self.dead.contains(&record.a))
+    }
+
+    /// The operand of `width` bytes at the address the register `register` holds,
+    /// when that address is folded; none when the register is the address.
+    fn folded_address(&self, register: VReg, width: u64) -> Option<Operand> {
+        match self.folded.get(&register)? {
+            Folded::Frame(offset) => Some(Operand::at(reg::RBP, *offset, width)),
+            Folded::String(at) => Some(Operand::String(*at)),
+            Folded::Symbol(at, displacement) => Some(Operand::rip_symbol_at(*at, *displacement, width)),
+            Folded::Immediate { bits, width: own } => {
+                // Narrower as the reading instruction is narrow; a wider read would
+                // extend the bits as no immediate does.
+                (width <= *own).then(|| Operand::immediate(immediate_of(*bits, *own)))
+            }
+        }
+    }
+
+    /// The immediate of the constant `register`, of the type `width` bytes wide, when
+    /// the instruction reading it may take it directly.
+    fn immediate(&self, register: VReg, width: u64) -> Option<i64> {
+        match self.folded.get(&register)? {
+            Folded::Immediate { bits, width: own } if width <= *own => Some(immediate_of(*bits, *own)),
+            _ => None,
+        }
+    }
+
+    /// Whether the folded operand of `register` is an immediate, which no instruction
+    /// that extends a value or divides takes.
+    fn is_immediate(&self, register: VReg) -> bool {
+        matches!(self.folded.get(&register), Some(Folded::Immediate { .. }))
+    }
+
+    /// The value of `register` as an operand that is not an immediate: an immediate
+    /// is read into `scratch` first.
+    fn not_immediate(&mut self, register: VReg, width: u64, scratch: u8) -> Result<Operand, Error> {
+        if !self.is_immediate(register) {
+            return self.source(register, width);
+        }
+        self.in_register(register, width, scratch)
+    }
+
     /// Emits the function.
     fn run(&mut self) -> Result<(), Error> {
+        self.fold()?;
         let function = (self.type_of)(self.function.ty);
         let returns = (self.type_of)(function.target);
         let memory_return =
@@ -833,7 +1157,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
             self.push(inst::Op::MoveF(inst::precision(w)), [Operand::float(FLOAT_RETURNS[0]), source]);
             return Ok(());
         }
-        let source = self.source(value, w)?;
+        let source = self.not_immediate(value, w, regalloc::SCRATCH[0])?;
         if w == 8 || !signed(returns) && w == 4 {
             self.push(inst::Op::Mov, [Operand::register(RETURNS[0], w), source]);
         } else {
@@ -865,8 +1189,13 @@ impl<'f, 'a> Emitter<'f, 'a> {
 
     /// The instruction at `at`.
     fn instruction(&mut self, record: Ir, at: usize) -> Result<(), Error> {
+        if self.dead.contains(&record.a) {
+            return Ok(());
+        }
         match record.op {
             Op::Label => {}
+            Op::Bin if self.folded.contains_key(&record.a) => {}
+            Op::Const if self.folded.contains_key(&record.a) => {}
             Op::Const => {
                 let ty = (self.type_of)(record.ty);
                 let (bits, w) = (record.bits, width(ty));
@@ -920,6 +1249,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
                 let taken = taken.a;
                 self.define_address(record.a, |this, to| this.move_into(taken, to, 8))?;
             }
+            Op::Local | Op::Temp if self.folded.contains_key(&record.a) => {}
             Op::Local | Op::Temp => {
                 let operand = self.frame_operand(record, at)?;
                 self.define_address(record.a, |this, to| {
@@ -927,9 +1257,10 @@ impl<'f, 'a> Emitter<'f, 'a> {
                     Ok(())
                 })?;
             }
+            Op::Symbol if self.folded.contains_key(&record.a) => {}
             Op::Symbol => {
-                let symbol = self.symbol_of(record.bits)?.name;
-                if UNADDRESSED.contains(&symbol) {
+                let symbol = self.symbol_of(record.bits)?;
+                if UNADDRESSED.contains(&symbol.name) {
                     // The ABI's own functions have no address; the call that reads the
                     // register gives the statement its code.
                     return self.define_address(record.a, |this, to| {
@@ -938,21 +1269,28 @@ impl<'f, 'a> Emitter<'f, 'a> {
                         Ok(())
                     });
                 }
-                // Through the global offset table, which the linker turns back into a
-                // plain address where the unit defines the symbol: a position-independent
-                // object may address no other way an external function.
-                let index = self.symbol(symbol);
+                // A symbol the unit defines is addressed relative to the instruction,
+                // as the code of an executable may; another is read from the global
+                // offset table, a position-independent object's only way to it.
+                let index = self.symbol(symbol.name);
+                let operand = if symbol.defined { Operand::rip_symbol(index, 8) } else { Operand::Got(index) };
                 self.define_address(record.a, |this, to| {
-                    this.push(inst::Op::Mov, [Operand::register(to, 8), Operand::Got(index)]);
+                    if symbol.defined {
+                        this.push(inst::Op::Lea, [Operand::register(to, 8), operand]);
+                    } else {
+                        this.push(inst::Op::Mov, [Operand::register(to, 8), operand]);
+                    }
                     Ok(())
                 })?;
             }
+            Op::String if self.folded.contains_key(&record.a) => {}
             Op::String => {
                 self.define_address(record.a, |this, to| {
                     this.push(inst::Op::Lea, [Operand::register(to, 8), Operand::String(record.bits as u32)]);
                     Ok(())
                 })?;
             }
+            Op::Load if self.folded.contains_key(&record.a) => {}
             Op::Load => {
                 let ty = (self.type_of)(record.ty);
                 let from = record.b;
@@ -982,7 +1320,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
             Op::Reinterpret => self.reinterpret(record)?,
             Op::Br => {
                 let w = width(self.type_of_register(record.a)?);
-                let source = self.source(record.a, w)?;
+                let source = self.not_immediate(record.a, w, regalloc::SCRATCH[0])?;
                 self.push(inst::Op::Cmp, [source, Operand::immediate(0)]);
                 self.code.push(Piece::Instruction(Inst::to(
                     inst::Op::Jcc(Cond::Zero),
@@ -1039,19 +1377,19 @@ impl<'f, 'a> Emitter<'f, 'a> {
     /// the register `to`, extended as the type reads it. An address kept in a slot is
     /// read into a scratch first: the assembler takes no address within an address.
     fn load(&mut self, from: VReg, to: u8, ty: Type) -> Result<(), Error> {
-        let base = self.base(from, regalloc::SCRATCH[0])?;
         let w = width(ty);
+        let address = match self.folded_address(from, w) {
+            Some(folded) => folded,
+            None => Operand::at(self.base(from, regalloc::SCRATCH[0])?, 0, w),
+        };
         if floating_type(ty) {
-            self.push(inst::Op::MoveF(inst::precision(w)), [Operand::float(to), Operand::at(base, 0, w)]);
+            self.push(inst::Op::MoveF(inst::precision(w)), [Operand::float(to), address]);
         } else if address_type(ty) || w == 8 {
-            self.push(inst::Op::Mov, [Operand::register(to, 8), Operand::at(base, 0, 8)]);
+            self.push(inst::Op::Mov, [Operand::register(to, 8), address]);
         } else if w == 4 {
-            self.push(inst::Op::Mov, [Operand::register(to, 4), Operand::at(base, 0, 4)]);
+            self.push(inst::Op::Mov, [Operand::register(to, 4), address]);
         } else {
-            self.push(
-                if signed(ty) { inst::Op::Movsx } else { inst::Op::Movzx },
-                [Operand::register(to, 8), Operand::at(base, 0, w)],
-            );
+            self.push(if signed(ty) { inst::Op::Movsx } else { inst::Op::Movzx }, [Operand::register(to, 8), address]);
         }
         Ok(())
     }
@@ -1060,8 +1398,10 @@ impl<'f, 'a> Emitter<'f, 'a> {
     /// `address` holds.
     fn store(&mut self, value: VReg, address: VReg, ty: Type) -> Result<(), Error> {
         let w = width(ty);
-        let target = self.base(address, regalloc::SCRATCH[0])?;
-        let target = Operand::at(target, 0, w);
+        let target = match self.folded_address(address, w) {
+            Some(folded) => folded,
+            None => Operand::at(self.base(address, regalloc::SCRATCH[0])?, 0, w),
+        };
         if floating_type(ty) {
             let place = self.place_of(value)?;
             let source = if place.register == SPILLED {
@@ -1097,9 +1437,17 @@ impl<'f, 'a> Emitter<'f, 'a> {
                 self.define(record.a, ty, |this, to| {
                     let to = if bound { regalloc::SCRATCH[1] } else { to };
                     this.move_into(from, to, w)?;
-                    if count_at.register != reg::RCX {
-                        this.move_into(count, reg::RCX, count_w)?;
-                    }
+                    // A constant count is the instruction's immediate; otherwise the
+                    // count is in `%rcx`, moved there unless its register already is.
+                    let count_operand = match this.immediate(count, count_w) {
+                        Some(value) => Operand::immediate(value),
+                        None => {
+                            if count_at.register != reg::RCX || this.folded.contains_key(&count) {
+                                this.move_into(count, reg::RCX, count_w)?;
+                            }
+                            Operand::register(reg::RCX, 1)
+                        }
+                    };
                     let name = Operand::register(to, w);
                     this.push(
                         match op {
@@ -1107,7 +1455,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
                             Binary::Shr if signed => inst::Op::Sar,
                             _ => inst::Op::Shr,
                         },
-                        [name, Operand::register(reg::RCX, 1)],
+                        [name, count_operand],
                     );
                     if bound {
                         this.push(inst::Op::Mov, [Operand::register(reg::RCX, w), name]);
@@ -1149,7 +1497,7 @@ impl<'f, 'a> Emitter<'f, 'a> {
             self.push(inst::Op::Mov, [scratch, from]);
             from = scratch;
         }
-        let mut by = self.source(record.c, w)?;
+        let mut by = self.not_immediate(record.c, w, regalloc::SCRATCH[1])?;
         if changes(self.place_of(record.c)?) {
             let scratch = Operand::register(regalloc::SCRATCH[1], w);
             self.push(inst::Op::Mov, [scratch, by]);
@@ -1651,13 +1999,13 @@ impl<'f, 'a> Emitter<'f, 'a> {
                     );
                 }
             } else if floating_type(*ty) {
-                let source = self.float_source(*value, width(*ty))?;
+                let source = self.in_register(*value, width(*ty), reg::R10)?;
                 self.push(
                     inst::Op::MoveF(inst::precision(width(*ty))),
                     [Operand::at(reg::RSP, *at as i64, width(*ty)), source],
                 );
             } else {
-                let source = self.source(*value, width(*ty))?;
+                let source = self.in_register(*value, width(*ty), reg::R10)?;
                 self.push(inst::Op::Mov, [Operand::at(reg::RSP, *at as i64, width(*ty)), source]);
             }
         }
@@ -1689,20 +2037,21 @@ impl<'f, 'a> Emitter<'f, 'a> {
             if !in_registers {
                 continue;
             }
+            // A folded value is read from its place when its register is filled, so
+            // no other argument's load can clobber it.
+            if self.folded.contains_key(value) {
+                continue;
+            }
             let place = self.place_of(*value)?;
             if place.register != SPILLED && targets.iter().any(|(.., register)| *register == place.register) {
-                let source = if reg::is_floating(place.register) {
-                    self.float_source(*value, 8)?
-                } else {
-                    self.source(*value, 8)?
-                };
+                let source = self.in_register(*value, 8, reg::R11)?;
                 self.push(inst::Op::Mov, [Operand::at(reg::RBP, self.at(staging) + 8 * index as i64, 8), source]);
                 staged[index] = true;
             }
         }
         let hidden = self.at(staging) + staging.size as i64 - 8;
         if memory_return {
-            let pointer = self.source(record.a, 8)?;
+            let pointer = self.in_register(record.a, 8, reg::R11)?;
             self.push(inst::Op::Mov, [Operand::at(reg::RBP, hidden, 8), pointer]);
         }
         for (index, eightbyte, size, register) in targets {
@@ -2254,6 +2603,9 @@ pub fn pieces(
             regalloc::Error::Unsupported(_) => Error::Unsupported("a value the allocation refuses"),
         })?,
         saved_scopes: HashSet::new(),
+        folded: HashMap::new(),
+        dead: HashSet::new(),
+        objects: HashMap::new(),
         marks: 0,
         shift,
     };

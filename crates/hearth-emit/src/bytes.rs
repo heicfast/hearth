@@ -44,7 +44,8 @@ pub enum Relocation {
     Plt32,
     /// `G + GOT + A - P`: the symbol's address read from the global offset table.
     GotPcRel,
-    /// `S + A - P`: the distance to a string constant of the function.
+    /// `S + A - P`: the distance to a string constant of the function, or to an object
+    /// the unit defines.
     Pc32,
 }
 
@@ -181,12 +182,13 @@ pub fn encode(pieces: &[Piece]) -> Result<Code, Error> {
                     }
                 } else {
                     for fixup in instruction.fixups {
-                        let (relocation, target) = match (fixup.kind, inst.symbol, operand_target(inst)) {
-                            (FixupKind::Rel32, Some(symbol), _) => (Relocation::Plt32, Target::Symbol(symbol)),
+                        let (relocation, target, displacement) = match (fixup.kind, inst.symbol, operand_target(inst)) {
+                            (FixupKind::Rel32, Some(symbol), _) => (Relocation::Plt32, Target::Symbol(symbol), 0),
                             (FixupKind::PcRel32, _, Some(named)) => named,
                             _ => return Err(Error::Operand("a field naming an address the records do not name")),
                         };
-                        code.fixups.push(Fixup { at: start + fixup.at, relocation, target, addend: -4 });
+                        // The field is read from the instruction's end: four bytes on.
+                        code.fixups.push(Fixup { at: start + fixup.at, relocation, target, addend: displacement - 4 });
                     }
                 }
                 code.bytes.extend_from_slice(&instruction.bytes);
@@ -210,10 +212,11 @@ fn encoded_len(inst: &Inst) -> usize {
 }
 
 /// The relocation and the target an operand of `inst` names, when one does.
-fn operand_target(inst: &Inst) -> Option<(Relocation, Target)> {
+fn operand_target(inst: &Inst) -> Option<(Relocation, Target, i64)> {
     inst.operands.iter().find_map(|operand| match operand {
-        Operand::Got(at) => Some((Relocation::GotPcRel, Target::Symbol(*at))),
-        Operand::String(at) => Some((Relocation::Pc32, Target::String(*at))),
+        Operand::Got(at) => Some((Relocation::GotPcRel, Target::Symbol(*at), 0)),
+        Operand::Rip(at, displacement, _) => Some((Relocation::Pc32, Target::Symbol(*at), *displacement)),
+        Operand::String(at) => Some((Relocation::Pc32, Target::String(*at), 0)),
         Operand::Direct(_) => None,
     })
 }
@@ -224,6 +227,7 @@ fn operand_target(inst: &Inst) -> Option<(Relocation, Target)> {
 fn encoded(operand: &Operand) -> Encoded {
     match operand {
         Operand::Direct(found) => *found,
+        Operand::Rip(_, _, size) => Encoded::Mem(Mem::rip(0, *size)),
         Operand::String(_) | Operand::Got(_) => Encoded::Mem(Mem::rip(0, Size::Qword)),
     }
 }
@@ -275,7 +279,11 @@ fn encode_one(inst: &Inst) -> Result<Instruction, Error> {
         Op::Lea => x86::lea(gp(&operands[0])?.0, &memory(&operands[1])?.address),
         Op::Neg => x86::neg(&a()),
         Op::Not => x86::not(&a()),
-        Op::Imul => x86::imul(&a(), &b()),
+        // The immediate form multiplies the destination itself: `imull $2, %edx`.
+        Op::Imul => match b() {
+            Encoded::Imm(value) => x86::imul_imm(&a(), &a(), value),
+            _ => x86::imul(&a(), &b()),
+        },
         Op::Idiv => x86::idiv(&a()),
         Op::Div => x86::div(&a()),
         Op::Shl | Op::Shr | Op::Sar => {

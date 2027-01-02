@@ -421,11 +421,13 @@ fn emitted(source: &'static str) -> Compiled {
                 .map(|found| Symbol {
                     name: std::str::from_utf8(unit.text(hash)).unwrap_or("").to_string().leak(),
                     function: found.kind == SymbolKind::Function,
+                    defined: found.definition,
                 })
                 .or_else(|| {
                     block.iter().find(|object| object.name == hash).map(|object| Symbol {
                         name: object.label.as_deref().unwrap_or("").to_string().leak(),
                         function: false,
+                        defined: true,
                     })
                 })
         };
@@ -460,11 +462,13 @@ fn emitted(source: &'static str) -> Compiled {
 fn function_symbols<'a>(unit: &Unit<'_>, names: &'a [String]) -> Vec<Symbol<'a>> {
     names
         .iter()
-        .map(|name| Symbol {
-            name: name.as_str(),
-            function: unit
-                .symbol(hearth_abi::pp::expand::name_hash(name.as_bytes()))
-                .is_some_and(|found| found.kind == SymbolKind::Function),
+        .map(|name| {
+            let found = unit.symbol(hearth_abi::pp::expand::name_hash(name.as_bytes()));
+            Symbol {
+                name: name.as_str(),
+                function: found.is_some_and(|found| found.kind == SymbolKind::Function),
+                defined: found.is_some_and(|found| found.definition),
+            }
         })
         .collect()
 }
@@ -499,6 +503,26 @@ fn program(source: &str, call: &str) -> String {
     )
 }
 
+/// Runs the program `binary`, ending it when it has not returned in ten seconds:
+/// a program the compiler got wrong may loop, and the suite must go on.
+fn run(binary: &std::path::Path) -> std::process::Output {
+    let mut child = Command::new(binary).spawn().unwrap();
+    let started = std::time::Instant::now();
+    loop {
+        if child.try_wait().unwrap().is_some() {
+            return child.wait_with_output().unwrap();
+        }
+        if started.elapsed() > std::time::Duration::from_secs(10) {
+            let _ = child.kill();
+            let mut output = child.wait_with_output().unwrap();
+            output.stderr = format!("{}: the program did not end in ten seconds", binary.display()).into_bytes();
+            output.status = Command::new("false").output().unwrap().status;
+            return output;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
 /// Compiles the program `source` with GCC, runs it.
 fn gcc_output(program: &str) -> String {
     let dir = directory("gcc");
@@ -512,7 +536,7 @@ fn gcc_output(program: &str) -> String {
         .output()
         .unwrap();
     assert!(compiled.status.success(), "{}", String::from_utf8_lossy(&compiled.stderr));
-    let run = Command::new(&binary).output().unwrap();
+    let run = run(&binary);
     let output = String::from_utf8_lossy(&run.stdout).into_owned();
     std::fs::remove_dir_all(&dir).unwrap();
     output
@@ -526,7 +550,7 @@ fn hearth_output(text: &str, program: &str) -> String {
     let binary = dir.join("unit");
     let compiled = Command::new("gcc").args(["-o"]).arg(&binary).arg(dir.join("unit.s")).output().unwrap();
     assert!(compiled.status.success(), "{program}\n{}", String::from_utf8_lossy(&compiled.stderr));
-    let run = Command::new(&binary).output().unwrap();
+    let run = run(&binary);
     assert!(run.status.success(), "{program}\n{}", String::from_utf8_lossy(&run.stderr));
     let output = String::from_utf8_lossy(&run.stdout).into_owned();
     std::fs::remove_dir_all(&dir).unwrap();
@@ -663,7 +687,7 @@ fn object_output(bytes: &[u8], program: &str) -> String {
         String::from_utf8_lossy(&linked.stdout),
         String::from_utf8_lossy(&linked.stderr)
     );
-    let run = Command::new(&binary).output().unwrap();
+    let run = run(&binary);
     assert!(run.status.success(), "{program}\n{}", String::from_utf8_lossy(&run.stderr));
     let output = String::from_utf8_lossy(&run.stdout).into_owned();
     std::fs::remove_dir_all(&dir).unwrap();
