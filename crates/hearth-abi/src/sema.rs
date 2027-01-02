@@ -25,7 +25,7 @@
 use crate::TokenKind;
 use crate::bind::{self, BindErrorKind, Scope, SymbolKind, Tables, unqualified};
 use crate::body::{self, ForInit, Stmt};
-use crate::declare::{self, Declaration, NO_NAME, NO_NODE, Span};
+use crate::declare::{self, Declaration, Initializer, NO_NAME, NO_NODE, Span};
 use crate::expr::{self, Arg, Args, Binary, Convert, Expr, NO_ARG, Unary, Value};
 use core::cmp::Ordering;
 
@@ -1160,7 +1160,17 @@ fn expression_inner<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, at: 
             }
             put(pass, tables, from, TypeKind::ULong as TypeId, false, parsed)
         }
-        Expr::Compound(..) => Err(pass.error(SemaErrorKind::Unsupported("a compound literal"), at)),
+        Expr::Compound(specs, declarator, list) => {
+            // An unnamed object of the type the records name, initialized as a declared
+            // one is: its items are typed as an initializer's, and it is an lvalue.
+            let record = Initializer { span: list, braced: true };
+            let ty = bind::literal_type(tables, specs, declarator, record)
+                .map_err(|found| pass.error(SemaErrorKind::Declaration(found.kind), found.at))?;
+            let which = tables.len(declare::Table::Initializers);
+            tables.push_initializer(record).map_err(|_| pass.error(SemaErrorKind::OutOfStorage, at))?;
+            initializer(pass, tables, which, ty)?;
+            put(pass, tables, from, ty, true, parsed)
+        }
         Expr::StmtExpr(span) => {
             let compound =
                 tables.read_block(span).map_err(|found| pass.error(SemaErrorKind::Statement(found.kind), found.at))?;

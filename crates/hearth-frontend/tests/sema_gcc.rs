@@ -532,6 +532,27 @@ fn gcc_agrees_with_the_types_of_a_body() {
 }
 
 #[test]
+fn gcc_agrees_with_the_types_of_compound_literals() {
+    let source = "struct S { int x; char b; };\n\
+                  union U { int i; char c[4]; };\n\
+                  int g(int *a, int n);\n\
+                  int f(int n) {\n\
+                  int s = 0; int *p = &(int){5}; s += *p; s += (int){3};\n\
+                  struct S t = (struct S){1, 2}; s += t.x + t.b; s += (struct S){.b = 3}.b;\n\
+                  union U u = (union U){.c = {1}}; s += u.c[0]; s += (union U){.i = 7}.i;\n\
+                  g((int[]){1, 2, 3}, 3); s += (int[]){4, 5}[1]; s += sizeof((int[]){1, 2});\n\
+                  s += (int){1} + (int){2}; s += *(int *)&(int){9}; s += ((struct S){6, 7}).x;\n\
+                  const int *q = &(const int){8}; s += *q;\n\
+                  return s;\n\
+                  }\n";
+    let errors = judged(source);
+    for (which, error) in &errors {
+        eprintln!("declaration {which}: {error}");
+    }
+    assert!(errors.is_empty(), "{} bodies GCC disagreed with", errors.len());
+}
+
+#[test]
 fn gcc_agrees_with_the_types_of_statements() {
     let source = "extern int printf(const char *, ...);\n\
                   struct S { int x; };\n\

@@ -390,6 +390,27 @@ pub fn named_type<T: Tables>(tables: &mut T, specs: u32, declarator: u32) -> Opt
     resolve_declarator(tables, declarator, base, Role::TypeName).ok()
 }
 
+/// The type of a compound literal: the type its records name, resolved as a defined
+/// object's is, with an array of unknown size completed by the initializer `init` as
+/// an object's initializer completes it.
+pub fn literal_type<T: Tables>(
+    tables: &mut T,
+    specs: u32,
+    declarator: u32,
+    init: declare::Initializer,
+) -> Resolved<TypeId> {
+    let base = resolve_specifiers(tables, specs)?;
+    let mut ty = resolve_declarator(tables, declarator, base, Role::Object { external: false })?;
+    let declared = tables.ty(ty);
+    if declared.kind == TypeKind::Array && declared.count == INCOMPLETE {
+        let element = tables.ty(declared.target);
+        let count = crate::init::element_count(tables, declared.target, init)
+            .map_err(|found| Fault { kind: BindErrorKind::Initializer(found.kind), at: found.at })?;
+        ty = add(tables, Type::array(declared.target, count, element.size, element.align), init.span.start)?;
+    }
+    Ok(ty)
+}
+
 /// Binds the declaration `which` of the unit with the names the declarations before
 /// it bound, and binds its own. Each declarator's type is given to `declared` as it
 /// resolves; the declarators after one that fails are given none.

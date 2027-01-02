@@ -696,7 +696,8 @@ impl<'c, C: Context> ExprParser<'c, C> {
             self.close(TokenKind::RParen)?;
             if self.here() == TokenKind::LBrace {
                 let initializer = self.group(TokenKind::LBrace, TokenKind::RBrace)?;
-                return self.put(start, Expr::Compound(specs, declarator, initializer));
+                let literal = self.put(start, Expr::Compound(specs, declarator, initializer))?;
+                return self.postfix_on(start, literal);
             }
             let operand = self.cast()?;
             return self.put(start, Expr::Cast(specs, declarator, operand));
@@ -739,7 +740,13 @@ impl<'c, C: Context> ExprParser<'c, C> {
 
     fn postfix(&mut self) -> Parsed<u32> {
         let start = self.at;
-        let mut operand = self.primary()?;
+        let operand = self.primary()?;
+        self.postfix_on(start, operand)
+    }
+
+    /// The postfix operators after the operand: a call, an index, a member, `++`
+    /// and `--`, as many as follow. A compound literal takes them too.
+    fn postfix_on(&mut self, start: u32, mut operand: u32) -> Parsed<u32> {
         loop {
             match self.here() {
                 TokenKind::LParen => {

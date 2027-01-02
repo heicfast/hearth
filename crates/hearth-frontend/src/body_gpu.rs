@@ -850,7 +850,11 @@ impl Base {
                 self.index(Records::Declarators, declarator),
                 designator,
             ),
-            Expr::Compound(first, last, tokens) => Expr::Compound(self.stmt(first), self.stmt(last), tokens),
+            Expr::Compound(specs, declarator, list) => Expr::Compound(
+                self.index(Records::Specifiers, specs),
+                self.index(Records::Declarators, declarator),
+                list,
+            ),
             Expr::VaArg(ap, specs, declarator) => {
                 Expr::VaArg(ap, self.index(Records::Specifiers, specs), self.index(Records::Declarators, declarator))
             }
@@ -966,7 +970,11 @@ impl Base {
             ),
             Expr::SizeofExpr(operand) => Expr::SizeofExpr(self.expr(operand)),
             Expr::AlignofExpr(operand) => Expr::AlignofExpr(self.expr(operand)),
-            Expr::Compound(first, last, tokens) => Expr::Compound(self.stmt(first), self.stmt(last), tokens),
+            Expr::Compound(specs, declarator, list) => Expr::Compound(
+                self.index(Records::Specifiers, specs),
+                self.index(Records::Declarators, declarator),
+                list,
+            ),
             Expr::VaArg(ap, specs, declarator) => Expr::VaArg(
                 self.expr(ap),
                 self.index(Records::Specifiers, specs),

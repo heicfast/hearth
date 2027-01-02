@@ -251,6 +251,7 @@ fn the_device_types_the_bodies_as_the_host_does() {
            int (*fp)(int) = side; n = fp(n) + (*fp)(n);\n\
            n += ({ int t = n * 2; t + 1; });\n\
            n += __builtin_offsetof(struct S, t.x) + __builtin_expect(n > 0, 1);\n\
+           n += (int){n} + (struct S){.a = 2}.a + *(int *)&(int){7} + (int[]){3, 4}[1] + sizeof((int[]){1, 2});\n\
            n = (int)(long)&local + (int)(unsigned long)(n ? &n : 0);\n\
            l += (long)g(n, 0);\n\
            char buf[8]; buf[0] = 'x'; buf[1] = 0;\n\
