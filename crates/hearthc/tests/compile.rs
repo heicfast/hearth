@@ -1,0 +1,131 @@
+//! The driver compiles a translation unit to an object that links and runs as GCC's
+//! does, to assembly GNU `as` assembles, and refuses a faulty unit with a diagnostic
+//! at its position.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+/// Where Cargo built `hearthc` for this test.
+fn hearthc() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_hearthc"))
+}
+
+/// A directory of this test, by name.
+fn directory(name: &str) -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let directory = std::env::temp_dir().join(format!("hearthc-{name}-{}-{id}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("the directory is created");
+    directory
+}
+
+fn run(command: &Path, arguments: &[&str]) -> Output {
+    Command::new(command).args(arguments).output().unwrap_or_else(|error| panic!("{}: {error}", command.display()))
+}
+
+/// Compiles `source` with `hearthc` as `emission` writes it, links the object with
+/// `gcc`, runs it, and returns the output.
+fn hearth_runs(source: &str, emission: &str) -> Result<String, String> {
+    let dir = directory("run");
+    let c = dir.join("unit.c");
+    let object = dir.join("unit.o");
+    let binary = dir.join("unit");
+    std::fs::write(&c, source).map_err(|found| found.to_string())?;
+    let compiled = run(&hearthc(), &["-c", c.to_str().unwrap(), "--emit", emission, "-o", object.to_str().unwrap()]);
+    if !compiled.status.success() {
+        return Err(format!("hearthc: {}", String::from_utf8_lossy(&compiled.stderr)));
+    }
+    let linked = run(Path::new("gcc"), &["-o", binary.to_str().unwrap(), object.to_str().unwrap()]);
+    if !linked.status.success() {
+        return Err(format!("gcc: {}", String::from_utf8_lossy(&compiled.stderr)));
+    }
+    let executed = run(&binary, &[]);
+    if !executed.status.success() {
+        return Err(format!("the program: {}", String::from_utf8_lossy(&executed.stderr)));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(String::from_utf8_lossy(&executed.stdout).trim().to_string())
+}
+
+/// The output of GCC's `-O0` binary of `source`.
+fn gcc_runs(source: &str) -> String {
+    let dir = directory("gcc");
+    let c = dir.join("unit.c");
+    let binary = dir.join("unit");
+    std::fs::write(&c, source).unwrap();
+    let compiled = run(Path::new("gcc"), &["-std=gnu99", "-O0", "-o", binary.to_str().unwrap(), c.to_str().unwrap()]);
+    assert!(compiled.status.success(), "{}", String::from_utf8_lossy(&compiled.stderr));
+    let executed = run(&binary, &[]);
+    assert!(executed.status.success());
+    let _ = std::fs::remove_dir_all(&dir);
+    String::from_utf8_lossy(&executed.stdout).trim().to_string()
+}
+
+const PROGRAMS: &[&str] = &[
+    "#include <stdio.h>\nint main(void) { printf(\"hello\\n\"); return 0; }\n",
+    "#include <stdio.h>\nint g = 5;\nstatic int twice(int x) { return 2 * x; }\nint main(void) { int a = 7; printf(\"%d %d\\n\", twice(a), g + a); return 0; }\n",
+    "#include <stdio.h>\ndouble mean(double a, double b) { return (a + b) / 2; }\nint main(void) { printf(\"%.3f %.1f\\n\", mean(1.0, 2.0), (float)mean(3.0, 4.5)); return 0; }\n",
+    "#include <stdio.h>\n#include <string.h>\nstruct P { int x, y; };\nstruct P add(struct P a, struct P b) { struct P r = { a.x + b.x, a.y + b.y }; return r; }\nint main(void) { struct P a = { 1, 2 }, b = { 30, 40 }; struct P c = add(a, b); char line[32]; sprintf(line, \"%d,%d\", c.x, c.y); puts(line); return 0; }\n",
+    "#include <stdio.h>\n#include <stdarg.h>\nint sum(int n, ...) { va_list ap; int s = 0; va_start(ap, n); for (int i = 0; i < n; i++) s += va_arg(ap, int); va_end(ap); return s; }\nint main(void) { printf(\"%d\\n\", sum(9, 1, 2, 3, 4, 5, 6, 7, 8, 9)); return 0; }\n",
+    "#include <stdio.h>\nint main(void) { int n = 5; int a[n]; for (int i = 0; i < n; i++) a[i] = i * i; int s = 0; for (int i = 0; i < n; i++) s += a[i]; printf(\"%d\\n\", s); return 0; }\n",
+];
+
+#[test]
+fn an_object_of_the_allocated_code_runs_as_gcc_s_binary() {
+    for source in PROGRAMS {
+        let hearth = hearth_runs(source, "allocated");
+        let gcc = gcc_runs(source);
+        assert_eq!(hearth.as_deref(), Ok(gcc.as_str()), "{source}");
+    }
+}
+
+#[test]
+fn an_object_of_the_slotted_code_runs_as_gcc_s_binary() {
+    for source in PROGRAMS {
+        let hearth = hearth_runs(source, "slotted");
+        let gcc = gcc_runs(source);
+        assert_eq!(hearth.as_deref(), Ok(gcc.as_str()), "{source}");
+    }
+}
+
+#[test]
+fn the_assembly_is_the_assembler_s() {
+    for source in PROGRAMS {
+        let dir = directory("asm");
+        let c = dir.join("unit.c");
+        let assembly = dir.join("unit.s");
+        let object = dir.join("unit.o");
+        let binary = dir.join("unit");
+        std::fs::write(&c, source).unwrap();
+        let compiled =
+            run(&hearthc(), &["-c", c.to_str().unwrap(), "--emit", "assembly", "-o", assembly.to_str().unwrap()]);
+        assert!(compiled.status.success(), "{source}\n{}", String::from_utf8_lossy(&compiled.stderr));
+        let assembled = run(Path::new("as"), &["--64", "-o", object.to_str().unwrap(), assembly.to_str().unwrap()]);
+        assert!(assembled.status.success(), "{}", String::from_utf8_lossy(&assembled.stderr));
+        let linked = run(Path::new("gcc"), &["-o", binary.to_str().unwrap(), object.to_str().unwrap()]);
+        assert!(linked.status.success());
+        let executed = run(&binary, &[]);
+        assert!(executed.status.success());
+        assert_eq!(String::from_utf8_lossy(&executed.stdout).trim(), gcc_runs(source), "{source}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn a_faulty_unit_is_refused_at_its_position() {
+    let dir = directory("fault");
+    let c = dir.join("unit.c");
+    std::fs::write(&c, "#include <stdio.h>\nint main(void) {\n    int x = 1;\n    return y + x;\n}\n").unwrap();
+    let compiled = run(&hearthc(), &["-c", c.to_str().unwrap(), "-o", dir.join("unit.o").to_str().unwrap()]);
+    assert!(!compiled.status.success());
+    let stderr = String::from_utf8_lossy(&compiled.stderr);
+    assert!(
+        stderr.contains(&format!(
+            "{}:4:12: error: a body could not be typed: use of an undeclared identifier `y`",
+            c.display()
+        )),
+        "{stderr}"
+    );
+    assert!(stderr.contains("    return y + x;\n           ^"), "{stderr}");
+    assert!(!dir.join("unit.o").exists(), "no object is written for a refused unit");
+}

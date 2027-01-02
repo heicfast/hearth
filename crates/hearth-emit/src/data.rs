@@ -7,45 +7,46 @@ use hearth_abi::types::{Type, TypeId, VARIABLE_SIZE};
 use crate::text::Error;
 
 /// An object of static storage duration the unit defines, to place in its data.
-pub struct Object<'a> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Object {
     /// The object's symbol as the assembly spells it: the name the unit gives it, or
     /// the private name of an object a function body declares.
-    pub name: &'a str,
+    pub name: String,
     /// Whether the object is visible outside the unit.
     pub global: bool,
     /// The object's type, which gives its size and its alignment.
     pub ty: TypeId,
     /// The object's bytes, zero where nothing was written; an object without an image
     /// holds zero bytes only.
-    pub image: Option<&'a [u8]>,
+    pub image: Option<Vec<u8>>,
     /// The addresses the image holds.
-    pub addresses: &'a [Address<'a>],
+    pub addresses: Vec<Address>,
 }
 
-impl Object<'_> {
+impl Object {
     /// Whether the object holds no byte but zero and no address: a label and a size in
     /// `.bss`, where no bytes are written.
     pub fn holds_only_zero(&self) -> bool {
-        self.image.is_none_or(|bytes| bytes.iter().all(|byte| *byte == 0)) && self.addresses.is_empty()
+        self.image.as_deref().is_none_or(|bytes| bytes.iter().all(|byte| *byte == 0)) && self.addresses.is_empty()
     }
 }
 
 /// An address an object's image holds: the eight bytes at `offset` hold the address of
 /// `target` plus `addend`.
-#[derive(Clone, Copy)]
-pub struct Address<'a> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Address {
     pub offset: u64,
-    pub target: Target<'a>,
+    pub target: Target,
     pub addend: i64,
 }
 
 /// What an address in an object's image names.
-#[derive(Clone, Copy)]
-pub enum Target<'a> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
     /// A symbol, by its spelling.
-    Symbol(&'a str),
+    Symbol(String),
     /// A string constant, which the data places in `.rodata` under a label of its own.
-    String(&'a [u8]),
+    String(Vec<u8>),
 }
 
 /// The data of a unit as it is placed: what its objects of static storage duration and
@@ -65,17 +66,17 @@ impl Data {
     /// Places `object`: an object holding no byte but zero and no address is a label
     /// and a size in `.bss`; any other stands in `.data` with its bytes and its
     /// addresses as words. The object's size and alignment are its type's.
-    pub fn place(&mut self, object: &Object<'_>, type_of: &dyn Fn(TypeId) -> Type) -> Result<(), Error> {
+    pub fn place(&mut self, object: &Object, type_of: &dyn Fn(TypeId) -> Type) -> Result<(), Error> {
         let ty = type_of(object.ty);
         if ty.size == VARIABLE_SIZE {
             return Err(Error::Unsupported("an object of static storage duration of a variably modified type"));
         }
         let size = ty.size as usize;
-        let image = object.image.unwrap_or_default();
+        let image = object.image.as_deref().unwrap_or_default();
         if image.len() > size {
             return Err(Error::Unsupported("an object's image longer than its type"));
         }
-        let mut addresses: Vec<&Address<'_>> = object.addresses.iter().collect();
+        let mut addresses: Vec<&Address> = object.addresses.iter().collect();
         addresses.sort_by_key(|address| address.offset);
         for pair in addresses.windows(2) {
             if pair[0].offset + 8 > pair[1].offset {
@@ -93,7 +94,7 @@ impl Data {
         let alignment = ty.align.max(1);
         out.push_str(&format!("\t.p2align {}\n", alignment.trailing_zeros()));
         out.push_str(if object.global { "\t.globl " } else { "\t.local " });
-        out.push_str(object.name);
+        out.push_str(&object.name);
         out.push_str(&format!(
             "\n\t.type {}, @object\n\t.size {}, {size}\n{}:\n",
             object.name, object.name, object.name
@@ -105,8 +106,8 @@ impl Data {
         let mut at = 0u64;
         for address in addresses {
             write_bytes(out, &image[at as usize..address.offset as usize]);
-            let label = match address.target {
-                Target::Symbol(name) => name.to_string(),
+            let label = match &address.target {
+                Target::Symbol(name) => name.clone(),
                 Target::String(bytes) => {
                     self.strings += 1;
                     let label = format!(".LS{}", self.strings);
@@ -162,8 +163,14 @@ mod tests {
     use super::*;
     use hearth_abi::types::{NO_TYPE, TypeKind};
 
-    fn object<'a>(name: &'a str, ty: TypeId, image: Option<&'a [u8]>, addresses: &'a [Address<'a>]) -> Object<'a> {
-        Object { name, global: false, ty, image, addresses }
+    fn object(name: &str, ty: TypeId, image: Option<&[u8]>, addresses: &[Address]) -> Object {
+        Object {
+            name: name.to_string(),
+            global: false,
+            ty,
+            image: image.map(<[u8]>::to_vec),
+            addresses: addresses.to_vec(),
+        }
     }
 
     fn types(_: TypeId) -> Type {
@@ -194,8 +201,8 @@ mod tests {
         let mut data = Data::new();
         let image = [7u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         let addresses = [
-            Address { offset: 8, target: Target::String(b"ab\0"), addend: 0 },
-            Address { offset: 0, target: Target::Symbol("g"), addend: -4 },
+            Address { offset: 8, target: Target::String(b"ab\0".to_vec()), addend: 0 },
+            Address { offset: 0, target: Target::Symbol("g".to_string()), addend: -4 },
         ];
         data.place(&object("x", 0, Some(&image), &addresses), &types).unwrap();
         assert_eq!(
@@ -207,11 +214,11 @@ mod tests {
     #[test]
     fn an_address_outside_its_object_is_refused() {
         let mut data = Data::new();
-        let addresses = [Address { offset: 12, target: Target::Symbol("g"), addend: 0 }];
+        let addresses = [Address { offset: 12, target: Target::Symbol("g".to_string()), addend: 0 }];
         assert!(matches!(data.place(&object("x", 0, None, &addresses), &types), Err(Error::Unsupported(_))));
         let addresses = [
-            Address { offset: 0, target: Target::Symbol("g"), addend: 0 },
-            Address { offset: 4, target: Target::Symbol("g"), addend: 0 },
+            Address { offset: 0, target: Target::Symbol("g".to_string()), addend: 0 },
+            Address { offset: 4, target: Target::Symbol("g".to_string()), addend: 0 },
         ];
         assert!(matches!(data.place(&object("x", 0, None, &addresses), &types), Err(Error::Unsupported(_))));
         assert!(matches!(data.place(&object("x", 0, Some(&[0; 17]), &[]), &types), Err(Error::Unsupported(_))));

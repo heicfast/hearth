@@ -42,6 +42,10 @@ brief, with every measurement's record, is `docs/RESEARCH.md`.
 target/release/hearthc info                 # GPU, driver and kernel module
 target/release/hearthc lex file.c           # tokens from the GPU lexer
 target/release/hearthc verify file.c        # GPU lexer against the reference lexer
+target/release/hearthc -c file.c -o file.o  # the unit to an object: registers allocated,
+                                           # bytes through the encoder, linked by gcc
+target/release/hearthc -c file.c --emit slotted -o file.o   # every register in a slot: -O0's scheme
+target/release/hearthc -c file.c --emit asm -o file.s       # the assembly GNU as takes
 target/release/hearth-bench lex --input file.c --iterations 50 --verify
 cargo run -p xtask -- gates                 # every gate a change must pass
 ```

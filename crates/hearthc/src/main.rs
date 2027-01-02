@@ -1,9 +1,13 @@
 //! Command-line interface of Hearth.
 
+mod compile;
+mod diagnostic;
+
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use compile::{Compiled, Emission};
 use hearth_frontend::{GpuLexer, reference};
 
 #[derive(Parser)]
@@ -14,6 +18,20 @@ struct Cli {
     device: u32,
     #[command(subcommand)]
     command: Command,
+}
+
+/// What `-c` writes: an object by default, assembly by `--emit asm`.
+#[derive(clap::Args)]
+struct Compile {
+    /// The translation unit.
+    file: PathBuf,
+    /// The output file; the input's with `.o`, or `.s` for assembly.
+    #[arg(short, long)]
+    output: Option<PathBuf>,
+    /// How the code is written: with registers allocated (the default), every virtual
+    /// register in a frame slot, or as assembly for GNU `as`.
+    #[arg(long, value_enum, default_value_t = Emission::Allocated)]
+    emit: Emission,
 }
 
 #[derive(Subcommand)]
@@ -29,12 +47,19 @@ enum Command {
     Verify { file: PathBuf },
     /// Describe the GPU and the embedded kernel module.
     Info,
+    /// Compile a translation unit to an object file, or to assembly.
+    #[command(visible_alias = "-c")]
+    Compile(Compile),
 }
 
 fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
+    if let Command::Compile(command) = &cli.command {
+        return compile_command(command);
+    }
     let (context, module) = hearth_gpu::open_device(cli.device)?;
     let mut lexer = GpuLexer::new(&context, &module)?;
     match cli.command {
+        Command::Compile(_) => unreachable!("compiled above"),
         Command::Info => print_info(&context, module.as_ref()),
         Command::Lex { file, json } => {
             let source = std::fs::read(&file)?;
@@ -67,6 +92,40 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     }
+    Ok(())
+}
+
+/// Compiles the unit and writes what `--emit` chose; a refused unit is its diagnostics.
+fn compile_command(command: &Compile) -> Result<(), Box<dyn std::error::Error>> {
+    let compiled = match compile::compile(&command.file, command.emit) {
+        Ok(compiled) => compiled,
+        Err(compile::Failure::Walk(found)) => return Err(found.into()),
+        Err(compile::Failure::Index(found)) => {
+            return Err(format!("the index of {}: {}", command.file.display(), found.join("; ")).into());
+        }
+        Err(compile::Failure::Emission(found)) => return Err(found.into()),
+        Err(compile::Failure::Diagnostics(found)) => {
+            for diagnostic in &found {
+                eprintln!("{diagnostic}");
+            }
+            return Err(format!(
+                "{}: {} diagnostic{}",
+                command.file.display(),
+                found.len(),
+                if found.len() == 1 { "" } else { "s" }
+            )
+            .into());
+        }
+    };
+    let output = command.output.clone().unwrap_or_else(|| match command.emit {
+        Emission::Assembly => command.file.with_extension("s"),
+        Emission::Allocated | Emission::Slotted => command.file.with_extension("o"),
+    });
+    match &compiled {
+        Compiled::Object(bytes) => std::fs::write(&output, bytes)?,
+        Compiled::Assembly(text) => std::fs::write(&output, text)?,
+    }
+    let _ = &compiled;
     Ok(())
 }
 

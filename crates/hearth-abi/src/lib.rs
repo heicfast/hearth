@@ -14,6 +14,7 @@ pub mod init;
 pub mod ir;
 pub mod lex_state;
 pub mod lower;
+mod messages;
 pub mod pp;
 pub mod sema;
 pub mod tokenizer;

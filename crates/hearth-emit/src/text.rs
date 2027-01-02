@@ -32,13 +32,16 @@ use crate::inst::{self, Inst, Label, Operand, Piece};
 use crate::regalloc::{self, Allocation, Place, SPILLED, reg};
 
 /// What the emission refuses.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
     /// A construct the emitter does not write.
+    #[error("{0}")]
     Unsupported(&'static str),
     /// A register without a place.
+    #[error("the register {0} has no place in the allocation")]
     Unplaced(VReg),
     /// A register the body reads and never defines.
+    #[error("the register {0} is read and never defined")]
     Undefined(VReg),
 }
 
@@ -434,13 +437,19 @@ impl<'f, 'a> Emitter<'f, 'a> {
     }
 
     /// The instruction that defines the register `register` with a constant or a
-    /// symbol, when one does.
+    /// symbol, when one does: through the copies that carry one to it.
     fn constant_of(&self, register: VReg) -> Option<Ir> {
-        self.function
+        let definition = self
+            .function
             .ir
             .iter()
             .copied()
-            .find(|ir| matches!(ir.op, Op::Const | Op::Symbol) && regalloc::defines(*ir) == Some(register))
+            .find(|ir| regalloc::defines(*ir) == Some(register) && ir.op != Op::Label)?;
+        match definition.op {
+            Op::Const | Op::Symbol => Some(definition),
+            Op::Copy => self.constant_of(definition.b),
+            _ => None,
+        }
     }
 
     /// The slot of the temporary whose address the register `register` holds.

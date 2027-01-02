@@ -29,6 +29,12 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("int f(int a, int b) { int c = a + b * 2; return c - a; }", "f(7, 3)"),
     ("long g(long x) { return x + 1; } int f(int a) { return (int)g(a); }", "f(7)"),
     ("int f(int a) { return (long long)a * 2; }", "f(7)"),
+    // A string literal in a variadic argument decays to a pointer, never to its bytes.
+    ("int f(void) { return printf(\"%s %s\\n\", \"a\", \"b\"); }", "f()"),
+    (
+        "int sprintf(char *, const char *, ...); int f(void) { char line[8]; sprintf(line, \"%d,%d\", 31, 42); return line[3]; }",
+        "f()",
+    ),
     ("int f(unsigned a) { return (int)(unsigned long)a * 3; }", "f(4000000000u)"),
     (
         "unsigned long f(unsigned short a, unsigned char b) { return (unsigned long)a << 24 | (unsigned long)b; }",
@@ -327,81 +333,13 @@ fn lowered(source: &'static str) -> Lowered {
     (unit, ir, args, asm, declarators, initializers, block)
 }
 
-/// The unit's objects of static storage duration as the data writer takes them: the
-/// initialized ones, the objects defined without an initializer, and those its bodies
-/// declare. The names and the images are kept for the program's lifetime, as the
-/// objects borrow them.
+/// The unit's objects of static storage duration as the data writer takes them.
 fn objects(
     unit: &Unit<'_>,
     initializers: &hearth_frontend::init::Initializers,
     block: &[hearth_frontend::init::Object],
-) -> Vec<hearth_emit::data::Object<'static>> {
-    use hearth_emit::data::{Address, Object, Target};
-
-    fn addresses(
-        relocations: &[hearth_frontend::init::Relocation],
-        strings: &'static [Vec<u8>],
-        unit: &Unit<'_>,
-    ) -> &'static [Address<'static>] {
-        Box::leak(
-            relocations
-                .iter()
-                .map(|relocation| Address {
-                    offset: relocation.offset,
-                    target: match relocation.target {
-                        hearth_abi::init::Target::Symbol(name) => {
-                            Target::Symbol(String::from_utf8_lossy(unit.text(name)).into_owned().leak())
-                        }
-                        hearth_abi::init::Target::String(at) => Target::String(&strings[at as usize]),
-                    },
-                    addend: relocation.addend,
-                })
-                .collect::<Vec<_>>()
-                .into_boxed_slice(),
-        )
-    }
-
-    let spelled = |name: u64| -> &'static str { String::from_utf8_lossy(unit.text(name)).into_owned().leak() };
-    let strings: &'static [Vec<u8>] = Box::leak(initializers.strings.clone().into_boxed_slice());
-    let body_strings: &'static [Vec<u8>] = Box::leak(unit.static_data.strings.clone().into_boxed_slice());
-    let mut objects = Vec::new();
-    for object in &initializers.objects {
-        let symbol = unit.symbol(object.name).expect("an initialized object is a symbol of the unit");
-        objects.push(Object {
-            name: spelled(object.name),
-            global: symbol.storage & hearth_abi::declare::STATIC == 0,
-            ty: symbol.ty,
-            image: Some(Box::leak(object.image.clone().into_boxed_slice())),
-            addresses: addresses(&object.relocations, strings, unit),
-        });
-    }
-    for symbol in &unit.symbols {
-        if symbol.kind != SymbolKind::Object
-            || !symbol.definition
-            || initializers.objects.iter().any(|object| object.name == symbol.name)
-            || block.iter().any(|object| object.name == symbol.name)
-        {
-            continue;
-        }
-        objects.push(Object {
-            name: spelled(symbol.name),
-            global: symbol.storage & hearth_abi::declare::STATIC == 0,
-            ty: symbol.ty,
-            image: None,
-            addresses: &[],
-        });
-    }
-    for object in block {
-        let ty = unit.block_statics.iter().find(|found| found.name == object.name).expect("the body's object").ty;
-        objects.push(Object {
-            name: object.label.as_deref().expect("a body's object is named").to_string().leak(),
-            global: false,
-            ty,
-            image: Some(Box::leak(object.image.clone().into_boxed_slice())),
-            addresses: addresses(&object.relocations, body_strings, unit),
-        });
-    }
-    objects
+) -> Vec<hearth_emit::data::Object> {
+    hearth_frontend::codegen::statics(unit, initializers, block)
 }
 
 /// The unit's data as assembly.

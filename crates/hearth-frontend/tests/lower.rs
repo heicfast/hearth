@@ -246,6 +246,10 @@ fn calls_and_va_arg_lower_to_their_operands() {
         0,
     );
     let arg = ir.iter().position(|ir| ir.op == Op::VaArg).expect("the va_arg");
-    assert_eq!(ir.iter().find(|found| found.a == ir[arg].b).map(|found| found.op), Some(Op::Local));
+    // The list decays to a pointer to its first element: a value of the pointer type,
+    // copied from the array's own register.
+    let list = defining(&ir, ir[arg].b);
+    assert_eq!(list.op, Op::Copy);
+    assert_eq!(defining(&ir, list.b).op, Op::Local);
     assert_eq!(ir.iter().filter(|ir| ir.op == Op::Call).count(), 2);
 }

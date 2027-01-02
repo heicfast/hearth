@@ -369,9 +369,18 @@ every call by the System V AMD64 ABI. The IR is the optimizer's input (M7).
       by `readelf` as written.
 - [x] Objects accepted by GNU `ld`: every program of the corpus and the whole units
       link with GCC's objects and print what GCC's do (ADR 0010).
-- [ ] The driver: `hearthc -c` reads a file through the GPU pipeline (or the host's
-      passes where a GPU is absent, said so) and writes the object; diagnostics with
-      source positions; the resident mode.
+- [x] The driver `hearthc -c file.c -o file.o`: the file preprocessed as `gcc -E`
+      does, its declarations read and bound, every body read, typed and lowered, the
+      registers allocated, the instructions encoded and the object written — or
+      `--emit slotted` for the scheme with every register in a slot, `--emit asm` for
+      the assembly GNU `as` takes; a refused unit is diagnostics at `file:line:column`
+      with the source line and a caret, and no object is written
+      (`hearthc/tests/compile.rs`: the objects link and run as GCC's binaries).
+      The bodies are read, typed and lowered on the host: the device reads and types
+      them in the benchmark, and the lowering does not read the device's records yet.
+- [ ] The device's typed bodies lowered: the lowering reads the records the device
+      wrote, so that `hearthc -c` runs the front end's passes on the GPU.
+- [ ] The resident mode.
 ## M7 — Optimizer tier and diagnostics
 
 - [ ] Peephole and inlining passes; source-mapped diagnostics with recovery.

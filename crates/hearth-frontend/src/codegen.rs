@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 
 use hearth_abi::bind::{SymbolKind, Tables, unqualified};
 use hearth_abi::index::NO_TOKEN;
-use hearth_abi::ir::{Ir, IrArg};
+use hearth_abi::init::Target;
+use hearth_abi::ir::{Ir, IrArg, IrAsm};
 use hearth_abi::types::{Member, NO_TYPE, Param, Type, TypeId};
 use hearth_codegen::{Codegen, EmitError, Function, Static, StaticRelocation, StaticTarget, Symbol, Unit as CodeUnit};
 use hearth_elf::Object;
@@ -15,6 +16,7 @@ use hearth_elf::Object;
 use crate::bind::Bound;
 use crate::declare::Unit;
 use crate::init;
+use hearth_emit::data;
 
 /// Why a unit has no object.
 #[derive(Debug, thiserror::Error)]
@@ -34,6 +36,266 @@ pub enum ObjectError {
     /// The emitter refused something.
     #[error(transparent)]
     Emitted(#[from] EmitError),
+}
+
+/// The unit's objects of static storage duration as the data writer takes them: the
+/// initialized ones, the objects defined without an initializer, and those its bodies
+/// declare, each with the addresses its image holds.
+pub fn statics(unit: &Unit<'_>, initializers: &init::Initializers, block: &[init::Object]) -> Vec<data::Object> {
+    let spelled = |name: u64| String::from_utf8_lossy(unit.text(name)).into_owned();
+    let addresses = |relocations: &[init::Relocation], strings: &[Vec<u8>]| -> Vec<data::Address> {
+        relocations
+            .iter()
+            .map(|relocation| data::Address {
+                offset: relocation.offset,
+                addend: relocation.addend,
+                target: match relocation.target {
+                    Target::Symbol(name) => data::Target::Symbol(spelled(name)),
+                    Target::String(at) => data::Target::String(strings[at as usize].clone()),
+                },
+            })
+            .collect()
+    };
+    let mut objects = Vec::new();
+    for object in &initializers.objects {
+        let symbol = unit.symbol(object.name).expect("an initialized object is a symbol of the unit");
+        objects.push(data::Object {
+            name: spelled(object.name),
+            global: symbol.storage & hearth_abi::declare::STATIC == 0,
+            ty: symbol.ty,
+            image: Some(object.image.clone()),
+            addresses: addresses(&object.relocations, &initializers.strings),
+        });
+    }
+    for symbol in &unit.symbols {
+        if symbol.kind != SymbolKind::Object
+            || !symbol.definition
+            || initializers.objects.iter().any(|object| object.name == symbol.name)
+            || block.iter().any(|object| object.name == symbol.name)
+        {
+            continue;
+        }
+        objects.push(data::Object {
+            name: spelled(symbol.name),
+            global: symbol.storage & hearth_abi::declare::STATIC == 0,
+            ty: symbol.ty,
+            image: None,
+            addresses: Vec::new(),
+        });
+    }
+    for object in block {
+        let ty = unit.block_statics.iter().find(|found| found.name == object.name).expect("the body's object").ty;
+        objects.push(data::Object {
+            name: object.label.clone().expect("a body's object is named"),
+            global: false,
+            ty,
+            image: Some(object.image.clone()),
+            addresses: addresses(&object.relocations, &unit.static_data.strings),
+        });
+    }
+    objects
+}
+
+/// A function body read, typed and lowered, waiting for its registers.
+struct Lowered {
+    name: String,
+    ty: TypeId,
+    ir: Vec<Ir>,
+    args: Vec<IrArg>,
+    asm: Vec<IrAsm>,
+}
+
+/// Why a unit has no object through the emitter that allocates registers.
+#[derive(Debug, thiserror::Error)]
+pub enum AllocatedError {
+    /// A body could not be read: the declaration, by position, and the error.
+    #[error("the body of declaration {0} could not be read: {1:?}")]
+    Body(u32, hearth_abi::body::BodyError),
+    /// A body could not be typed: the declaration, by position, and the error.
+    #[error("the body of declaration {0} could not be typed: {1:?}")]
+    Typed(u32, hearth_abi::sema::SemaError),
+    /// A body could not be lowered.
+    #[error("a body could not be lowered: {0:?}")]
+    Lowered(hearth_abi::lower::LowerError),
+    /// The initializers that could not be written, with their errors.
+    #[error("{0} initializers could not be written; the first: {1:?}")]
+    Initialized(usize, (u64, hearth_abi::init::InitError)),
+    /// The allocation refused something of the function.
+    #[error("{0}: the allocation: {1:?}")]
+    Allocated(String, hearth_emit::regalloc::Error),
+    /// The emitter refused something of the function.
+    #[error("{0}: the emission: {1}")]
+    Emitted(String, hearth_emit::text::Error),
+    /// The encoder refused something of the function, an `asm` statement among it.
+    #[error("{0}: the encoding: {1}")]
+    Encoded(String, hearth_emit::bytes::Error),
+    /// The object writer refused something.
+    #[error(transparent)]
+    Object(#[from] hearth_emit::object::Error),
+}
+
+/// A function through the emitter that allocates registers: its records, its bytes
+/// when it has no `asm` statement, and the symbols its records name.
+struct Allocated {
+    name: String,
+    pieces: Vec<hearth_emit::inst::Piece>,
+    symbols: Vec<String>,
+    code: Option<hearth_emit::bytes::Code>,
+    strings: Vec<Vec<u8>>,
+}
+
+/// The unit's bodies lowered, in the order of the declarations.
+fn lowered(unit: &mut Unit<'_>, index: &crate::index::Index) -> Result<Vec<Lowered>, AllocatedError> {
+    let mut bodies = Vec::new();
+    for which in 0..index.declarations.len() {
+        let open = index.declarations[which].body;
+        if open == NO_TOKEN {
+            continue;
+        }
+        let close = index.partner[open as usize];
+        let record = unit.records.declarations[which];
+        let init = unit.records.init_declarators[record.declarators.start as usize];
+        let name = unit.records.declarators[init.declarator as usize].name;
+        let function = unit.symbol(name).map(|symbol| symbol.ty).unwrap_or(NO_TYPE);
+        let body = unit.read_body(open, close).map_err(|error| AllocatedError::Body(which as u32, error))?;
+        unit.typing = which as u32;
+        unit.type_body(function, body).map_err(|error| AllocatedError::Typed(which as u32, error))?;
+        unit.ir.clear();
+        unit.ir_args.clear();
+        unit.asm.clear();
+        hearth_abi::lower::lower(unit, body).map_err(AllocatedError::Lowered)?;
+        bodies.push(Lowered {
+            name: spelled(unit, name),
+            ty: function,
+            ir: std::mem::take(&mut unit.ir),
+            args: std::mem::take(&mut unit.ir_args),
+            asm: std::mem::take(&mut unit.asm),
+        });
+    }
+    Ok(bodies)
+}
+
+/// The unit through the emitter that allocates registers: every body lowered, its
+/// registers allocated and its instructions chosen, the unit's objects of static
+/// storage duration taken. The objects are the caller's to place.
+fn allocated(
+    unit: &mut Unit<'_>,
+    bound: &Bound,
+    index: &crate::index::Index,
+) -> Result<(Vec<Allocated>, Vec<data::Object>), AllocatedError> {
+    let initializers = init::initialize(unit, bound);
+    if let Some(first) = initializers.errors.first() {
+        return Err(AllocatedError::Initialized(initializers.errors.len(), *first));
+    }
+    let bodies = lowered(unit, index)?;
+    let block = init::block_objects(unit);
+    let types = unit.types.clone();
+    let type_of = move |ty| types[ty as usize];
+    let members = unit.members.clone();
+    let params = unit.params.clone();
+    let strings = unit.strings.clone();
+    let labels: BTreeMap<u64, &str> =
+        block.iter().map(|object| (object.name, object.label.as_deref().expect("a body's object is named"))).collect();
+    let mut functions = Vec::new();
+    for body in bodies {
+        let allocation = hearth_emit::regalloc::allocate(&body.ir, &body.args, &body.asm, &type_of)
+            .map_err(|error| AllocatedError::Allocated(body.name.clone(), error))?;
+        let frame = hearth_emit::frame::layout(&body.ir, body.ty, &allocation, &type_of, &body.args);
+        let name = body.name.as_str();
+        let symbol = |hash: u64| {
+            unit.symbol(hash)
+                .map(|found| hearth_emit::text::Symbol {
+                    name: std::str::from_utf8(unit.text(hash)).unwrap_or(""),
+                    function: found.kind == SymbolKind::Function,
+                })
+                .or_else(|| labels.get(&hash).map(|label| hearth_emit::text::Symbol { name: label, function: false }))
+        };
+        let function = hearth_emit::text::Function {
+            name,
+            global: true,
+            ty: body.ty,
+            ir: &body.ir,
+            args: &body.args,
+            asm: &body.asm,
+            strings: &strings,
+            members: &members,
+            params: &params,
+            symbol: &symbol,
+        };
+        let (pieces, symbols) = hearth_emit::text::pieces(&function, &type_of, &allocation, &frame)
+            .map_err(|error| AllocatedError::Emitted(body.name.clone(), error))?;
+        // An `asm` statement is the assembler's to read: the encoder refuses it, and the
+        // object has no bytes for the function; the assembly does.
+        let code = hearth_emit::bytes::encode(&pieces).ok();
+        functions.push(Allocated { name: body.name, pieces, symbols, code, strings: strings.clone() });
+    }
+    Ok((functions, statics(unit, &initializers, &block)))
+}
+
+/// The unit's object through the emitter that allocates registers: the functions'
+/// bytes through `hearth-x86`, written through `hearth-elf` with the unit's objects.
+/// A function with an `asm` statement has no bytes: the error names it.
+pub fn allocated_object(
+    unit: &mut Unit<'_>,
+    bound: &Bound,
+    index: &crate::index::Index,
+) -> Result<Vec<u8>, AllocatedError> {
+    let (functions, objects) = allocated(unit, bound, index)?;
+    let types = unit.types.clone();
+    let type_of = move |ty| types[ty as usize];
+    let symbols: Vec<Vec<hearth_emit::text::Symbol>> = functions
+        .iter()
+        .map(|function| {
+            function
+                .symbols
+                .iter()
+                .map(|name| hearth_emit::text::Symbol {
+                    name: name.as_str(),
+                    function: unit
+                        .symbol(hearth_abi::pp::expand::name_hash(name.as_bytes()))
+                        .is_some_and(|found| found.kind == SymbolKind::Function),
+                })
+                .collect()
+        })
+        .collect();
+    let mut encoded: Vec<hearth_emit::object::Function<'_>> = Vec::new();
+    for (function, symbols) in functions.iter().zip(&symbols) {
+        // An `asm` statement is the assembler's to read: the encoder refuses it.
+        let Some(code) = function.code.as_ref() else {
+            return Err(AllocatedError::Encoded(function.name.clone(), hearth_emit::bytes::Error::Asm));
+        };
+        encoded.push(hearth_emit::object::Function {
+            name: &function.name,
+            global: true,
+            code,
+            strings: &function.strings,
+            symbols,
+        });
+    }
+    hearth_emit::object::object(&encoded, &objects, &type_of).map_err(AllocatedError::Object)
+}
+
+/// The unit's allocated code as the AT&T assembly GNU `as` takes: every function's
+/// records rendered, with the unit's objects of static storage duration.
+pub fn allocated_assembly(
+    unit: &mut Unit<'_>,
+    bound: &Bound,
+    index: &crate::index::Index,
+) -> Result<String, AllocatedError> {
+    let (functions, objects) = allocated(unit, bound, index)?;
+    let types = unit.types.clone();
+    let type_of = move |ty| types[ty as usize];
+    let mut text = String::new();
+    for function in &functions {
+        let spelled = |at: u32| function.symbols[at as usize].as_str();
+        text.push_str(&hearth_emit::inst::text(&function.pieces, &function.name, true, &spelled, &function.strings));
+    }
+    let mut data = hearth_emit::data::Data::new();
+    for object in &objects {
+        data.place(object, &type_of).map_err(|error| AllocatedError::Emitted(String::new(), error))?;
+    }
+    text.push_str(&data.finish());
+    Ok(text)
 }
 
 /// The unit as the emitter's oracle, with the private names of the static objects its

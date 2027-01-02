@@ -163,6 +163,7 @@ dependencies = [
  "hearth-codegen",
  "hearth-device",
  "hearth-elf",
+ "hearth-emit",
  "hearth-gpu",
  "thiserror",
 ]

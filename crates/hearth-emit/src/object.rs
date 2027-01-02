@@ -65,7 +65,7 @@ type Table<'a> = HashMap<&'a str, SymbolIndex>;
 /// else — and `objects`, the unit's objects of static storage duration.
 pub fn object(
     functions: &[Function<'_>],
-    objects: &[Object<'_>],
+    objects: &[Object],
     type_of: &dyn Fn(TypeId) -> Type,
 ) -> Result<Vec<u8>, Error> {
     let mut elf = Elf::new();
@@ -117,7 +117,7 @@ pub fn object(
             value: 0,
             size: 0,
         })?;
-        table.insert(object.name, index);
+        table.insert(object.name.as_str(), index);
     }
     // The symbols the functions' bytes name by index, each function's by its own
     // table: a defined one's index, or an undefined symbol's, defined once by name.
@@ -191,16 +191,16 @@ pub fn object(
         if ty.size == VARIABLE_SIZE {
             return Err(Error::Variable(object.name.to_string()));
         }
-        let image = object.image.unwrap_or_default();
+        let image = object.image.as_deref().unwrap_or_default();
         let zero = object.holds_only_zero();
         let section = if zero { sections.bss } else { sections.data };
         elf.align(section, ty.align.max(1).into())?;
         let bytes = if zero { vec![0; ty.size as usize] } else { image.to_vec() };
         let at = elf.append(section, &bytes)?;
-        for address in object.addresses {
-            let (symbol, addend) = match address.target {
+        for address in &object.addresses {
+            let (symbol, addend) = match &address.target {
                 DataTarget::Symbol(name) => {
-                    (*table.get(name).ok_or_else(|| Error::Named(name.to_string()))?, address.addend)
+                    (*table.get(name.as_str()).ok_or_else(|| Error::Named(name.clone()))?, address.addend)
                 }
                 DataTarget::String(bytes) => {
                     // The string the image holds the address of, placed once.
@@ -218,7 +218,7 @@ pub fn object(
             };
             elf.relocate(section, Reloc { offset: at + address.offset, kind: RelocKind::Abs64, symbol, addend })?;
         }
-        let index = table.get(object.name).copied().ok_or_else(|| Error::Named(object.name.to_string()))?;
+        let index = table.get(object.name.as_str()).copied().ok_or_else(|| Error::Named(object.name.clone()))?;
         elf.place(index, section, at, ty.size)?;
     }
     Ok(elf.write()?)
