@@ -1,0 +1,6 @@
+    65536 bytes: lock    1.231 ms; host copy    0.005 ms; pageable h->d    0.031 d->h    0.027; page-locked h->d    0.013 d->h    0.011 ms
+   262144 bytes: lock    0.989 ms; host copy    0.017 ms; pageable h->d    0.079 d->h    0.084; page-locked h->d    0.033 d->h    0.028 ms
+  1048576 bytes: lock    0.916 ms; host copy    0.067 ms; pageable h->d    0.302 d->h    0.324; page-locked h->d    0.110 d->h    0.098 ms
+  4194304 bytes: lock    2.154 ms; host copy    2.488 ms; pageable h->d    0.908 d->h    1.023; page-locked h->d    0.395 d->h    0.358 ms
+ 16777216 bytes: lock    9.561 ms; host copy   11.818 ms; pageable h->d    2.565 d->h    3.814; page-locked h->d    1.427 d->h    1.322 ms
+report written to /kaggle/working/transfer.json
