@@ -26,11 +26,11 @@ fn run(command: &Path, arguments: &[&str]) -> Output {
 /// Compiles `source` with `hearthc` as `emission` writes it, links the object with
 /// `gcc`, runs it, and returns the output.
 fn hearth_runs(source: &str, emission: &str) -> Result<String, String> {
-    hearth_runs_as(source, emission, "gnu17")
+    hearth_runs_as(source, emission, "gnu17", "0")
 }
 
-/// [`hearth_runs`] under the standard `standard`.
-fn hearth_runs_as(source: &str, emission: &str, standard: &str) -> Result<String, String> {
+/// [`hearth_runs`] under the standard `standard` and the optimizer tier `optimize`.
+fn hearth_runs_as(source: &str, emission: &str, standard: &str, optimize: &str) -> Result<String, String> {
     let dir = directory("run");
     let c = dir.join("unit.c");
     let object = dir.join("unit.o");
@@ -38,7 +38,18 @@ fn hearth_runs_as(source: &str, emission: &str, standard: &str) -> Result<String
     std::fs::write(&c, source).map_err(|found| found.to_string())?;
     let compiled = run(
         &hearthc(),
-        &["-c", c.to_str().unwrap(), "--emit", emission, "--standard", standard, "-o", object.to_str().unwrap()],
+        &[
+            "-c",
+            c.to_str().unwrap(),
+            "--emit",
+            emission,
+            "--standard",
+            standard,
+            "-O",
+            optimize,
+            "-o",
+            object.to_str().unwrap(),
+        ],
     );
     if !compiled.status.success() {
         return Err(format!("hearthc: {}", String::from_utf8_lossy(&compiled.stderr)));
@@ -120,6 +131,49 @@ fn the_assembly_is_the_assembler_s() {
 }
 
 #[test]
+fn an_object_of_the_optimized_code_runs_as_gcc_s_binary() {
+    for source in PROGRAMS {
+        let hearth = hearth_runs_as(source, "allocated", "gnu17", "1");
+        let gcc = gcc_runs(source);
+        assert_eq!(hearth.as_deref(), Ok(gcc.as_str()), "{source}");
+    }
+}
+
+#[test]
+fn a_call_to_a_small_function_takes_its_records() {
+    let source = "#include <stdio.h>\nstatic int twice(int x) { int y = x * 2; return y + 1; }\n\
+                  int f(int a, int b) { return twice(a) + twice(b); }\n\
+                  int main(void) { printf(\"%d\\n\", f(1, 2)); return 0; }\n";
+    for emission in ["allocated", "assembly"] {
+        let dir = directory("inline");
+        let c = dir.join("unit.c");
+        let object = dir.join("unit.o");
+        std::fs::write(&c, source).unwrap();
+        let compiled = run(
+            &hearthc(),
+            &["-c", c.to_str().unwrap(), "--emit", emission, "-O", "1", "-o", object.to_str().unwrap()],
+        );
+        assert!(compiled.status.success(), "{}", String::from_utf8_lossy(&compiled.stderr));
+        let text = if emission == "assembly" {
+            std::fs::read_to_string(&object).unwrap()
+        } else {
+            let shown = run(Path::new("objdump"), &["-d", object.to_str().unwrap()]);
+            assert!(shown.status.success(), "{}", String::from_utf8_lossy(&shown.stderr));
+            String::from_utf8_lossy(&shown.stdout).into_owned()
+        };
+        // `twice` is called from nowhere, nor is `f` once its calls are taken: the
+        // library's `printf` is the one call left.
+        let calls = text.lines().filter(|line| line.contains("call")).count();
+        assert_eq!(calls, 1, "{emission}");
+        // `objdump` spells the multiply without its suffix.
+        assert!(text.matches("imul").count() >= 2, "{emission}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    assert_eq!(hearth_runs_as(source, "allocated", "gnu17", "1").as_deref(), Ok("8"));
+    assert_eq!(hearth_runs_as(source, "allocated", "gnu17", "0").as_deref(), Ok("8"));
+}
+
+#[test]
 fn a_faulty_unit_is_refused_at_its_position() {
     let dir = directory("fault");
     let c = dir.join("unit.c");
@@ -141,8 +195,8 @@ fn a_faulty_unit_is_refused_at_its_position() {
 #[test]
 fn the_standard_reaches_gcc_s_predefines() {
     let source = "#include <stdio.h>\nint main(void) { printf(\"%ld\\n\", (long)__STDC_VERSION__); return 0; }\n";
-    assert_eq!(hearth_runs_as(source, "slotted", "gnu17").unwrap(), "201710");
-    assert_eq!(hearth_runs_as(source, "slotted", "gnu99").unwrap(), "199901");
+    assert_eq!(hearth_runs_as(source, "slotted", "gnu17", "0").unwrap(), "201710");
+    assert_eq!(hearth_runs_as(source, "slotted", "gnu99", "0").unwrap(), "199901");
 }
 
 #[test]

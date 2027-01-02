@@ -490,7 +490,7 @@ structures by value), each compiled by `gcc -std=gnu99 -O0` and by `hearthc -c`
 the medians compared, the printed checksums required equal. Host of this sandbox,
 release build of `hearthc` at the commit named:
 
-| Program | GCC `-O0` | Hearth | Hearth / GCC |
+| Program | GCC `-O0` | Hearth `-O0` | Hearth / GCC |
 |---|---|---|---|
 | `intloop` | 85.7 ms | 83.9 ms | 0.98 |
 | `fib` | 7.4 ms | 6.4 ms | 0.87 |
@@ -498,6 +498,24 @@ release build of `hearthc` at the commit named:
 | `memsum` | 55.7 ms | 55.9 ms | 1.00 |
 | `structs` | 115.5 ms | 113.8 ms | 0.99 |
 | Geometric mean | | | **0.96** |
+
+With the optimizer tier 1 (`hearthc -O1`: a call to a small function of the unit
+takes that function's records; `docs/review/2027-01-02-x86-emission.md`), the same
+five programs in the same run, GCC's column measured alongside:
+
+| Program | GCC `-O0` | Hearth `-O1` | Hearth / GCC |
+|---|---|---|---|
+| `intloop` | 82.4 ms | 81.0 ms | 0.98 |
+| `fib` | 6.4 ms | 5.9 ms | 0.91 |
+| `doubleloop` | 57.0 ms | 34.3 ms | 0.60 |
+| `memsum` | 56.2 ms | 55.1 ms | 0.98 |
+| `structs` | 121.8 ms | 81.7 ms | 0.67 |
+| Geometric mean | | | **0.81** |
+
+`fib` is recursive and nothing in it is taken; `intloop` and `memsum` call nothing in
+their loops. The two loops with a call per iteration run at three-fifths and
+two-thirds of GCC's `-O0` time. GCC's own `-O1` is not the reference here: it is an
+optimizer of another order, and the tier has one pass.
 
 Before the structure changes of the same session (`structs` copied each returned value
 through a temporary and a call to `memcpy`), the means were 1.00 and 1.11 for

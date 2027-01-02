@@ -15,6 +15,7 @@
 pub mod bytes;
 pub mod data;
 pub mod frame;
+pub mod inline;
 pub mod inst;
 pub mod object;
 pub mod regalloc;

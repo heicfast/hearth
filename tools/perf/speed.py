@@ -76,6 +76,7 @@ def main():
     parser.add_argument("--runs", type=int, default=7)
     parser.add_argument("--hearthc", default=os.environ.get("HEARTHC", "target/release/hearthc"))
     parser.add_argument("--emit", default="allocated", help="hearthc's emission")
+    parser.add_argument("--optimize", default="0", help="hearthc's -O level")
     options = parser.parse_args()
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     hearthc = options.hearthc if os.path.isabs(options.hearthc) else os.path.join(root, options.hearthc)
@@ -90,7 +91,9 @@ def main():
             gcc = os.path.join(work, f"{name}-gcc")
             subprocess.run(["gcc", "-std=gnu99", "-O0", "-o", gcc, c], check=True)
             obj = os.path.join(work, f"{name}.o")
-            built = subprocess.run([hearthc, "-c", c, "--emit", options.emit, "-o", obj], capture_output=True, text=True)
+            built = subprocess.run(
+                [hearthc, "-c", c, "--emit", options.emit, "-O", options.optimize, "-o", obj], capture_output=True, text=True
+            )
             if built.returncode != 0:
                 sys.exit(f"hearthc refused {name}:\n{built.stderr}")
             ours = os.path.join(work, f"{name}-hearth")

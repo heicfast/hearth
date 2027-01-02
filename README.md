@@ -46,6 +46,8 @@ target/release/hearthc -c file.c -o file.o  # the unit to an object: registers a
                                            # bytes through the encoder, linked by gcc
 target/release/hearthc -c file.c --emit slotted -o file.o   # every register in a slot: -O0's scheme
 target/release/hearthc -c file.c --emit asm -o file.s       # the assembly GNU as takes
+target/release/hearthc -c file.c -O1 -o file.o               # the optimizer tier 1: a call to a small
+                                                           # function of the unit takes that function's records
 target/release/hearth-bench lex --input file.c --iterations 50 --verify
 cargo run -p xtask -- gates                 # every gate a change must pass
 ```

@@ -123,6 +123,7 @@ pub fn compile(
     standard: &str,
     defines: &[String],
     includes: &[PathBuf],
+    optimize: u8,
 ) -> Result<Compiled, Failure> {
     let (expansion, walk) = hearth_frontend::pp_target::preprocess_as_gcc_with(path, standard, defines, includes)
         .map_err(|error| Failure::Walk(error.to_string()))?;
@@ -167,10 +168,10 @@ pub fn compile(
                 }
             })
         }
-        Emission::Allocated => hearth_frontend::codegen::allocated_object(&mut unit, &bound, &index)
+        Emission::Allocated => hearth_frontend::codegen::allocated_object_at(&mut unit, &bound, &index, optimize)
             .map(Written::Object)
             .map_err(|error| allocated(&read, error)),
-        Emission::Assembly => hearth_frontend::codegen::allocated_assembly(&mut unit, &bound, &index)
+        Emission::Assembly => hearth_frontend::codegen::allocated_assembly_at(&mut unit, &bound, &index, optimize)
             .map(Written::Assembly)
             .map_err(|error| allocated(&read, error)),
     }?;

@@ -403,9 +403,15 @@ every call by the System V AMD64 ABI. The IR is the optimizer's input (M7).
       its frame in the red zone. The 196-program corpus: 30,123 bytes against
       42,286 (GCC's `-O0`: 20,001), the median program 1.51× GCC's, the smallest
       below it; the median program's sequence is GCC's own.
-- [ ] A peephole over the records: `movl %eax, %rNd` and `movslq %rNd, %rN` as
-      `cltq`, a value loaded again within a block kept in its register; inlining
-      passes; source-mapped diagnostics with recovery.
+- [x] The optimizer tier 1 (`hearthc -O1`, `hearth-emit`'s `inline`): a call to a
+      straight-line, leaf function of the unit of at most 32 records takes the
+      function's records, the parameters read as the arguments, a value in memory
+      returned by renaming the call's result to the returned address; repeated until
+      no call is taken. Five loop-heavy programs run at 0.81 of GCC's `-O0` time by
+      geometric mean, against 0.96 without the pass.
+- [ ] More of the tier: a value loaded again within a block kept in its register;
+      a body with branches taken, its labels renumbered; source-mapped diagnostics
+      with recovery.
 
 ## Real-world validation
 

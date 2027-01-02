@@ -187,12 +187,38 @@ fn allocated(
     unit: &mut Unit<'_>,
     bound: &Bound,
     index: &crate::index::Index,
+    optimize: u8,
 ) -> Result<(Vec<Allocated>, Vec<data::Object>), AllocatedError> {
     let initializers = init::initialize(unit, bound);
     if let Some(first) = initializers.errors.first() {
         return Err(AllocatedError::Initialized(initializers.errors.len(), *first));
     }
-    let bodies = lowered(unit, index)?;
+    let mut bodies = lowered(unit, index)?;
+    if optimize >= 1 {
+        // A call to a small function of the unit takes that function's records, again
+        // until no call does: a function whose calls were taken may then be taken
+        // itself. A function is never taken into itself, so this ends.
+        let types = unit.types.clone();
+        let type_of = |ty| types[ty as usize];
+        let params = unit.params.clone();
+        loop {
+            let functions: Vec<(u64, TypeId, Vec<Ir>)> = bodies
+                .iter()
+                .map(|body| (hearth_abi::pp::expand::name_hash(body.name.as_bytes()), body.ty, body.ir.clone()))
+                .collect();
+            let callees: Vec<hearth_emit::inline::Inlinee<'_>> = functions
+                .iter()
+                .map(|(name, ty, ir)| hearth_emit::inline::Inlinee { name: *name, ty: *ty, params: &params, ir })
+                .collect();
+            let mut taken = 0;
+            for body in &mut bodies {
+                taken += hearth_emit::inline::inline(&mut body.ir, &body.args, &callees, &type_of);
+            }
+            if taken == 0 {
+                break;
+            }
+        }
+    }
     let block = init::block_objects(unit);
     let types = unit.types.clone();
     let type_of = move |ty| types[ty as usize];
@@ -252,7 +278,18 @@ pub fn allocated_object(
     bound: &Bound,
     index: &crate::index::Index,
 ) -> Result<Vec<u8>, AllocatedError> {
-    let (functions, objects) = allocated(unit, bound, index)?;
+    allocated_object_at(unit, bound, index, 0)
+}
+
+/// As [`allocated_object`], with the optimizer tier `optimize`: 1 takes the place of
+/// calls to small functions of the unit with their records.
+pub fn allocated_object_at(
+    unit: &mut Unit<'_>,
+    bound: &Bound,
+    index: &crate::index::Index,
+    optimize: u8,
+) -> Result<Vec<u8>, AllocatedError> {
+    let (functions, objects) = allocated(unit, bound, index, optimize)?;
     let types = unit.types.clone();
     let type_of = move |ty| types[ty as usize];
     let symbols: Vec<Vec<hearth_emit::text::Symbol>> = functions
@@ -296,7 +333,18 @@ pub fn allocated_assembly(
     bound: &Bound,
     index: &crate::index::Index,
 ) -> Result<String, AllocatedError> {
-    let (functions, objects) = allocated(unit, bound, index)?;
+    allocated_assembly_at(unit, bound, index, 0)
+}
+
+/// As [`allocated_assembly`], with the optimizer tier `optimize`, as
+/// [`allocated_object_at`] takes it.
+pub fn allocated_assembly_at(
+    unit: &mut Unit<'_>,
+    bound: &Bound,
+    index: &crate::index::Index,
+    optimize: u8,
+) -> Result<String, AllocatedError> {
+    let (functions, objects) = allocated(unit, bound, index, optimize)?;
     let types = unit.types.clone();
     let type_of = move |ty| types[ty as usize];
     let mut text = String::new();
