@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::process::Command;
+use std::sync::atomic::AtomicU32;
 
 use hearth_abi::bind::{SymbolKind, Tables};
 use hearth_abi::ir::{Ir, IrArg, IrAsm};
@@ -16,9 +17,28 @@ use hearth_frontend::bind::bind;
 use hearth_frontend::declare::{Unit, read};
 use hearth_frontend::pp::{self, MemoryHeaders};
 
+// The programs the lowering and both emitters are measured with, run through this
+// emitter too.
+mod corpus {
+    include!("../../hearth-frontend/tests/common/programs.rs");
+}
+
 /// A program: the C of its function, and the statement `main` prints its result with.
 const PROGRAMS: &[(&str, &str)] = &[
     ("int f(int a, int b) { int c = a + b * 2; return c - a; }", "f(7, 3)"),
+    ("long g(long x) { return x + 1; } int f(int a) { return (int)g(a); }", "f(7)"),
+    ("int f(int a) { return (long long)a * 2; }", "f(7)"),
+    ("int g = 5; int f(void) { g += 2; return g; }", "f()"),
+    ("int g; static int s = 3; int f(int a) { s += a; g = s * 2; return g + s; }", "f(4)"),
+    ("int a[3] = { 1, 2, 3 }; int f(void) { a[1] = a[0] + a[2]; return a[1]; }", "f()"),
+    ("char *p = \"hi\"; int f(void) { p++; return p[0]; }", "f()"),
+    ("int x = 7; int *q = &x; int f(void) { return *q + 1; }", "f()"),
+    ("struct S { int a; char b; }; struct S s = { 4, 'c' }; int f(void) { s.a += s.b; return s.a; }", "f()"),
+    ("double d = 1.5; int f(void) { return (int)(d * 2); }", "f()"),
+    ("int g = 9; int f(void) { static int *p = &g; return *p; }", "f()"),
+    ("short s = -2; unsigned u = 4000000000u; int f(void) { return (int)(s + (int)u); }", "f()"),
+    ("long l = 1234567890123L; int f(void) { return (int)(l >> 20); }", "f()"),
+    ("static char m[8] = \"ab\"; int f(void) { m[2] = 'c'; return m[0] + m[2]; }", "f()"),
     ("int f(int n) { int s = 0; for (int i = 0; i < n; i++) { if (i == 3) continue; s += i; } return s; }", "f(8)"),
     ("int f(int n) { switch (n) { case 1: return 10; case 2: case 3: return 20; default: break; } return 0; }", "f(2)"),
     ("int f(int n) { int x = 0; goto skip; x = 1; skip: return x + n; }", "f(4)"),
@@ -231,7 +251,15 @@ const ASM: &[(&str, &str)] = &[
 
 /// A unit read, bound, typed and lowered: the unit, and each body's records, call
 /// arguments, `asm` entries and the declarator of its function.
-type Lowered = (Unit<'static>, Vec<Vec<Ir>>, Vec<Vec<IrArg>>, Vec<Vec<IrAsm>>, Vec<u32>);
+type Lowered = (
+    Unit<'static>,
+    Vec<Vec<Ir>>,
+    Vec<Vec<IrArg>>,
+    Vec<Vec<IrAsm>>,
+    Vec<u32>,
+    hearth_frontend::init::Initializers,
+    Vec<hearth_frontend::init::Object>,
+);
 
 fn lowered(source: &'static str) -> Lowered {
     let mut files = HashMap::new();
@@ -247,6 +275,10 @@ fn lowered(source: &'static str) -> Lowered {
     let mut unit = read(tokens, &index, sources, arena);
     let bound = bind(&mut unit);
     assert!(bound.errors.is_empty(), "{source}: {:?}", bound.errors);
+    // The unit's initialized objects are written before the bodies are typed: the
+    // bodies append the strings of their own static objects to the same data.
+    let initializers = hearth_frontend::init::initialize(&mut unit, &bound);
+    assert!(initializers.errors.is_empty(), "{source}: {:?}", initializers.errors);
     let mut bodies = Vec::new();
     for which in 0..index.declarations.len() {
         let open = index.declarations[which].body;
@@ -276,12 +308,100 @@ fn lowered(source: &'static str) -> Lowered {
         asm.push(c);
         declarators.push(d);
     }
-    (unit, ir, args, asm, declarators)
+    // The bodies' static objects, named as GCC names them once every body is typed.
+    let block = hearth_frontend::init::block_objects(&mut unit);
+    (unit, ir, args, asm, declarators, initializers, block)
+}
+
+/// The unit's data as assembly: the objects of static storage duration the unit
+/// defines, with their initializers, and those its bodies declare.
+fn data(
+    unit: &Unit<'_>,
+    initializers: &hearth_frontend::init::Initializers,
+    block: &[hearth_frontend::init::Object],
+    type_of: &dyn Fn(hearth_abi::types::TypeId) -> hearth_abi::types::Type,
+) -> String {
+    use hearth_emit::data::{Address, Data, Object, Target};
+
+    fn addresses<'a>(
+        relocations: &[hearth_frontend::init::Relocation],
+        strings: &'a [Vec<u8>],
+        unit: &Unit<'_>,
+    ) -> Vec<Address<'a>> {
+        relocations
+            .iter()
+            .map(|relocation| Address {
+                offset: relocation.offset,
+                target: match relocation.target {
+                    hearth_abi::init::Target::Symbol(name) => Target::Symbol(Box::leak(
+                        String::from_utf8_lossy(unit.text(name)).into_owned().into_boxed_str(),
+                    )),
+                    hearth_abi::init::Target::String(at) => Target::String(&strings[at as usize]),
+                },
+                addend: relocation.addend,
+            })
+            .collect()
+    }
+
+    let mut data = Data::new();
+    for object in &initializers.objects {
+        let symbol = unit.symbol(object.name).expect("an initialized object is a symbol of the unit");
+        let name = String::from_utf8_lossy(unit.text(object.name)).into_owned();
+        let addresses = addresses(&object.relocations, &initializers.strings, unit);
+        data.place(
+            &Object {
+                name: &name,
+                global: symbol.storage & hearth_abi::declare::STATIC == 0,
+                ty: symbol.ty,
+                image: Some(&object.image),
+                addresses: &addresses,
+            },
+            type_of,
+        )
+        .expect("the object is placed");
+    }
+    for symbol in &unit.symbols {
+        if symbol.kind != SymbolKind::Object
+            || !symbol.definition
+            || initializers.objects.iter().any(|object| object.name == symbol.name)
+            || block.iter().any(|object| object.name == symbol.name)
+        {
+            continue;
+        }
+        let name = String::from_utf8_lossy(unit.text(symbol.name)).into_owned();
+        data.place(
+            &Object {
+                name: &name,
+                global: symbol.storage & hearth_abi::declare::STATIC == 0,
+                ty: symbol.ty,
+                image: None,
+                addresses: &[],
+            },
+            type_of,
+        )
+        .expect("the object is placed");
+    }
+    for object in block {
+        let ty = unit.block_statics.iter().find(|found| found.name == object.name).expect("the body's object").ty;
+        let addresses = addresses(&object.relocations, &unit.static_data.strings, unit);
+        data.place(
+            &Object {
+                name: object.label.as_deref().expect("a body's object is named"),
+                global: false,
+                ty,
+                image: Some(&object.image),
+                addresses: &addresses,
+            },
+            type_of,
+        )
+        .expect("the body's object is placed");
+    }
+    data.finish()
 }
 
 /// The assembly of the unit's functions.
 fn assembly(source: &'static str) -> String {
-    let (unit, bodies, args, asm, declarators) = lowered(source);
+    let (unit, bodies, args, asm, declarators, initializers, block) = lowered(source);
     let types = unit.types.clone();
     let type_of = move |ty| types[ty as usize];
     let members = unit.members.clone();
@@ -308,11 +428,20 @@ fn assembly(source: &'static str) -> String {
             }
         }
         let name = String::from_utf8_lossy(unit.text(function_type)).into_owned();
+        // A body's static object is not a symbol of the unit's scope: it is named by
+        // the private label the unit gives it.
         let symbol = |hash: u64| {
-            unit.symbol(hash).map(|found| Symbol {
-                name: std::str::from_utf8(unit.text(hash)).unwrap_or(""),
-                function: found.kind == SymbolKind::Function,
-            })
+            unit.symbol(hash)
+                .map(|found| Symbol {
+                    name: std::str::from_utf8(unit.text(hash)).unwrap_or(""),
+                    function: found.kind == SymbolKind::Function,
+                })
+                .or_else(|| {
+                    block
+                        .iter()
+                        .find(|object| object.name == hash)
+                        .map(|object| Symbol { name: object.label.as_deref().unwrap_or(""), function: false })
+                })
         };
         if std::env::var_os("DUMP").is_some() {
             eprintln!("{name}: frame size {} slots {:?} asm {:?}", frame.size, frame.slots, asm[which]);
@@ -333,19 +462,32 @@ fn assembly(source: &'static str) -> String {
             &text::emit(&function, &type_of, &allocation, &frame).unwrap_or_else(|error| panic!("{source}: {error:?}")),
         );
     }
+    text.push_str(&data(&unit, &initializers, &block, &type_of));
     text
+}
+
+/// The number of the next directory of a compiled program, so that the tests' programs
+/// do not write over one another's.
+static DIRECTORIES: AtomicU32 = AtomicU32::new(0);
+
+fn directory(kind: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!(
+        "hearth-emit-{kind}-{}-{}",
+        std::process::id(),
+        DIRECTORIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ))
 }
 
 /// The program of the function `source` with a `main` that prints the value of `call`.
 fn program(source: &str, call: &str) -> String {
     format!(
-        "int printf(const char *, ...);\n{source}\nint main(void) {{ printf(\"%d\\n\", (int)({call})); return 0; }}\n"
+        "int printf(const char *, ...);\n{source}\nint main(void) {{ printf(\"%lld\\n\", (long long)({call})); return 0; }}\n"
     )
 }
 
 /// Compiles the program `source` with GCC, runs it.
 fn gcc_output(program: &str) -> String {
-    let dir = std::env::temp_dir().join(format!("hearth-emit-gcc-{}", std::process::id()));
+    let dir = directory("gcc");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("unit.c"), program).unwrap();
     let binary = dir.join("unit");
@@ -364,7 +506,7 @@ fn gcc_output(program: &str) -> String {
 
 /// Assembles the assembly `text` and links it with the library, runs the program.
 fn hearth_output(text: &str, program: &str) -> String {
-    let dir = std::env::temp_dir().join(format!("hearth-emit-{}", std::process::id()));
+    let dir = directory("hearth");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("unit.s"), text).unwrap();
     let binary = dir.join("unit");
@@ -375,6 +517,41 @@ fn hearth_output(text: &str, program: &str) -> String {
     let output = String::from_utf8_lossy(&run.stdout).into_owned();
     std::fs::remove_dir_all(&dir).unwrap();
     output
+}
+
+#[test]
+fn the_lowering_s_programs_run_as_gcc_compiles_them() {
+    let mut disagreements = Vec::new();
+    for (source, args) in corpus::PROGRAMS {
+        let arguments = args.iter().map(|argument| argument.to_string()).collect::<Vec<_>>().join(", ");
+        let call = format!("f({arguments})");
+        let program: &'static str = Box::leak(program(source, &call).into_boxed_str());
+        let text = match std::panic::catch_unwind(|| assembly(program)) {
+            Ok(text) => text,
+            Err(panic) => {
+                let reason = panic
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| panic.downcast_ref::<&str>().map(|found| found.to_string()))
+                    .unwrap_or_default();
+                disagreements.push(format!("{source}\n  hearth: the emission failed: {reason}"));
+                continue;
+            }
+        };
+        let hearth = std::panic::catch_unwind(|| hearth_output(&text, program));
+        let gcc = gcc_output(program);
+        let hearth = match hearth {
+            Ok(hearth) => hearth,
+            Err(_) => {
+                disagreements.push(format!("{source}\n  gcc: {}\n  hearth: the program did not run", gcc.trim()));
+                continue;
+            }
+        };
+        if hearth != gcc {
+            disagreements.push(format!("{source}\n  gcc: {}\n  hearth: {}", gcc.trim(), hearth.trim()));
+        }
+    }
+    assert!(disagreements.is_empty(), "{}", disagreements.join("\n"));
 }
 
 #[test]

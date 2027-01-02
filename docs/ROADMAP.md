@@ -305,8 +305,9 @@ every call by the System V AMD64 ABI. The IR is the optimizer's input (M7).
       — a call's, an `asm` statement's or a `memcpy`'s take every register the caller
       preserves, a division's `%rax` and `%rdx`, a shift's `%rcx`, a `va_arg`'s
       `%rax`; spill slots in the frame (`tests/allocate.rs`).
-- [x] x86-64 emission as assembly (`hearth_emit::emit`, AT&T text for GNU `as`, the
-      allocated code's oracle; the machine bytes are `hearth-codegen`'s below): the frame below the saved registers and aligned to 16 bytes; the
+- [x] x86-64 emission as assembly (`hearth_emit::text`, AT&T text for GNU `as`, the
+      allocated code's oracle; the machine bytes are `hearth-codegen`'s below): the frame below the saved
+      registers and aligned to 16 bytes; the
       integer operations of 8, 16, 32 and 64 bits and the SSE2 operations of `float`
       and `double`; the conversions among them, an unsigned 64-bit integer to
       floating in halves; calls with the arguments classified by eightbytes, staged
@@ -319,15 +320,18 @@ every call by the System V AMD64 ABI. The IR is the optimizer's input (M7).
       `%N`, the labels of an `asm goto`, the modifiers `w`, `k`, `q`, `b`, `h`, `c`,
       `n`, `P`, `%%`, `%=`, `%{`, `%|`, `%}`), the clobbers' registers saved and
       restored (`docs/review/2027-01-02-x86-emission.md`).
-- [x] Differential testing against GCC's binaries: `tests/emit.rs` compiles each of
-      its 93 programs — the arithmetic and conversions, pointers, arrays and
-      structures, bit-fields, variably modified objects, calls with structures in
-      registers and in memory, variadic functions, `asm` statements — by Hearth and
-      by `gcc -O0`, runs both, and requires the same output.
-- [ ] Differential testing over a corpus of units (the amalgamation's own shell
-      among them): compiled by Hearth and by `gcc -O0`, both run, their outputs
-      compared; the long double, the unions passed by registers, the `-mno-sse`
-      corners.
+- [x] Differential testing against GCC's binaries: `hearth-emit/tests/text.rs`
+      compiles each of its 93 programs — the arithmetic and conversions, pointers,
+      arrays and structures, bit-fields, variably modified objects, calls with
+      structures in registers and in memory, variadic functions, `asm` statements —
+      by Hearth and by `gcc -O0`, runs both, and requires the same output; then
+      the corpus the lowering and both emitters share
+      (`hearth-frontend/tests/common/programs.rs`), and eleven programs with the
+      unit's objects of static storage duration, which `hearth_emit::data` places.
+- [ ] Differential testing over a corpus of units beyond the shared corpus (the
+      amalgamation's own shell among them): compiled by Hearth and by `gcc -O0`,
+      both run, their outputs compared; the long double, the unions passed by
+      registers, the `-mno-sse` corners.
 - [x] x86-64 emission as machine bytes through the encoder (`hearth-x86`) into an
       ELF object (`hearth-codegen`, ADR 0010): the frame aligned to 16 bytes, the
       integer operations of 8, 16, 32 and 64 bits and the SSE2 operations of `float`
