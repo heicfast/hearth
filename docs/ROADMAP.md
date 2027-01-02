@@ -259,9 +259,43 @@ walk is the reference for the GPU passes.
       no expression reads after them, a body's nested blocks before its own objects;
       a statement without a side effect and the operand of `sizeof` read nothing.
 
-## M5 — Register allocation and x86-64 lowering
+## M5 — Lowering to an IR, register allocation and x86-64
 
-- [ ] System V ABI, SSE2, kernel code model, `-mno-sse`, relocations.
+The design: `hearth_abi::lower` walks a body's typed tree over the body's tables, as
+the typing pass does, and writes the function's IR into the body's region as flat
+records — virtual registers, typed instructions, labels — so that the thread that
+types a body can lower it on the device, and the host downloads the IR with the packed
+records. The host then allocates registers and emits x86-64. The semantics of `-O0`:
+every local object in its frame slot, every expression temporary a virtual register,
+every call by the System V AMD64 ABI. The IR is the optimizer's input (M7).
+
+- [ ] The IR (`hearth_abi::ir`): one record an instruction — its operation, the type of
+      its result, and its operands — with the operations `Const`, `Addr` (a frame slot
+      or a static object, with an offset), `Load`, `Store`, `Bin` and `Fbin` (integer
+      and floating arithmetic), `Cmp`, `Convert`, `Call`, `Ret`, `Br`, `Jmp`, `Label`,
+      `Memcpy` (a structure's), `Alloca` (a variably modified object's), and the
+      statement positions labels name.
+- [ ] The lowering of the typed tree: every expression kind with its conversion nodes;
+      the statements, with a `switch` as a chain of comparisons and a `goto` to the
+      label's position; calls with their arguments classified for the ABI; a
+      structure assigned or returned by memory; an `asm` statement's operands as its
+      typed nodes say; a variably modified object's bound evaluated and its storage
+      taken from the stack for its block; a statement expression's value.
+- [ ] Register allocation: liveness by a backward walk, a linear scan in instruction
+      order, nothing live in a caller-saved register across a call, spill slots in
+      the frame.
+- [ ] x86-64 emission (AT&T assembly first, assembled by GNU `as`; machine bytes in
+      M6): the frame aligned to 16 bytes, the integer operations of 8, 16, 32 and 64
+      bits and the SSE2 operations of `float` and `double`, the conversions among
+      them, calls with the variadic `%al` and the stack arguments, the returns in
+      `%rax`/`%rdx` or `%xmm0`/`%xmm1` or by memory, a frame pointer for storage
+      taken from the stack.
+- [ ] Differential testing against GCC: a corpus of units compiled by Hearth and by
+      `gcc -O0`, both run, their outputs compared instruction for instruction's worth
+      of behaviour — the integers, the floating values, the structures and the
+      addresses' relationships; then the amalgamation's own shell.
+- [ ] The System V ABI's corners: structures of two eightbytes in registers, unions,
+      bit-fields, `_Bool`, `long double` (x87), `-mno-sse`, the kernel code model.
 
 ## M6 — ELF64 emission, driver, daemon
 
