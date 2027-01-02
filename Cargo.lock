@@ -136,6 +136,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-emit"
+version = "0.1.0"
+dependencies = [
+ "hearth-abi",
+ "hearth-frontend",
+]
+
+[[package]]
 name = "hearth-frontend"
 version = "0.1.0"
 dependencies = [

@@ -593,8 +593,13 @@ fn statement_inner<T: Context>(pass: &mut Pass, tables: &mut T, at: u32) -> Type
         Stmt::Label(_, labeled, ..) => statement(pass, tables, labeled),
         Stmt::Break(..) | Stmt::Continue(..) | Stmt::Null(..) => Ok(()),
         Stmt::Asm { template, outputs, inputs, labels, tokens, .. } => {
-            asm_operands(pass, tables, outputs, true)?;
-            asm_operands(pass, tables, inputs, false)?;
+            // The operands' typed nodes, linked in the statement's order, for the
+            // lowering; the lists of the parse tree name the operands' constraints.
+            let typed = Operands {
+                first: asm_operands(pass, tables, outputs, true)?,
+                second: asm_operands(pass, tables, inputs, false)?,
+                third: NO_NODE,
+            };
             asm_names(pass, tables, outputs, inputs, tokens.start)?;
             asm_template(pass, tables, template, outputs, inputs)?;
             // Every label is one of the body's, and is named once among the labels
@@ -614,6 +619,7 @@ fn statement_inner<T: Context>(pass: &mut Pass, tables: &mut T, at: u32) -> Type
                     return Err(pass.error(SemaErrorKind::AsmDuplicateOperand(name), at));
                 }
             }
+            tables.set_operands(at, typed);
             Ok(())
         }
     }
@@ -623,13 +629,15 @@ fn statement_inner<T: Context>(pass: &mut Pass, tables: &mut T, at: u32) -> Type
 /// piece of its template.
 const ASM_STRING_BYTES: usize = 256;
 
-/// Types the operands of an `asm` statement's list `list`. An output is an lvalue that
-/// is not read-only, and its constraint begins with `=` or `+`; an input is a value,
-/// and its constraint begins with neither, or an lvalue when every alternative of its
-/// constraint is a memory class, as such an operand is addressed, not loaded. Each
-/// operand's typed node is its own record over its expression's typed node, with the
-/// expression's type and lvalue-ness.
-fn asm_operands<T: Context>(pass: &mut Pass, tables: &mut T, list: Args, output: bool) -> Typed_<()> {
+/// Types the operands of an `asm` statement's list `list`, linking their typed nodes
+/// as the lowering reads them; the first of the list, or [`NO_ARG`]. An output is an
+/// lvalue that is not read-only, and its constraint begins with `=` or `+`; an input is
+/// a value, and its constraint begins with neither, or an lvalue when every
+/// alternative of its constraint is a memory class, as such an operand is addressed,
+/// not loaded. Each operand's typed node is its own record over its expression's typed
+/// node, with the expression's type and lvalue-ness.
+fn asm_operands<T: Context>(pass: &mut Pass, tables: &mut T, list: Args, output: bool) -> Typed_<u32> {
+    let (mut first, mut last) = (NO_ARG, NO_ARG);
     let mut at = list.first;
     while at != NO_ARG {
         let entry = tables.arg(at);
@@ -679,9 +687,22 @@ fn asm_operands<T: Context>(pass: &mut Pass, tables: &mut T, list: Args, output:
         if tables.ty(value.ty).kind == TypeKind::Void {
             return Err(pass.error(SemaErrorKind::WrongOperand("a void value as an asm operand"), tokens.start));
         }
-        put(pass, tables, node, value.ty, value.lvalue, Expr::AsmOperand { name, constraint, expression: value.node })?;
+        let operand = put(
+            pass,
+            tables,
+            node,
+            value.ty,
+            value.lvalue,
+            Expr::AsmOperand { name, constraint, expression: value.node },
+        )?;
+        last = tables
+            .push_typed_arg(operand.node, last)
+            .ok_or_else(|| pass.error(SemaErrorKind::OutOfStorage, tokens.start))?;
+        if first == NO_ARG {
+            first = last;
+        }
     }
-    Ok(())
+    Ok(first)
 }
 
 /// The `=` and `+` of an `asm` operand's constraint: which of them is the first

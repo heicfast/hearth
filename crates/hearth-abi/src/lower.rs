@@ -113,6 +113,12 @@ struct Lower<'t, T> {
     /// The storage each open block's variably modified objects took: the number of
     /// their [`Op::Alloca`] instructions to give back at the block's end.
     taken: [u32; BLOCKS],
+    /// The scope each open block's variably modified storage was taken under, which
+    /// its [`Op::Alloca`]s and [`Op::Free`]s name: the emitter keeps the stack pointer
+    /// of the scope's first alloca and gives the stack back to it.
+    scopes: [u64; BLOCKS],
+    /// The next scope's number.
+    scope: u64,
     /// The typed argument of the next item of the initializer being lowered.
     next_item: u32,
     /// The nesting of the block being lowered, which a statement expression's block is
@@ -132,6 +138,8 @@ impl<'t, T: Context> Lower<'t, T> {
             open_switches: 0,
             bounds: [(NO_REG, NO_REG); BOUNDS],
             taken: [0; BLOCKS],
+            scopes: [0; BLOCKS],
+            scope: 0,
             next_item: NO_REG,
             depth: 0,
         }
@@ -393,7 +401,7 @@ impl<T: Context> Lower<'_, T> {
         }
         self.depth = outer;
         for _ in taken..self.taken[depth] {
-            self.emit_into(Ir::new(Op::Free, NO_TYPE))?;
+            self.emit_into(Ir::new(Op::Free, NO_TYPE).with(self.scopes[depth]))?;
         }
         Ok(())
     }
@@ -537,7 +545,12 @@ impl<T: Context> Lower<'_, T> {
                 self.statement(labeled, depth)
             }
             Stmt::Asm { template, outputs, inputs, clobbers, labels, qualifiers, .. } => {
-                let operands = self.asm_operands(outputs, inputs)?;
+                // The operands' typed nodes, as the typing pass linked them.
+                let typed = self.tables.operands(at);
+                let operands = self.asm_operands(
+                    Args { first: typed.first, count: outputs.count },
+                    Args { first: typed.second, count: inputs.count },
+                )?;
                 let clobbers = self.asm_clobbers(clobbers)?;
                 let labels = self.asm_labels(labels)?;
                 let template = self.tables.string_constant(template).ok_or(LowerError::OutOfStorage)?;
@@ -556,8 +569,8 @@ impl<T: Context> Lower<'_, T> {
         for (list, output) in [(outputs, true), (inputs, false)] {
             let mut at = list.first;
             while at != NO_ARG {
-                let node = self.tables.arg(at).expr;
-                let Expr::AsmOperand { name, constraint, expression } = self.tables.expr(node) else {
+                let node = self.tables.typed_arg(at).expr;
+                let Expr::AsmOperand { name, constraint, expression } = self.tables.typed(node).node else {
                     return Err(LowerError::Unsupported("an asm operand outside its statement"));
                 };
                 let value = if output || self.tables.typed(node).lvalue {
@@ -567,11 +580,11 @@ impl<T: Context> Lower<'_, T> {
                 };
                 let constraint = self.tables.string_constant(constraint).ok_or(LowerError::OutOfStorage)?;
                 let name = if name == NO_NODE { NO_NAME } else { self.tables.name(name) };
-                last = self.link(last, IrAsm::operand(value, constraint, name))?;
+                last = self.link(last, IrAsm::operand(value, constraint, name, self.tables.typed(node).ty))?;
                 if first == NO_REG {
                     first = last;
                 }
-                at = self.tables.arg(at).next;
+                at = self.tables.typed_arg(at).next;
             }
         }
         Ok(first)
@@ -703,7 +716,15 @@ impl<T: Context> Lower<'_, T> {
                 if !typedef && !stored {
                     // The object's place is this storage, which [`Op::Local`] names by
                     // the declarator.
-                    self.emit(Ir::new(Op::Alloca, ty).over(size, at))?;
+                    // The block's first alloca opens a scope the emitter keeps the stack
+                    // pointer under; the block's frees give the stack back to it.
+                    let taken = self.taken.get_mut(depth).ok_or(LowerError::OutOfStorage)?;
+                    if *taken == 0 {
+                        let scope = self.scopes.get_mut(depth).ok_or(LowerError::OutOfStorage)?;
+                        *scope = self.scope;
+                        self.scope += 1;
+                    }
+                    self.emit(Ir::new(Op::Alloca, ty).over(size, at).with(self.scopes[depth]))?;
                     *self.taken.get_mut(depth).ok_or(LowerError::OutOfStorage)? += 1;
                 }
             }
@@ -1408,8 +1429,9 @@ impl<T: Context> Lower<'_, T> {
     fn conditional(&mut self, condition: VReg, then: VReg, otherwise: VReg, ty: TypeId) -> Lowered<VReg> {
         let condition = self.value(condition)?;
         let (then_label, else_, done) = (self.mark(), self.mark(), self.mark());
-        self.branch(condition, then_label, else_)?;
+        // The temporary is taken before the branch, so that both arms find its address.
         let result = if self.in_memory(ty) { self.temp(ty)? } else { self.reg() };
+        self.branch(condition, then_label, else_)?;
         self.place_label(then_label)?;
         self.arm(result, then, ty)?;
         self.jump(done)?;

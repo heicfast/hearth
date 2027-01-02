@@ -1,0 +1,418 @@
+//! The emitted assembly means what GCC compiles the program to: each program's
+//! functions are lowered, allocated, laid out and written as assembly, which GNU `as`
+//! assembles and the linker links with the library; the program runs, and its output is
+//! the output of the program GCC compiles from the same source. `RUN=<text>` keeps the
+//! programs containing the text; `SHOW=1` prints their assembly.
+
+use std::collections::HashMap;
+use std::process::Command;
+
+use hearth_abi::bind::{SymbolKind, Tables};
+use hearth_abi::ir::{Ir, IrArg, IrAsm};
+use hearth_abi::pp::expand::PpToken;
+use hearth_abi::types::NO_TYPE;
+use hearth_emit::text::{self, Function, Symbol};
+use hearth_frontend::bind::bind;
+use hearth_frontend::declare::{Unit, read};
+use hearth_frontend::pp::{self, MemoryHeaders};
+
+/// A program: the C of its function, and the statement `main` prints its result with.
+const PROGRAMS: &[(&str, &str)] = &[
+    ("int f(int a, int b) { int c = a + b * 2; return c - a; }", "f(7, 3)"),
+    ("int f(int n) { int s = 0; for (int i = 0; i < n; i++) { if (i == 3) continue; s += i; } return s; }", "f(8)"),
+    ("int f(int n) { switch (n) { case 1: return 10; case 2: case 3: return 20; default: break; } return 0; }", "f(2)"),
+    ("int f(int n) { int x = 0; goto skip; x = 1; skip: return x + n; }", "f(4)"),
+    ("int f(int a, int b) { return a < b ? a * 2 : b * 3; }", "f(9, 4)"),
+    ("int f(int a, int b) { return (a && b) || !a; }", "f(0, 5)"),
+    (
+        "int f(void) { int x = 1; x += 2; x -= 1; x *= 3; x /= 2; x %= 2; x <<= 4; x >>= 1; x &= 12; x |= 8; x ^= 1; return x; }",
+        "f()",
+    ),
+    ("int f(int x) { return -x + +x + ~x; }", "f(3)"),
+    ("int f(void) { int x = 7; return x / -2 + x % 3; }", "f()"),
+    ("int f(void) { unsigned x = 1u; return x - 2u > 0; }", "f()"),
+    ("int f(void) { char c = 'a'; short s = c * 3; long l = s * 1000; return (int)(l / 7) + (char)300; }", "f()"),
+    ("int f(void) { int x = 5; int *p = &x; *p = 6; p[0] += 2; return *p; }", "f()"),
+    ("int f(void) { int a[2] = { 1, 2 }; int *p = a; return *(p + 1) * 10 + p[0]; }", "f()"),
+    ("int f(void) { float x = 1.5; double y = x * 2.0; return (int)y * 100 + (int)(x * 4.0f); }", "f()"),
+    ("int f(void) { double d = 7.5; int i = (int)d; float g = (float)i / 2.0f; return i * 10 + (int)g; }", "f()"),
+    (
+        "int f(void) { struct S { int a; int b : 3; unsigned c : 5; }; struct S s = { 1, 2, 3 }; s.b = -1; s.c += 2; return s.a * 100 + (s.b + 4) * 10 + (int)s.c; }",
+        "f()",
+    ),
+    ("int f(void) { int x = 0; { int x = 1; x += 2; } return x; }", "f()"),
+    ("int f(void) { int a[2] = { 0, 0 }; return sizeof a + sizeof(int[3]); }", "f()"),
+    ("int f(int n) { enum E { A = 1, B } e = B; return e == A ? n : -n; }", "f(5)"),
+    ("int f(void) { struct S { int a; } s = { 1 }, t = s; t.a += s.a; return t.a; }", "f()"),
+    ("int f(void) { int a[3] = { 7, 1 }; return a[0] * 100 + a[1] * 10 + a[2]; }", "f()"),
+    (
+        "int f(void) { int a[2][2] = { 1, { 2, 3 } }; return a[0][0] * 1000 + a[0][1] * 100 + a[1][0] * 10 + a[1][1]; }",
+        "f()",
+    ),
+    (
+        "int f(void) { struct A { int a[2]; int b; }; struct A s = { 1, 2, 3 }; return s.a[0] * 100 + s.a[1] * 10 + s.b; }",
+        "f()",
+    ),
+    ("int f(void) { int g[3] = { [1] = 7, 8 }; return g[0] * 100 + g[1] * 10 + g[2]; }", "f()"),
+    (
+        "int f(void) { union U { int i; char c[4]; }; union U u = { .c = { 1, 2 } }; return u.c[0] * 100 + u.c[1] * 10 + u.c[2]; }",
+        "f()",
+    ),
+    ("int f(void) { char h[8] = \"abc\"; return h[0] + h[2] * 10 + h[3] * 100 + h[7]; }", "f()"),
+    (
+        "int f(void) { struct A { int a[2]; int b; }; struct A t = { .b = 5, .a = { 1 } }; return t.a[0] * 100 + t.a[1] * 10 + t.b; }",
+        "f()",
+    ),
+    (
+        "int f(void) { struct B { int x, y; }; struct { int a[2]; struct B b; } v = { 1, 2, { 3 } }; return v.a[1] * 100 + v.b.x * 10 + v.b.y; }",
+        "f()",
+    ),
+    ("int f(void) { int x = {}; return x + 7; }", "f()"),
+    ("int f(void) { char s[][3] = { \"ab\", \"cd\" }; return s[1][1] + s[0][2] * 10; }", "f()"),
+    ("int f(void) { int x = (struct { int a; }){ 3 }.a; return x; }", "f()"),
+    ("int f(void) { int x = ({ int t = 3; t * 2; }); return x; }", "f()"),
+    ("int f(void) { typedef struct { int a, b; } S; S s = { 1, 2 }; S *p = &s; return p->b * 10 + p->a; }", "f()"),
+    ("int f(int n) { int s = 0; for (int i = 0; i < n; i++) { int a[n]; a[0] = i; s += a[0]; } return s; }", "f(4)"),
+    (
+        "int f(int n) { int a[n]; for (int i = 0; i < n; i++) a[i] = i * i; int s = 0; for (int i = 0; i < n; i++) s += a[i]; return s; }",
+        "f(5)",
+    ),
+    ("int f(void) { int x = 3; return ({ x; }) + ({ int y = x; y; }); }", "f()"),
+    (
+        "int f(int n) { int c = 0; for (int i = 0; i < n; i++) for (int j = i; j < n; j++) { if (j == 2) break; c++; } return c; }",
+        "f(5)",
+    ),
+    ("int f(void) { int x = 5; if (x > 3) { if (x > 10) return 1; } else return 2; return 3; }", "f()"),
+    ("int f(void) { int x = 0; while (x < 10) { x += 2; if (x == 6) continue; if (x == 8) break; } return x; }", "f()"),
+    ("int f(int n) { int r = 1; for (int i = 1; i <= n; i++) r *= i; return r; }", "f(5)"),
+    ("int f(void) { int x = -7; return x / 2 * 100 + x % 2 * 10 + (-x) / 2; }", "f()"),
+    ("int f(void) { unsigned short a = 65535; short b = a; return b; }", "f()"),
+    ("int f(void) { long x = 1L << 40; return (int)(x >> 32); }", "f()"),
+    ("int f(void) { unsigned long x = 0; x -= 1; return (int)(x >> 60); }", "f()"),
+    ("int f(void) { struct S { int a; }; struct S s = { 1 }; struct S t = (struct S){ 2 }; return s.a + t.a; }", "f()"),
+    ("int f(void) { int *p = (int[]){ 3, 4, 5 }; return p[0] + p[2]; }", "f()"),
+    (
+        "int f(void) { struct S { unsigned a : 4; int b : 5; unsigned c : 23; }; struct S s = { 15, -16, 100 }; s.b += 1; return s.a + s.b + (int)s.c; }",
+        "f()",
+    ),
+    ("int f(void) { char c = 127; c++; return c; }", "f()"),
+    ("int f(void) { int x = 2147483647; x++; return x < 0; }", "f()"),
+    (
+        "int f(void) { int v[3][2] = { { 1, 2 }, { 3, 4 }, { 5, 6 } }; int (*row)[2] = v + 1; return (*row)[0] * 10 + row[1][1]; }",
+        "f()",
+    ),
+    ("int f(void) { double a = 0.1; double b = 0.2; return a + b == 0.3; }", "f()"),
+    ("int f(void) { int i = -5; unsigned u = i; return (int)(u % 3) + (i % 3) * 10; }", "f()"),
+    ("int f(void) { char c = -1; return (int)(c < 0) * 10 + (int)((unsigned char)c < 0); }", "f()"),
+    ("int f(void) { int x = 0; for (;;) { x++; if (x == 4) break; } return x; }", "f()"),
+    ("int f(void) { const char *p = \"abc\"; return p[0] + p[2]; }", "f()"),
+    ("int f(void) { struct S { char a; char b; }; struct S s = { 1, 2 }; return s.a * 10 + s.b; }", "f()"),
+    ("int f(void) { struct S { int a[3]; char c; }; struct S s = { { 1, 2, 3 }, 'x' }; return s.a[1] + s.c; }", "f()"),
+    (
+        "int f(void) { int a[4] = { 1, 2, 3, 4 }; int *p = a + 1; int *q = &a[3]; return *p * 100 + *q * 10 + (int)(q - p); }",
+        "f()",
+    ),
+    ("int f(void) { float f = 16777217.0f; return (int)f; }", "f()"),
+    ("int f(void) { double d = -2.75; return (int)d * 10 + (int)(d < 0); }", "f()"),
+    ("int f(void) { float x = 1.0f / 3.0f; double y = 1.0 / 3.0; return (x == y) * 10 + (x < y); }", "f()"),
+    (
+        "int f(void) { struct S { int a; int b; }; struct S s = { 1, 2 }; struct S t = { 3, 4 }; struct S u = s.a < t.a ? s : t; return u.a * 10 + u.b; }",
+        "f()",
+    ),
+    ("int f(void) { int x = 3; int *p = &x; int **q = &p; **q = 8; return x + *p + **q; }", "f()"),
+    ("int f(void) { _Bool b = 5; _Bool c = 0; return b * 100 + c * 10 + (int)!b; }", "f()"),
+    ("int f(void) { int x = 1; int y = sizeof(x++); return x * 10 + y; }", "f()"),
+    (
+        "int f(void) { int a[3] = { 1, 2, 3 }; int *p = a; int s = 0; while (p < a + 3) s += *p++; return s * 10 + (int)(p - a); }",
+        "f()",
+    ),
+    (
+        "int f(void) { char s[] = \"hello\"; char *p = s; int n = 0; while (*p) { n++; p++; } return n * 10 + s[1]; }",
+        "f()",
+    ),
+    ("int f(void) { struct S { int a; int b : 3; unsigned c : 5; }; struct S s = { 1, 2, 3 }; return s.b; }", "f()"),
+    (
+        "int f(void) { struct S { int a; int b : 3; unsigned c : 5; }; struct S s = { 1, 2, 3 }; s.b = -1; return s.b + 8; }",
+        "f()",
+    ),
+    (
+        "int f(void) { struct S { int a; int b : 3; unsigned c : 5; }; struct S s = { 1, 2, 3 }; s.c += 2; return s.c; }",
+        "f()",
+    ),
+    (
+        "int f(void) { struct S { int a; int b : 3; unsigned c : 5; }; struct S s = { 1, 2, 3 }; s.b = -1; s.c += 2; return s.b + 8; }",
+        "f()",
+    ),
+    (
+        "int f(void) { struct S { int a; int b : 3; unsigned c : 5; }; struct S s = { 1, 2, 3 }; s.b = -1; s.c += 2; return s.c; }",
+        "f()",
+    ),
+    (
+        "int f(void) { struct S { int a; int b : 3; unsigned c : 5; }; struct S s = { 1, 2, 3 }; s.b = -1; return s.a; }",
+        "f()",
+    ),
+];
+
+/// Programs with calls between their own functions: the first function is the one
+/// `main` runs; the others are emitted too.
+const CALLS: &[(&str, &str)] = &[
+    ("int g(int a, int b) { return a * 10 + b; } int f(int a, int b) { return g(a, g(b, a)) + g(b, a); }", "f(3, 4)"),
+    (
+        "struct S { int a, b; }; struct S g(struct S s, int n) { s.a += n; return s; } int f(void) { struct S s = { 1, 2 }; s = g(s, 5); return s.a * 10 + s.b; }",
+        "f()",
+    ),
+    (
+        "struct Big { int a[5]; }; struct Big g(struct Big b) { b.a[2] = 9; return b; } int f(void) { struct Big b = { { 1, 2, 3, 4, 5 } }; b = g(b); return b.a[0] + b.a[2]; }",
+        "f()",
+    ),
+    ("double g(double x, double y) { return x * y + 1.0; } int f(void) { return (int)(g(2.5, 4.0) * 10); }", "f()"),
+    (
+        "int f(int a, int b, int c, int d, int e, int g, int h, int i) { return a + b * 2 + c * 3 + d * 4 + e * 5 + g * 6 + h * 7 + i * 8; }",
+        "f(1, 2, 3, 4, 5, 6, 7, 8)",
+    ),
+    (
+        "int g(int a, int b, int c, int d, int e, int f, int g, int h) { return a - b + c - d + e - f + g - h; } int f(void) { return g(8, 7, 6, 5, 4, 3, 2, 1); }",
+        "f()",
+    ),
+    (
+        "struct P { double x; double y; }; struct P g(struct P p) { p.x = p.x * 2; return p; } int f(void) { struct P p = { 1.5, 2.5 }; p = g(p); return (int)(p.x * 10) + (int)p.y; }",
+        "f()",
+    ),
+    (
+        "struct M { int a; double b; }; struct M g(struct M m) { m.b += m.a; return m; } int f(void) { struct M m = { 3, 4.5 }; m = g(m); return (int)m.b * 10 + m.a; }",
+        "f()",
+    ),
+    (
+        "int sum(int n, ...) { __builtin_va_list ap; __builtin_va_start(ap, n); int s = 0; for (int i = 0; i < n; i++) s += __builtin_va_arg(ap, int); __builtin_va_end(ap); return s; } int f(void) { return sum(5, 1, 2, 3, 4, 5) * 10 + sum(2, 10, 20); }",
+        "f()",
+    ),
+    (
+        "double mean(int n, ...) { __builtin_va_list ap; __builtin_va_start(ap, n); double s = 0; for (int i = 0; i < n; i++) s += __builtin_va_arg(ap, double); __builtin_va_end(ap); return s / n; } int f(void) { return (int)(mean(3, 1.5, 2.5, 3.0) * 10); }",
+        "f()",
+    ),
+];
+
+/// Programs with `asm` statements: their operands by their constraints, their clobbers,
+/// and the labels an `asm goto` reaches.
+const ASM: &[(&str, &str)] = &[
+    ("int f(int x) { asm volatile (\"\" : \"+r\"(x) : :); return x; }", "f(9)"),
+    ("int f(int x) { int y; asm (\"movl %1, %0\" : \"=r\"(y) : \"r\"(x)); return y; }", "f(42)"),
+    ("int f(int a, int b) { int d; asm (\"addl %2, %0\" : \"=r\"(d) : \"0\"(a), \"r\"(b)); return d; }", "f(30, 12)"),
+    ("int f(int x) { asm (\"addl $1, %0\" : \"+r\"(x)); return x; }", "f(4)"),
+    ("int f(int x) { int y; asm (\"leal 1(%1), %0\" : \"=&r\"(y) : \"r\"(x)); return y; }", "f(6)"),
+    ("int f(int x) { int y = x; asm (\"movl $7, %0\" : \"=m\"(y)); return y; }", "f(1)"),
+    ("int f(int x) { int y; asm (\"movl %1, %0\" : \"=r\"(y) : \"m\"(x)); return y; }", "f(8)"),
+    (
+        "int f(int x) { int y = x * 2; asm volatile (\"\" : : \"r\"(x) : \"rbx\", \"r12\", \"cc\"); return y + x; }",
+        "f(5)",
+    ),
+    ("int f(int x) { int y; asm (\"movl %%eax, %0\" : \"=r\"(y) : \"a\"(x)); return y; }", "f(11)"),
+    ("int f(int x) { asm goto (\"jmp %l0\" : : : : skip); return 1; skip: return 2; }", "f(1)"),
+    ("int f(int x) { asm goto (\"jmp %l[skip]\" : : : : skip); return 1; skip: return 2; }", "f(1)"),
+    ("int f(void) { int y; asm (\"movl %1, %0\" : \"=r\"(y) : \"i\"(42)); return y; }", "f()"),
+    ("int f(int x) { int y; asm (\"movl %[in], %[out]\" : [out]\"=r\"(y) : [in]\"r\"(x)); return y; }", "f(13)"),
+    ("int f(void) { int y; asm (\"movl $42, %0 # 100%%\" : \"=r\"(y)); return y; }", "f()"),
+    ("long f(void) { long y; asm (\"movq $5, %q0\" : \"=r\"(y)); return y; }", "f()"),
+    ("int f(int x) { int y; asm (\"movl %k1, %k0\" : \"=r\"(y) : \"r\"(x)); return y; }", "f(17)"),
+    ("int f(int x) { int y; asm (\"movl %1, %0\" : \"=r,m\"(y) : \"r,i\"(x)); return y; }", "f(19)"),
+    (
+        "int f(int a, int b, int c, int d) { int y; asm (\"movl %1, %0; addl %2, %0; addl %3, %0\" : \"=&r\"(y) : \"r\"(a), \"r\"(b), \"r\"(c), \"r\"(d) : \"cc\"); return y + d; }",
+        "f(1, 2, 3, 4)",
+    ),
+    (
+        "int f(double x) { double y; asm (\"addsd %2, %0\" : \"=x\"(y) : \"x\"(x), \"x\"(1.5)); return (int)y; }",
+        "f(2.25)",
+    ),
+    (
+        "int f(void) { int x = 1, y = 2, z = 3, w = 4; asm volatile (\"\" : \"+r\"(x), \"+r\"(y), \"+r\"(z), \"+r\"(w) : : \"rcx\", \"rdx\"); return x * 1000 + y * 100 + z * 10 + w; }",
+        "f()",
+    ),
+];
+
+/// A unit read, bound, typed and lowered: the unit, and each body's records, call
+/// arguments, `asm` entries and the declarator of its function.
+type Lowered = (Unit<'static>, Vec<Vec<Ir>>, Vec<Vec<IrArg>>, Vec<Vec<IrAsm>>, Vec<u32>);
+
+fn lowered(source: &'static str) -> Lowered {
+    let mut files = HashMap::new();
+    files.insert("unit.c".to_string(), source.as_bytes().to_vec());
+    let (expansion, walk) = pp::preprocess(Box::new(MemoryHeaders { files, directories: Vec::new() }), "unit.c")
+        .expect("the unit preprocesses");
+    let sources: Vec<&'static [u8]> =
+        walk.file_sources().iter().map(|s| &*Box::leak(s.to_vec().into_boxed_slice())).collect();
+    let sources: &'static [&'static [u8]] = Box::leak(sources.into_boxed_slice());
+    let tokens: &'static [PpToken] = Box::leak(expansion.output.into_boxed_slice());
+    let arena: &'static [u8] = Box::leak(walk.arena().to_vec().into_boxed_slice());
+    let index = hearth_frontend::index::model(tokens);
+    let mut unit = read(tokens, &index, sources, arena);
+    let bound = bind(&mut unit);
+    assert!(bound.errors.is_empty(), "{source}: {:?}", bound.errors);
+    let mut bodies = Vec::new();
+    for which in 0..index.declarations.len() {
+        let open = index.declarations[which].body;
+        if open == hearth_abi::index::NO_TOKEN {
+            continue;
+        }
+        let close = index.partner[open as usize];
+        let record = unit.records.declarations[which];
+        let init = unit.records.init_declarators[record.declarators.start as usize];
+        let name = unit.records.declarators[init.declarator as usize].name;
+        let function = unit.symbol(name).map(|symbol| symbol.ty).unwrap_or(NO_TYPE);
+        let body = unit.read_body(open, close).expect("the body reads");
+        unit.type_body(function, body).unwrap_or_else(|error| panic!("{source}: {error:?}"));
+        unit.ir.clear();
+        unit.ir_args.clear();
+        unit.asm.clear();
+        hearth_abi::lower::lower(&mut unit, body).unwrap_or_else(|error| panic!("{source}: {error:?}"));
+        bodies.push((unit.ir.clone(), unit.ir_args.clone(), unit.asm.clone(), init.declarator as u32));
+    }
+    let mut ir = Vec::new();
+    let mut args = Vec::new();
+    let mut asm = Vec::new();
+    let mut declarators = Vec::new();
+    for (a, b, c, d) in bodies {
+        ir.push(a);
+        args.push(b);
+        asm.push(c);
+        declarators.push(d);
+    }
+    (unit, ir, args, asm, declarators)
+}
+
+/// The assembly of the unit's functions.
+fn assembly(source: &'static str) -> String {
+    let (unit, bodies, args, asm, declarators) = lowered(source);
+    let types = unit.types.clone();
+    let type_of = move |ty| types[ty as usize];
+    let members = unit.members.clone();
+    let params = unit.params.clone();
+    let mut text = String::new();
+    for (which, ir) in bodies.iter().enumerate() {
+        let allocation = hearth_emit::regalloc::allocate(ir, &args[which], &asm[which], &type_of)
+            .unwrap_or_else(|error| panic!("{source}: {error:?}"));
+        let function_type = unit.records.declarators[declarators[which] as usize].name;
+        let ty = unit.symbol(function_type).map(|s| s.ty).unwrap_or(NO_TYPE);
+        let frame = hearth_emit::frame::layout(ir, ty, &allocation, &type_of, &args[which]);
+        if std::env::var_os("DUMP").is_some() {
+            for (at, record) in ir.iter().enumerate() {
+                let ty = if record.ty == NO_TYPE { None } else { Some(type_of(record.ty)) };
+                eprintln!(
+                    "  {at:3} {:?} ty={ty:?} a={} b={} c={} bits={:#x} place={:?}",
+                    record.op,
+                    record.a,
+                    record.b,
+                    record.c,
+                    record.bits,
+                    allocation.places.get(record.a as usize)
+                );
+            }
+        }
+        let name = String::from_utf8_lossy(unit.text(function_type)).into_owned();
+        let symbol = |hash: u64| {
+            unit.symbol(hash).map(|found| Symbol {
+                name: std::str::from_utf8(unit.text(hash)).unwrap_or(""),
+                function: found.kind == SymbolKind::Function,
+            })
+        };
+        if std::env::var_os("DUMP").is_some() {
+            eprintln!("{name}: frame size {} slots {:?} asm {:?}", frame.size, frame.slots, asm[which]);
+        }
+        let function = Function {
+            name: &name,
+            global: true,
+            ty,
+            ir,
+            args: &args[which],
+            asm: &asm[which],
+            strings: &unit.strings,
+            members: &members,
+            params: &params,
+            symbol: &symbol,
+        };
+        text.push_str(
+            &text::emit(&function, &type_of, &allocation, &frame).unwrap_or_else(|error| panic!("{source}: {error:?}")),
+        );
+    }
+    text
+}
+
+/// The program of the function `source` with a `main` that prints the value of `call`.
+fn program(source: &str, call: &str) -> String {
+    format!(
+        "int printf(const char *, ...);\n{source}\nint main(void) {{ printf(\"%d\\n\", (int)({call})); return 0; }}\n"
+    )
+}
+
+/// Compiles the program `source` with GCC, runs it.
+fn gcc_output(program: &str) -> String {
+    let dir = std::env::temp_dir().join(format!("hearth-emit-gcc-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("unit.c"), program).unwrap();
+    let binary = dir.join("unit");
+    let compiled = Command::new("gcc")
+        .args(["-std=gnu99", "-O0", "-w", "-o"])
+        .arg(&binary)
+        .arg(dir.join("unit.c"))
+        .output()
+        .unwrap();
+    assert!(compiled.status.success(), "{}", String::from_utf8_lossy(&compiled.stderr));
+    let run = Command::new(&binary).output().unwrap();
+    let output = String::from_utf8_lossy(&run.stdout).into_owned();
+    std::fs::remove_dir_all(&dir).unwrap();
+    output
+}
+
+/// Assembles the assembly `text` and links it with the library, runs the program.
+fn hearth_output(text: &str, program: &str) -> String {
+    let dir = std::env::temp_dir().join(format!("hearth-emit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("unit.s"), text).unwrap();
+    let binary = dir.join("unit");
+    let compiled = Command::new("gcc").args(["-o"]).arg(&binary).arg(dir.join("unit.s")).output().unwrap();
+    assert!(compiled.status.success(), "{program}\n{}", String::from_utf8_lossy(&compiled.stderr));
+    let run = Command::new(&binary).output().unwrap();
+    assert!(run.status.success(), "{program}\n{}", String::from_utf8_lossy(&run.stderr));
+    let output = String::from_utf8_lossy(&run.stdout).into_owned();
+    std::fs::remove_dir_all(&dir).unwrap();
+    output
+}
+
+#[test]
+fn the_emitted_assembly_runs_as_gcc_compiles_the_program() {
+    let only = std::env::var("RUN").ok();
+    let mut disagreements = Vec::new();
+    for (source, call) in PROGRAMS.iter().chain(CALLS).chain(ASM) {
+        let program: &'static str = Box::leak(program(source, call).into_boxed_str());
+        if only.as_deref().is_some_and(|only| !program.contains(only)) {
+            continue;
+        }
+        let text = match std::panic::catch_unwind(|| assembly(program)) {
+            Ok(text) => text,
+            Err(panic) => {
+                let reason = panic
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| panic.downcast_ref::<&str>().map(|found| found.to_string()))
+                    .unwrap_or_default();
+                disagreements.push(format!("{source}\n  hearth: the emission failed: {reason}"));
+                continue;
+            }
+        };
+        if std::env::var_os("SHOW").is_some() {
+            eprintln!("{text}");
+        }
+        let hearth = std::panic::catch_unwind(|| hearth_output(&text, program));
+        let gcc = gcc_output(program);
+        let hearth = match hearth {
+            Ok(hearth) => hearth,
+            Err(_) => {
+                disagreements.push(format!("{source}\n  gcc: {}\n  hearth: the program did not run", gcc.trim()));
+                continue;
+            }
+        };
+        if hearth != gcc {
+            disagreements.push(format!("{source}\n  gcc: {}\n  hearth: {}", gcc.trim(), hearth.trim()));
+        }
+    }
+    assert!(disagreements.is_empty(), "{}", disagreements.join("\n"));
+}

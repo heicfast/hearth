@@ -82,10 +82,13 @@ pub enum Op {
     /// The `c` bytes at the address `b` are copied to the address `a`: a structure's,
     /// a union's or an array's value, of the type `ty`.
     Memcpy,
-    /// `a` holds the address of `bits` bytes taken from the stack for the block the
-    /// instruction is in, of a variably modified object; [`Op::Free`] gives them back.
+    /// `a` holds the address of the `b` bytes taken from the stack for the block the
+    /// instruction is in, of the variably modified object the declarator `c` declares;
+    /// `bits` names the block's scope, whose first [`Op::Alloca`] the emitter keeps the
+    /// stack pointer under. [`Op::Free`] gives the bytes back.
     Alloca,
-    /// The bytes the block's [`Op::Alloca`] took are given back.
+    /// The stack the scope `bits` took is given back to where the scope's first
+    /// [`Op::Alloca`] found it.
     Free,
     /// `a` holds the address of a temporary of `bits` bytes for the function's
     /// duration: where a structure's, a union's or an array's value is held as it is
@@ -242,25 +245,29 @@ pub struct IrAsm {
     pub value: VReg,
     pub constraint: u32,
     pub name: u64,
+    /// The type of the operand, which gives its register its width; [`NO_TYPE`] for a
+    /// clobber or a label.
+    pub ty: TypeId,
     pub next: u32,
 }
 
 impl IrAsm {
-    /// An operand whose register is `value`, whose constraint is the string constant
-    /// `constraint` and whose symbolic name's hash is `name`, [`NO_NAME`] for none.
-    pub const fn operand(value: VReg, constraint: u32, name: u64) -> Self {
-        IrAsm { value, constraint, name, next: NO_REG }
+    /// An operand whose register is `value`, of the type `ty`, whose constraint is the
+    /// string constant `constraint` and whose symbolic name's hash is `name`, [`NO_NAME`]
+    /// for none.
+    pub const fn operand(value: VReg, constraint: u32, name: u64, ty: TypeId) -> Self {
+        IrAsm { value, constraint, name, ty, next: NO_REG }
     }
 
     /// A clobber whose spelling is the string constant `constraint`.
     pub const fn clobber(constraint: u32) -> Self {
-        IrAsm { value: NO_REG, constraint, name: NO_NAME, next: NO_REG }
+        IrAsm { value: NO_REG, constraint, name: NO_NAME, ty: NO_TYPE, next: NO_REG }
     }
 
     /// A label an `asm goto` goes to: the label `label`, named `name` in the template,
     /// by the hash of the name.
     pub const fn label(label: Label, name: u64) -> Self {
-        IrAsm { value: label, constraint: NO_REG, name, next: NO_REG }
+        IrAsm { value: label, constraint: NO_REG, name, ty: NO_TYPE, next: NO_REG }
     }
 }
 
@@ -289,8 +296,9 @@ mod tests {
         assert_eq!((asm.ty, asm.a, asm.b, asm.c), (NO_TYPE, 1, 2, 3));
         assert_eq!(Ir::new(Op::Ret, NO_TYPE).template(), NO_REG);
         assert_eq!(Ir::new(Op::Ret, NO_TYPE).qualifiers(), 0);
-        let operand = IrAsm::operand(7, 4, 9);
-        assert_eq!((operand.value, operand.constraint, operand.name, operand.next), (7, 4, 9, NO_REG));
+        let operand = IrAsm::operand(7, 4, 9, 5);
+        assert_eq!((operand.value, operand.constraint, operand.name, operand.ty, operand.next), (7, 4, 9, 5, NO_REG));
+        assert_eq!(IrAsm::clobber(4).ty, NO_TYPE);
         assert_eq!(IrAsm::clobber(4).value, NO_REG);
         assert_eq!((IrAsm::label(3, 9).value, IrAsm::label(3, 9).constraint), (3, NO_REG));
     }

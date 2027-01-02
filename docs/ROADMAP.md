@@ -292,25 +292,42 @@ every call by the System V AMD64 ABI. The IR is the optimizer's input (M7).
       literals, statement expressions, variably modified objects in loops, and the
       control flow's corners. Calls, `va_arg` and `asm` are checked by their records
       (`tests/lower.rs`) until the emitter runs them.
-- [ ] Register allocation: liveness by a backward walk, a linear scan in instruction
-      order, nothing live in a caller-saved register across a call, spill slots in
-      the frame.
 - [x] The x86-64 encoder (`hearth-x86`, ADR 0008): the bytes of the integer and the
       scalar floating instructions from their operands, with the fields a branch, a
       rip-relative operand or a symbol's address leaves to the emitter; 2,838
       spellings checked byte for byte against GNU `as` in its oracle tests.
-- [ ] x86-64 emission, machine bytes through `hearth-x86`: the frame aligned to 16 bytes, the integer operations of 8, 16, 32 and 64
-      bits and the SSE2 operations of `float` and `double`, the conversions among
-      them, calls with the variadic `%al` and the stack arguments, the returns in
-      `%rax`/`%rdx` or `%xmm0`/`%xmm1` or by memory, a frame pointer for storage
-      taken from the stack; `asm` statements with their operands' registers chosen by
-      their constraints, the constraints' classes and matching numbers and the
-      clobbers' names judged as GCC's backend judges them (the names and the errors
-      are listed in `docs/review/2027-01-02-asm-lowering.md`).
-- [ ] Differential testing against GCC: a corpus of units compiled by Hearth and by
-      `gcc -O0`, both run, their outputs compared instruction for instruction's worth
-      of behaviour — the integers, the floating values, the structures and the
-      addresses' relationships; then the amalgamation's own shell.
+- [x] Register allocation (`hearth_emit::regalloc`): liveness by a backward flow over
+      the body's branches, so a loop's back edge keeps a register live; a linear scan
+      over the ranges; nothing live in a register an instruction in its range changes
+      — a call's, an `asm` statement's or a `memcpy`'s take every register the caller
+      preserves, a division's `%rax` and `%rdx`, a shift's `%rcx`, a `va_arg`'s
+      `%rax`; spill slots in the frame (`tests/allocate.rs`).
+- [x] x86-64 emission (`hearth_emit::emit`, AT&T assembly for GNU `as`; machine bytes
+      in M6): the frame below the saved registers and aligned to 16 bytes; the
+      integer operations of 8, 16, 32 and 64 bits and the SSE2 operations of `float`
+      and `double`; the conversions among them, an unsigned 64-bit integer to
+      floating in halves; calls with the arguments classified by eightbytes, staged
+      when a register is read and written, the variadic `%al`, the stack arguments;
+      the returns in `%rax`/`%rdx`, `%xmm0`/`%xmm1` or through the hidden pointer;
+      `va_start` and `va_arg`; variably modified objects' storage under their scope;
+      `asm` statements with their operands' registers chosen by their constraints
+      (the classes `r`, `q`, `a`-`d`, `S`, `D`, `x`, `m`, `g`, `p`, the immediates,
+      matching numbers, `=` and `+`, `&`), the template's references (`%[name]`,
+      `%N`, the labels of an `asm goto`, the modifiers `w`, `k`, `q`, `b`, `h`, `c`,
+      `n`, `P`, `%%`, `%=`, `%{`, `%|`, `%}`), the clobbers' registers saved and
+      restored (`docs/review/2027-01-02-x86-emission.md`).
+- [x] Differential testing against GCC's binaries: `tests/emit.rs` compiles each of
+      its 93 programs — the arithmetic and conversions, pointers, arrays and
+      structures, bit-fields, variably modified objects, calls with structures in
+      registers and in memory, variadic functions, `asm` statements — by Hearth and
+      by `gcc -O0`, runs both, and requires the same output.
+- [ ] Differential testing over a corpus of units (the amalgamation's own shell
+      among them): compiled by Hearth and by `gcc -O0`, both run, their outputs
+      compared; the long double, the unions passed by registers, the `-mno-sse`
+      corners.
+- [ ] x86-64 emission as machine bytes through the encoder (`hearth-x86`), the
+      selection of `hearth-emit` written twice — once as the text the oracle runs,
+      once as the bytes `ld` links — and the two checked to agree.
 - [ ] The System V ABI's corners: structures of two eightbytes in registers, unions,
       bit-fields, `_Bool`, `long double` (x87), `-mno-sse`, the kernel code model.
 
