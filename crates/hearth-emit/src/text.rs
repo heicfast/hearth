@@ -2794,7 +2794,14 @@ impl<'f, 'a> Emitter<'f, 'a> {
         match bound {
             Bound::Register(register) => Ok(match modifier {
                 Some('P') => inst::integer(*register).name(Size::Qword).to_string(),
-                Some('h') => ["ah", "ch", "dh", "bh"][*register as usize].to_string(),
+                Some('h') => {
+                    // The high byte of a general register exists for `ax`, `cx`, `dx`
+                    // and `bx` alone.
+                    if *register > 3 {
+                        return Err(Error::Unsupported("the %h modifier names a register without a high byte"));
+                    }
+                    ["ah", "ch", "dh", "bh"][*register as usize].to_string()
+                }
                 Some(modifier) => spelled(&Operand::register(
                     *register,
                     match modifier {
