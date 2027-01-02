@@ -173,17 +173,17 @@ impl Tables for Unit<'_> {
 
     // A body's declarations bind into its scope log while a block is open, and the
     // lookups see the log before the unit's bindings.
-    fn bind_enumerator(&mut self, name: u64, value: Value) {
+    fn bind_enumerator(&mut self, name: u64, value: Value, index: u32) {
         if self.scope_marks.is_empty() {
             self.constants.insert(name, value);
         } else {
-            self.scopes.push((name, Scoped::Constant(value)));
+            self.scopes.push((name, Scoped::Constant(value, index)));
         }
     }
 
     fn enumerator_value(&self, name: u64) -> Option<Value> {
         match self.scopes.iter().rev().find(|(bound, _)| *bound == name) {
-            Some((_, Scoped::Constant(value))) => Some(*value),
+            Some((_, Scoped::Constant(value, _))) => Some(*value),
             Some(_) => None,
             None => self.constants.get(&name).copied(),
         }

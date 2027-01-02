@@ -218,7 +218,8 @@ pub trait Tables: declare::Context + expr::Context + expr::Resolver {
     fn enumerator_count(&self) -> u32;
     fn enumerator(&self, index: u32) -> Enumerator;
     /// Binds an enumerator's value, for the constant expressions that name it.
-    fn bind_enumerator(&mut self, name: u64, value: Value);
+    /// Binds the enumerator of the index `index` in the enumerator table to its value.
+    fn bind_enumerator(&mut self, name: u64, value: Value, index: u32);
     /// The value bound for the enumerator `name`.
     fn enumerator_value(&self, name: u64) -> Option<Value>;
     fn typedef(&self, name: u64) -> Option<TypeId>;
@@ -1346,7 +1347,7 @@ fn define_enum<T: Tables>(tables: &mut T, ty: TypeId, specs: &declare::Specifier
         tables
             .add_enumerator(Enumerator { name: enumerator.name, value: value as i64, ty: kind as TypeId })
             .ok_or(Fault { kind: BindErrorKind::OutOfStorage, at: specs.record.start })?;
-        tables.bind_enumerator(enumerator.name, Value { bits: value as u64, kind });
+        tables.bind_enumerator(enumerator.name, Value { bits: value as u64, kind }, tables.enumerator_count() - 1);
     }
     let fits_32 = (i32::MIN as i128..=i32::MAX as i128).contains(&low) && high <= i32::MAX as i128
         || low >= 0 && high <= u32::MAX as i128;

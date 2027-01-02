@@ -340,3 +340,49 @@ fn variably_modified_types_are_typed_with_their_bounds() {
     assert_eq!(arrays[0].0, hearth_abi::types::VARIABLE);
     assert!(arrays[0].1 != hearth_abi::types::NO_BOUND, "the bound is typed");
 }
+
+/// A typed node that is an identifier names what the pass bound it to: the body's
+/// init-declarator of an automatic object, a parameter's number, a block's enumerator,
+/// or — by its name alone — a symbol of the unit.
+#[test]
+fn identifiers_name_their_bindings() {
+    use hearth_abi::sema::{ENUMERATOR, NO_BINDING, PARAMETER};
+    let (mut unit, index) =
+        unit("int g(void); int f(int p) { int a = p; enum { E = 3 } e = E; return a + e + g(); }\n");
+    typed(&mut unit, &index, 1).unwrap();
+    let bindings: Vec<(u64, u32)> = unit
+        .typed
+        .iter()
+        .filter_map(|typed| match typed.node {
+            Expr::Ident(name) => Some((name, typed.binding)),
+            _ => None,
+        })
+        .collect();
+    let names: Vec<(u64, u32)> = bindings
+        .iter()
+        .map(|(name, binding)| {
+            (
+                *name,
+                if *binding == NO_BINDING {
+                    NO_BINDING
+                } else if binding & PARAMETER != 0 {
+                    PARAMETER
+                } else if binding & ENUMERATOR != 0 {
+                    ENUMERATOR
+                } else {
+                    0
+                },
+            )
+        })
+        .collect();
+    assert_eq!(
+        names,
+        [
+            (name_hash(b"p"), PARAMETER),
+            (name_hash(b"E"), ENUMERATOR),
+            (name_hash(b"a"), 0),
+            (name_hash(b"e"), 0),
+            (name_hash(b"g"), NO_BINDING),
+        ]
+    );
+}

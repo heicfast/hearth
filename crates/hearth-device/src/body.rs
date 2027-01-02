@@ -802,13 +802,13 @@ impl Tables for Reading<'_> {
 
     // A body's declarations bind into its scope log while a block is open, and the
     // lookups see the log before the unit's bindings.
-    fn bind_enumerator(&mut self, name: u64, value: expr::Value) {
-        sema::Context::bind_scoped(self, name, Scoped::Constant(value));
+    fn bind_enumerator(&mut self, name: u64, value: expr::Value, index: u32) {
+        sema::Context::bind_scoped(self, name, Scoped::Constant(value, index));
     }
 
     fn enumerator_value(&self, name: u64) -> Option<expr::Value> {
         match self.logged(name) {
-            Some(Scoped::Constant(value)) => Some(value),
+            Some(Scoped::Constant(value, _)) => Some(value),
             Some(_) => None,
             // SAFETY: the host fills the unit's table for the capacity it names.
             None => unsafe { self.tables.unit.constants.get(name) },

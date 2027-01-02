@@ -62,9 +62,20 @@ pub enum Scoped {
     Typedef(TypeId),
     /// A tag the block declares, and its type.
     Tag(TypeId),
-    /// The value of an enumerator the block declares, whose type is the value's kind.
-    Constant(Value),
+    /// The value of an enumerator the block declares, whose type is the value's kind,
+    /// and the enumerator's index in the enumerator table ([[`NO_BINDING`]] when the
+    /// binding is not a body's).
+    Constant(Value, u32),
 }
+
+/// The binding of a typed node that is not an identifier, or one that names a symbol
+/// of the unit: a static object, a function or an enumerator of the file scope.
+pub const NO_BINDING: u32 = u32::MAX;
+/// With a parameter's number: the binding of a typed node that names a parameter.
+pub const PARAMETER: u32 = 1 << 31;
+/// With an enumerator's index in the enumerator table: the binding of a typed node that
+/// names an enumerator a block declares.
+pub const ENUMERATOR: u32 = 1 << 30;
 
 /// A typed expression node: its type, whether it is an lvalue, its kind with its
 /// operands in the typed tree, and, for a statement expression, the compound statement
@@ -75,6 +86,11 @@ pub struct Typed {
     pub lvalue: bool,
     pub node: Expr,
     pub block: u32,
+    /// What an identifier names, as the pass bound it: the init-declarator of the
+    /// object in the body, [`PARAMETER`] with a parameter's number, or [`ENUMERATOR`]
+    /// with an enumerator's index; [`NO_BINDING`] for every other node and for an
+    /// identifier that names a symbol of the unit.
+    pub binding: u32,
 }
 
 /// The typed operands of a statement, in the order its parse node names them: the
@@ -361,7 +377,7 @@ pub fn type_body<T: Context>(tables: &mut T, function: TypeId, body: u32) -> Res
         if param.name != NO_NAME {
             tables.bind_scoped(
                 param.name,
-                Scoped::Object(Local { ty: param.ty, storage: 0, initializer: NO_NODE, declarator: NO_NODE }),
+                Scoped::Object(Local { ty: param.ty, storage: 0, initializer: NO_NODE, declarator: PARAMETER | index }),
             );
         }
     }
@@ -872,7 +888,7 @@ fn bind_declaration<T: Context>(pass: &mut Pass, tables: &mut T, declaration: u3
     for index in before..tables.enumerator_count() {
         let enumerator = tables.enumerator(index);
         let value = Value { bits: enumerator.value as u64, kind: tables.ty(enumerator.ty).kind as u8 };
-        tables.bind_scoped(enumerator.name, Scoped::Constant(value));
+        tables.bind_scoped(enumerator.name, Scoped::Constant(value, index));
     }
     Ok(())
 }
@@ -1178,8 +1194,21 @@ fn pointees_agree<T: Tables>(tables: &T, a: TypeId, b: TypeId) -> bool {
 /// Appends the typed node of the parse node `from`: its kind, with its operands in the
 /// typed tree.
 fn put<T: Context>(pass: &Pass, tables: &mut T, from: u32, ty: TypeId, lvalue: bool, node: Expr) -> Typed_<Val> {
+    put_bound(pass, tables, from, ty, lvalue, node, NO_BINDING)
+}
+
+/// [`put`], with the binding of an identifier.
+fn put_bound<T: Context>(
+    pass: &Pass,
+    tables: &mut T,
+    from: u32,
+    ty: TypeId,
+    lvalue: bool,
+    node: Expr,
+    binding: u32,
+) -> Typed_<Val> {
     let at = tables.expr_tokens(from).start;
-    let typed = Typed { ty, lvalue, node, block: body::NO_STMT };
+    let typed = Typed { ty, lvalue, node, block: body::NO_STMT, binding };
     let index = tables.push_typed(from, typed).ok_or_else(|| pass.error(SemaErrorKind::OutOfStorage, at))?;
     Ok(Val { node: index, from, ty, lvalue })
 }
@@ -1198,7 +1227,13 @@ fn convert<T: Context>(
     if unqualified(tables, from) == target {
         return Ok(node);
     }
-    let typed = Typed { ty: target, lvalue: false, node: Expr::Convert(convert, node), block: body::NO_STMT };
+    let typed = Typed {
+        ty: target,
+        lvalue: false,
+        node: Expr::Convert(convert, node),
+        block: body::NO_STMT,
+        binding: NO_BINDING,
+    };
     let source = tables.typed_from(node);
     tables.push_typed(source, typed).ok_or_else(|| pass.error(SemaErrorKind::OutOfStorage, at))
 }
@@ -1210,7 +1245,13 @@ fn read<T: Context>(pass: &Pass, tables: &mut T, value: Val, at: u32) -> Typed_<
     let node = tables
         .push_typed(
             value.from,
-            Typed { ty, lvalue: false, node: Expr::Convert(Convert::Lvalue, value.node), block: body::NO_STMT },
+            Typed {
+                ty,
+                lvalue: false,
+                node: Expr::Convert(Convert::Lvalue, value.node),
+                block: body::NO_STMT,
+                binding: NO_BINDING,
+            },
         )
         .ok_or_else(|| pass.error(SemaErrorKind::OutOfStorage, at))?;
     Ok(Val { node, from: value.from, ty, lvalue: false })
@@ -1408,10 +1449,15 @@ fn expression_inner<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, at: 
         }
         Expr::Ident(name) => {
             let scoped = tables.scoped(name);
+            let binding = match scoped {
+                Some(Scoped::Object(local)) => local.declarator,
+                Some(Scoped::Constant(_, index)) => ENUMERATOR | index,
+                _ => NO_BINDING,
+            };
             let (ty, lvalue) = match scoped {
                 Some(Scoped::Typedef(_)) => return Err(pass.error(SemaErrorKind::TypeNameAsValue(name), at)),
                 Some(Scoped::Object(local)) => (local.ty, true),
-                Some(Scoped::Constant(value)) => (u32::from(value.kind), false),
+                Some(Scoped::Constant(value, _)) => (u32::from(value.kind), false),
                 Some(Scoped::Tag(_)) | None => match tables.symbol(name) {
                     Some(symbol) if symbol.kind == SymbolKind::Typedef => {
                         return Err(pass.error(SemaErrorKind::TypeNameAsValue(name), at));
@@ -1433,7 +1479,7 @@ fn expression_inner<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, at: 
                 tables.static_used(local.declarator);
             }
             let lvalue = lvalue && bare(tables, ty).kind != TypeKind::Function;
-            put(pass, tables, from, ty, lvalue, parsed)
+            put_bound(pass, tables, from, ty, lvalue, parsed, binding)
         }
         Expr::Unary(op, operand) => unary(pass, tables, from, op, operand, at),
         Expr::Binary(op, left, right) => binary(pass, tables, from, op, left, right, at),
@@ -1536,7 +1582,7 @@ fn expression_inner<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, at: 
             let ty = if node == NO_NODE { TypeKind::Void as TypeId } else { tables.typed(node).ty };
             tables.set_operands(compound, Operands::one(node));
             let index = tables
-                .push_typed(from, Typed { ty, lvalue: false, node: parsed, block: compound })
+                .push_typed(from, Typed { ty, lvalue: false, node: parsed, block: compound, binding: NO_BINDING })
                 .ok_or_else(|| pass.error(SemaErrorKind::OutOfStorage, at))?;
             Ok(Val { node: index, from, ty, lvalue: false })
         }
@@ -1791,7 +1837,13 @@ fn assigned<T: Context>(
             let computed = tables
                 .push_typed(
                     from,
-                    Typed { ty: result, lvalue: false, node: Expr::Binary(op, a, b), block: body::NO_STMT },
+                    Typed {
+                        ty: result,
+                        lvalue: false,
+                        node: Expr::Binary(op, a, b),
+                        block: body::NO_STMT,
+                        binding: NO_BINDING,
+                    },
                 )
                 .ok_or_else(|| pass.error(SemaErrorKind::OutOfStorage, at))?;
             assign(pass, tables, Val { node: computed, from, ty: result, lvalue: false }, l.ty, at)?
@@ -2102,8 +2154,13 @@ fn decay<T: Context>(pass: &Pass, tables: &mut T, value: Val, at: u32) -> Typed_
         element
     };
     let pointer = add(tables, Type::pointer(element), at)?;
-    let typed =
-        Typed { ty: pointer, lvalue: false, node: Expr::Convert(Convert::Decay, value.node), block: body::NO_STMT };
+    let typed = Typed {
+        ty: pointer,
+        lvalue: false,
+        node: Expr::Convert(Convert::Decay, value.node),
+        block: body::NO_STMT,
+        binding: NO_BINDING,
+    };
     let node = tables.push_typed(value.from, typed).ok_or_else(|| pass.error(SemaErrorKind::OutOfStorage, at))?;
     Ok(Val { node, from: value.from, ty: pointer, lvalue: false })
 }

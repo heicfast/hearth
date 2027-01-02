@@ -37,8 +37,9 @@ pub const PACK_KERNEL: &CStr = c"hearth_body_pack";
 /// [`TYPE_DEPTH`], where a level takes at most as much as a block declaration's binding
 /// does, 7.9 KB: half a megabyte holds the pass's depth with the initializer writer's
 /// 7.5 KB of frames and a margin. A device's driver may take less
-/// ([`Context::largest_stack_size`]); the reader then takes the most the device gives,
-/// and its depth follows from it ([`GpuBodyReader::typing_depth`]). The driver's
+/// ([`Context::largest_stack_size`], asked for this size and never more, as the driver
+/// keeps the room a larger limit takes); the reader then takes the most the device
+/// gives, and its depth follows from it ([`GpuBodyReader::typing_depth`]). The driver's
 /// default on a T4 is a thirty-second of this.
 pub const BODY_STACK: usize = 512 * 1024;
 
@@ -904,7 +905,20 @@ impl Base {
             // the host's, as every operand of a typed node is.
             found => found,
         };
-        Typed { node, block: self.stmt(found.block), ..found }
+        Typed { node, block: self.stmt(found.block), binding: self.binding(found.binding), ..found }
+    }
+
+    /// The binding of an identifier as the host numbers it: a body object's
+    /// init-declarator and a block's enumerator are records of the body's tables; a
+    /// parameter's number and a symbol's name are the same to both.
+    fn binding(&self, binding: u32) -> u32 {
+        use hearth_abi::sema::{ENUMERATOR, NO_BINDING, PARAMETER};
+        if binding == NO_BINDING || binding & PARAMETER != 0 {
+            return binding;
+        }
+        let table = if binding & ENUMERATOR != 0 { Records::Enumerators } else { Records::InitDeclarators };
+        let index = binding & !(PARAMETER | ENUMERATOR);
+        self.index(table, index) | (binding & ENUMERATOR)
     }
 
     /// The index as the device numbers it: the unit's records, then the body's own.
