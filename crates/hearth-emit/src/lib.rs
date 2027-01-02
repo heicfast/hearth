@@ -10,6 +10,7 @@
 //! value a virtual register of its type. The allocation is a reference implementation
 //! for the host; its records are plain enough for a kernel to produce them later.
 
+pub mod bytes;
 pub mod data;
 pub mod frame;
 pub mod inst;

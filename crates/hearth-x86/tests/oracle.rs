@@ -642,6 +642,18 @@ fn the_conditions_match_gnu_as() {
 }
 
 #[test]
+fn the_extensions_of_the_low_byte_registers_take_a_rex_prefix() {
+    // Without a REX prefix a byte register four to seven is AH, CH, DH or BH.
+    let cases: Vec<Case> = vec![
+        case("movzbq %dil, %rdi", hearth_x86::movzx(&gp(Reg::Rdi, Size::Qword), &gp(Reg::Rdi, Size::Byte), Size::Byte)),
+        case("movsbl %sil, %eax", hearth_x86::movsx(&gp(Reg::Rax, Size::Dword), &gp(Reg::Rsi, Size::Byte), Size::Byte)),
+        case("movzbl %bpl, %eax", hearth_x86::movzx(&gp(Reg::Rax, Size::Dword), &gp(Reg::Rbp, Size::Byte), Size::Byte)),
+        case("movswl %sp, %eax", hearth_x86::movsx(&gp(Reg::Rax, Size::Dword), &gp(Reg::Rsp, Size::Word), Size::Word)),
+    ];
+    group(cases);
+}
+
+#[test]
 fn the_extensions_match_gnu_as() {
     let mut cases = Vec::new();
     let zero_extend: [(Size, &str); 5] = [
@@ -843,6 +855,31 @@ fn the_scalar_float_instructions_match_gnu_as() {
         "movq %xmm7, 8(%rbx)",
         sse::xmm_to_int(&memory(Address::Base(Reg::Rbx, 8), Size::Qword), Xmm::Xmm7, Size::Qword),
     ));
+    group(cases);
+}
+
+#[test]
+fn the_whole_register_instructions_match_gnu_as() {
+    let cases: Vec<Case> = vec![
+        case("pcmpeqd %xmm15, %xmm15", sse::all_ones(Xmm::Xmm15, &xmm(Xmm::Xmm15))),
+        case("pcmpeqd %xmm3, %xmm10", sse::all_ones(Xmm::Xmm10, &xmm(Xmm::Xmm3))),
+        case("pslld $31, %xmm15", sse::shift_left_d(Xmm::Xmm15, 31)),
+        case("psllq $32, %xmm9", sse::shift_left_q(Xmm::Xmm9, 32)),
+        case("movaps %xmm0, %xmm3", sse::move_aligned(Xmm::Xmm3, &xmm(Xmm::Xmm0))),
+        case("movaps %xmm10, %xmm12", sse::move_aligned(Xmm::Xmm12, &xmm(Xmm::Xmm10))),
+        case(
+            "movaps %xmm0, 48(%rbp)",
+            sse::move_aligned_to(&memory(Address::Base(Reg::Rbp, 48), Size::Qword), Xmm::Xmm0),
+        ),
+        case(
+            "movaps -16(%rbp), %xmm7",
+            sse::move_aligned(Xmm::Xmm7, &memory(Address::Base(Reg::Rbp, -16), Size::Qword)),
+        ),
+        case(
+            "movaps %xmm14, (%rsp)",
+            sse::move_aligned_to(&memory(Address::Base(Reg::Rsp, 0), Size::Qword), Xmm::Xmm14),
+        ),
+    ];
     group(cases);
 }
 

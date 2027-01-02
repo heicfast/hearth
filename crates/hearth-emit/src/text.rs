@@ -357,16 +357,16 @@ fn clobbered(name: &[u8]) -> Result<Option<u8>, Error> {
 
 /// The emitter of one function: its decisions are records of instructions
 /// ([`Piece`]), which the text writer renders and the byte writer encodes.
-struct Emitter<'a> {
-    function: &'a Function<'a>,
-    type_of: &'a dyn Fn(TypeId) -> Type,
-    allocation: &'a Allocation,
-    frame: &'a Frame,
+struct Emitter<'f, 'a> {
+    function: &'f Function<'a>,
+    type_of: &'f dyn Fn(TypeId) -> Type,
+    allocation: &'f Allocation,
+    frame: &'f Frame,
     /// The function's code, as it is chosen.
     code: Vec<Piece>,
     /// The symbols of the unit the code names, by their index, each as the IR's symbol
     /// table spells it.
-    symbols: Vec<&'a str>,
+    symbols: Vec<String>,
     /// The callee-saved integer registers the function uses, which the prologue pushes.
     saved: Vec<u8>,
     /// The registers live into each instruction.
@@ -381,7 +381,7 @@ struct Emitter<'a> {
     shift: i64,
 }
 
-impl<'a> Emitter<'a> {
+impl<'f, 'a> Emitter<'f, 'a> {
     /// Adds an instruction.
     fn push(&mut self, op: inst::Op, operands: impl IntoIterator<Item = Operand>) {
         self.code.push(Piece::Instruction(Inst::new(op, operands)));
@@ -404,11 +404,11 @@ impl<'a> Emitter<'a> {
     }
 
     /// The index of the symbol `name` in the code's symbol table.
-    fn symbol(&mut self, name: &'a str) -> u32 {
-        if let Some(at) = self.symbols.iter().position(|found| *found == name) {
+    fn symbol(&mut self, name: &str) -> u32 {
+        if let Some(at) = self.symbols.iter().position(|found| found == name) {
             return at as u32;
         }
-        self.symbols.push(name);
+        self.symbols.push(name.to_string());
         (self.symbols.len() - 1) as u32
     }
 
@@ -863,8 +863,16 @@ impl<'a> Emitter<'a> {
                 let (bits, w) = (record.bits, width(ty));
                 if floating_type(ty) {
                     self.define(record.a, ty, |this, to| {
+                        // The bits of the value, through a scratch: thirty-two of them
+                        // by a thirty-two-bit move, which zero-extends; sixty-four by the
+                        // wide move, as no thirty-two-bit immediate holds them.
                         let scratch = Operand::register(regalloc::SCRATCH[0], w);
-                        this.push(inst::Op::Mov, [scratch, Operand::immediate(bits as i64)]);
+                        let bits = bits as i64;
+                        if w == 4 || bits <= i32::MAX as i64 {
+                            this.push(inst::Op::Mov, [scratch, Operand::immediate(bits)]);
+                        } else {
+                            this.push(inst::Op::Movabs, [scratch, Operand::immediate(bits)]);
+                        }
                         this.push(inst::Op::IntToXmm, [Operand::float(to), scratch]);
                         Ok(())
                     })?;
@@ -1548,9 +1556,10 @@ impl<'a> Emitter<'a> {
                     self.push(inst::Op::Mov, [Operand::register(reg::R11, 8), Operand::at(reg::RBP, at, 8)]);
                 }
                 let base = if staged[index] { reg::R11 } else { self.base(value, reg::R11)? };
-                Operand::at(base, (8 * eightbyte) as i64, 8)
+                Operand::at(base, (8 * eightbyte) as i64, size)
             } else if staged[index] {
-                Operand::at(reg::RBP, self.at(staging) + 8 * index as i64, 8)
+                // The eight bytes staged are read at the argument's width.
+                Operand::at(reg::RBP, self.at(staging) + 8 * index as i64, size)
             } else if floating_type(ty) {
                 self.float_source(value, width(ty))?
             } else {
@@ -2057,14 +2066,15 @@ fn immediate(bits: u64, ty: Type) -> Result<String, Error> {
     Ok(format!("${value}"))
 }
 
-/// Emits the function as assembly: its string constants in `.rodata`, then the function
-/// in `.text`, from the records the emitter chose.
-pub fn emit<'a>(
-    function: &'a Function<'a>,
-    type_of: &'a dyn Fn(TypeId) -> Type,
-    allocation: &'a Allocation,
-    frame: &'a Frame,
-) -> Result<String, Error> {
+/// The records of the function: every decision the emitter made, before any writer
+/// writes it, and the spellings of the symbols of the unit the records name, by their
+/// index.
+pub fn pieces(
+    function: &Function<'_>,
+    type_of: &dyn Fn(TypeId) -> Type,
+    allocation: &Allocation,
+    frame: &Frame,
+) -> Result<(Vec<Piece>, Vec<String>), Error> {
     let mut saved: Vec<u8> = CALLEE_SAVED
         .iter()
         .copied()
@@ -2090,7 +2100,18 @@ pub fn emit<'a>(
         shift,
     };
     emitter.run()?;
-    let symbols = emitter.symbols;
-    let spell = |at: u32| symbols[at as usize];
-    Ok(inst::text(&emitter.code, function.name, function.global, &spell, function.strings))
+    Ok((emitter.code, emitter.symbols))
+}
+
+/// Emits the function as assembly: its string constants in `.rodata`, then the function
+/// in `.text`, from the records the emitter chose.
+pub fn emit(
+    function: &Function<'_>,
+    type_of: &dyn Fn(TypeId) -> Type,
+    allocation: &Allocation,
+    frame: &Frame,
+) -> Result<String, Error> {
+    let (code, symbols) = pieces(function, type_of, allocation, frame)?;
+    let spell = |at: u32| symbols[at as usize].as_str();
+    Ok(inst::text(&code, function.name, function.global, &spell, function.strings))
 }

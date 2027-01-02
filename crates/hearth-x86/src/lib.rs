@@ -964,7 +964,10 @@ fn extend(dst: &Operand, src: &Operand, from: Size, sign: bool) -> Encoded {
             _ => return Err(Invalid("a byte, word or 32-bit source")),
         };
         e.size_prefix(to);
-        e.rex(rex(to == Size::Qword, Some(reg.number()), Site::Operand(src), to));
+        // The source's width, not the destination's, says whether its register is a
+        // byte register: without a REX prefix, a byte register four to seven is AH,
+        // CH, DH or BH.
+        e.rex(rex(to == Size::Qword, Some(reg.number()), Site::Operand(src), from));
         e.byte(0x0F);
         e.byte(opcode);
     }

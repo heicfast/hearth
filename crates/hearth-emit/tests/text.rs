@@ -415,12 +415,27 @@ fn data(
 
 /// The assembly of the unit's functions.
 fn assembly(source: &'static str) -> String {
+    emitted(source).0
+}
+
+/// A function of the unit as the emitter made it: its text, and the records and the
+/// symbols the text renders.
+struct Emitted {
+    name: &'static str,
+    text: String,
+    pieces: Vec<hearth_emit::inst::Piece>,
+    symbols: Vec<String>,
+}
+
+/// The unit's assembly, and each of its functions.
+fn emitted(source: &'static str) -> (String, Vec<Emitted>) {
     let (unit, bodies, args, asm, declarators, initializers, block) = lowered(source);
     let types = unit.types.clone();
     let type_of = move |ty| types[ty as usize];
     let members = unit.members.clone();
     let params = unit.params.clone();
     let mut text = String::new();
+    let mut functions = Vec::new();
     for (which, ir) in bodies.iter().enumerate() {
         let allocation = hearth_emit::regalloc::allocate(ir, &args[which], &asm[which], &type_of)
             .unwrap_or_else(|error| panic!("{source}: {error:?}"));
@@ -441,27 +456,27 @@ fn assembly(source: &'static str) -> String {
                 );
             }
         }
-        let name = String::from_utf8_lossy(unit.text(function_type)).into_owned();
+        let name: &'static str = String::from_utf8_lossy(unit.text(function_type)).into_owned().leak();
         // A body's static object is not a symbol of the unit's scope: it is named by
         // the private label the unit gives it.
         let symbol = |hash: u64| {
             unit.symbol(hash)
                 .map(|found| Symbol {
-                    name: std::str::from_utf8(unit.text(hash)).unwrap_or(""),
+                    name: std::str::from_utf8(unit.text(hash)).unwrap_or("").to_string().leak(),
                     function: found.kind == SymbolKind::Function,
                 })
                 .or_else(|| {
-                    block
-                        .iter()
-                        .find(|object| object.name == hash)
-                        .map(|object| Symbol { name: object.label.as_deref().unwrap_or(""), function: false })
+                    block.iter().find(|object| object.name == hash).map(|object| Symbol {
+                        name: object.label.as_deref().unwrap_or("").to_string().leak(),
+                        function: false,
+                    })
                 })
         };
         if std::env::var_os("DUMP").is_some() {
             eprintln!("{name}: frame size {} slots {:?} asm {:?}", frame.size, frame.slots, asm[which]);
         }
         let function = Function {
-            name: &name,
+            name,
             global: true,
             ty,
             ir,
@@ -472,12 +487,15 @@ fn assembly(source: &'static str) -> String {
             params: &params,
             symbol: &symbol,
         };
-        text.push_str(
-            &text::emit(&function, &type_of, &allocation, &frame).unwrap_or_else(|error| panic!("{source}: {error:?}")),
-        );
+        let (pieces, symbols) = text::pieces(&function, &type_of, &allocation, &frame)
+            .unwrap_or_else(|error| panic!("{source}: {error:?}"));
+        let spell = |at: u32| symbols[at as usize].as_str();
+        let rendered = hearth_emit::inst::text(&pieces, name, true, &spell, &unit.strings);
+        text.push_str(&rendered);
+        functions.push(Emitted { name, text: rendered, pieces, symbols });
     }
     text.push_str(&data(&unit, &initializers, &block, &type_of));
-    text
+    (text, functions)
 }
 
 /// With `TEXT=<directory>`, the assembly of each program is written there under the
@@ -542,6 +560,184 @@ fn hearth_output(text: &str, program: &str) -> String {
     let output = String::from_utf8_lossy(&run.stdout).into_owned();
     std::fs::remove_dir_all(&dir).unwrap();
     output
+}
+
+/// A relocation as `readelf` shows it: the offset, the kind, the symbol and the addend.
+type Relocation = (usize, String, String, i64);
+
+/// GNU `as`'s bytes of a function's text in `.text`, and the relocations it leaves.
+fn assembled(text: &str) -> (Vec<u8>, Vec<Relocation>) {
+    let dir = directory("oracle");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("f.s"), text).unwrap();
+    let object = dir.join("f.o");
+    let status = Command::new("as").arg("--64").arg("-o").arg(&object).arg(dir.join("f.s")).output().unwrap();
+    assert!(status.status.success(), "{text}\n{}", String::from_utf8_lossy(&status.stderr));
+    let binary = dir.join("f.bin");
+    let status =
+        Command::new("objcopy").args(["-O", "binary", "-j", ".text"]).arg(&object).arg(&binary).output().unwrap();
+    assert!(status.status.success(), "objcopy: {}", String::from_utf8_lossy(&status.stderr));
+    let bytes = std::fs::read(&binary).unwrap();
+    let readelf = Command::new("readelf").args(["-rW"]).arg(&object).output().unwrap();
+    assert!(readelf.status.success(), "readelf: {}", String::from_utf8_lossy(&readelf.stderr));
+    let mut relocations = Vec::new();
+    for line in String::from_utf8_lossy(&readelf.stdout).lines().skip(2) {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        // A row starts with its offset in hexadecimal; the title and the columns' names do not.
+        if fields.len() < 6 || !fields[0].chars().all(|found| found.is_ascii_hexdigit()) {
+            continue;
+        }
+        // `Offset Info Type Value Symbol's Name + Addend`; the addend is hexadecimal.
+        let offset = usize::from_str_radix(fields[0], 16).unwrap();
+        let addend = i64::from_str_radix(fields[fields.len() - 1], 16).unwrap();
+        let negative = fields[fields.len() - 2] == "-";
+        let symbol = fields[4..fields.len() - 2].join(" ");
+        relocations.push((offset, fields[2].to_string(), symbol, if negative { -addend } else { addend }));
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+    (bytes, relocations)
+}
+
+/// The bytes of a string as the text writer spells it in a `.string` directive, the
+/// escapes read.
+fn unescaped(literal: &str) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut found = literal.bytes();
+    while let Some(byte) = found.next() {
+        if byte != b'\\' {
+            bytes.push(byte);
+            continue;
+        }
+        match found.next() {
+            Some(b'n') => bytes.push(b'\n'),
+            Some(b't') => bytes.push(b'\t'),
+            Some(b'"') => bytes.push(b'"'),
+            Some(b'\\') => bytes.push(b'\\'),
+            Some(digit @ b'0'..=b'7') => {
+                let mut value = u16::from(digit - b'0');
+                for _ in 0..2 {
+                    match found.next() {
+                        Some(digit @ b'0'..=b'7') => value = value * 8 + u16::from(digit - b'0'),
+                        Some(other) => {
+                            bytes.push(value as u8);
+                            value = 0;
+                            if other != b'\\' {
+                                bytes.push(other);
+                                break;
+                            }
+                        }
+                        None => break,
+                    }
+                }
+                bytes.push(value as u8);
+            }
+            Some(other) => bytes.push(other),
+            None => {}
+        }
+    }
+    bytes
+}
+
+/// The offset of the string constant `at` of the function in `.rodata`: the text
+/// writer places the strings in the order of their numbers, each with its zero.
+fn string_offset(function: &Emitted, at: u32) -> i64 {
+    let prefix = format!(".LC{}_", function.name);
+    let mut offset = 0i64;
+    for line in function.text.lines() {
+        if let Some(rest) = line.strip_prefix(&prefix)
+            && let Some(number) = rest.strip_suffix(':')
+            && number.parse::<u32>() == Ok(at)
+        {
+            return offset;
+        }
+        if let Some(literal) = line.trim().strip_prefix(".string \"") {
+            offset += unescaped(literal.trim_end_matches('"')).len() as i64 + 1;
+        }
+    }
+    panic!("no string constant {at} in {}", function.name);
+}
+
+/// What a relocation of the records comes to as `readelf` spells it. The assembler
+/// names a string constant by its section and its offset there, as it names every
+/// label of its own.
+fn spelled(fixup: &hearth_emit::bytes::Fixup, function: &Emitted) -> Relocation {
+    use hearth_emit::bytes::{Relocation, Target};
+    let kind = match fixup.relocation {
+        Relocation::Plt32 => "R_X86_64_PLT32",
+        Relocation::GotPcRel => "R_X86_64_REX_GOTPCRELX",
+        Relocation::Pc32 => "R_X86_64_PC32",
+    };
+    let (symbol, addend) = match fixup.target {
+        Target::Symbol(at) => (function.symbols[at as usize].clone(), fixup.addend),
+        Target::String(at) => (".rodata".to_string(), string_offset(function, at) + fixup.addend),
+    };
+    (fixup.at, kind.to_string(), symbol, addend)
+}
+
+#[test]
+fn the_bytes_of_the_records_are_the_bytes_of_the_assembler() {
+    let mut programs: Vec<(&str, String)> =
+        PROGRAMS.iter().chain(CALLS).chain(ASM).map(|(source, call)| (*source, call.to_string())).collect();
+    programs.extend(corpus::PROGRAMS.iter().map(|(source, args)| {
+        let arguments = args.iter().map(|argument| argument.to_string()).collect::<Vec<_>>().join(", ");
+        (*source, format!("f({arguments})"))
+    }));
+    let only = std::env::var("RUN").ok();
+    let mut disagreements = Vec::new();
+    for (source, call) in programs {
+        let program: &'static str = Box::leak(program(source, &call).into_boxed_str());
+        if only.as_deref().is_some_and(|only| !program.contains(only)) {
+            continue;
+        }
+        let (_, functions) = match std::panic::catch_unwind(|| emitted(program)) {
+            Ok(found) => found,
+            Err(panic) => {
+                let reason = panic
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| panic.downcast_ref::<&str>().map(|found| found.to_string()))
+                    .unwrap_or_default();
+                disagreements.push(format!("{source}\n  hearth: the emission failed: {reason}"));
+                continue;
+            }
+        };
+        for function in functions {
+            let name = function.name;
+            let ours = hearth_emit::bytes::encode(&function.pieces);
+            // An `asm` statement is the assembler's to read: the encoder refuses it.
+            if function.pieces.iter().any(|piece| matches!(piece, hearth_emit::inst::Piece::Asm(_))) {
+                if ours != Err(hearth_emit::bytes::Error::Asm) {
+                    disagreements.push(format!("{source}\n  {name}: an asm statement was not refused: {ours:?}"));
+                }
+                continue;
+            }
+            let ours = match ours {
+                Ok(ours) => ours,
+                Err(error) => {
+                    disagreements.push(format!("{source}\n  {name}: the encoding failed: {error}"));
+                    continue;
+                }
+            };
+            let (bytes, relocations) = assembled(&function.text);
+            if bytes != ours.bytes {
+                let at = bytes
+                    .iter()
+                    .zip(&ours.bytes)
+                    .position(|(found, mine)| found != mine)
+                    .unwrap_or(bytes.len().min(ours.bytes.len()));
+                disagreements.push(format!(
+                    "{source}\n  {name}: the bytes differ from the assembler's at {at}: ours {:02x?}, as {:02x?}",
+                    &ours.bytes[at..(at + 8).min(ours.bytes.len())],
+                    &bytes[at..(at + 8).min(bytes.len())]
+                ));
+            }
+            let spelled: Vec<_> = ours.fixups.iter().map(|fixup| spelled(fixup, &function)).collect();
+            if spelled != relocations {
+                disagreements.push(format!("{source}\n  {name}: the relocations differ from the assembler's:\n    ours {spelled:?}\n    as   {relocations:?}"));
+            }
+        }
+    }
+    assert!(disagreements.is_empty(), "{}", disagreements.join("\n"));
 }
 
 #[test]

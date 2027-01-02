@@ -205,6 +205,74 @@ pub fn convert(precision: Precision, dst: Xmm, src: &Operand) -> Encoded {
     scalar(prefix, 0x5A, dst, src, from)
 }
 
+/// An SSE2 instruction of the `66` prefix, `0F` and an opcode over a whole register:
+/// the reg field is the destination, the r/m the source. The memory operand's width
+/// is not the encoder's to check: the instruction reads sixteen bytes whatever the
+/// operand says.
+fn whole(opcode: u8, dst: Xmm, src: &Operand) -> Encoded {
+    let mut e = Encoder::new();
+    e.byte(0x66);
+    e.rex(rex(false, Some(dst.number()), Site::Operand(src), Size::Dword));
+    e.byte(0x0F);
+    e.byte(opcode);
+    e.modrm(dst.number(), src)?;
+    Ok(e.finish())
+}
+
+/// `PCMPEQD xmm, xmm/m128` (`66 0F 76`): every thirty-two-bit word all ones where the
+/// destination's and the source's words are equal, zero elsewhere.
+pub fn all_ones(dst: Xmm, src: &Operand) -> Encoded {
+    whole(0x76, dst, src)
+}
+
+/// `PSLLD xmm, imm8` (`66 0F 72 /6`): the destination's two thirty-two-bit words left
+/// by the count, zeros in.
+pub fn shift_left_d(dst: Xmm, count: u8) -> Encoded {
+    shifted(0x72, dst, count)
+}
+
+/// `PSLLQ xmm, imm8` (`66 0F 73 /6`): the destination's sixty-four-bit word left by
+/// the count, zeros in.
+pub fn shift_left_q(dst: Xmm, count: u8) -> Encoded {
+    shifted(0x73, dst, count)
+}
+
+/// An SSE2 shift of a whole register by an immediate: `0F`, the opcode, the extension
+/// `/6` in the reg field, the register in the r/m, the count in a byte.
+fn shifted(opcode: u8, dst: Xmm, count: u8) -> Encoded {
+    let mut e = Encoder::new();
+    e.byte(0x66);
+    e.rex(rex(false, Some(6), Site::Operand(&Operand::Xmm(dst)), Size::Dword));
+    e.byte(0x0F);
+    e.byte(opcode);
+    e.modrm(6, &Operand::Xmm(dst))?;
+    e.immediate(i64::from(count), Size::Byte);
+    Ok(e.finish())
+}
+
+/// `MOVAPS xmm, xmm/m128` (`0F 28`): a whole register from a register or from aligned
+/// memory.
+pub fn move_aligned(dst: Xmm, src: &Operand) -> Encoded {
+    whole_without_prefix(0x28, dst, src)
+}
+
+/// `MOVAPS xmm/m128, xmm` (`0F 29`): a whole register into a register or into aligned
+/// memory.
+pub fn move_aligned_to(dst: &Operand, src: Xmm) -> Encoded {
+    whole_without_prefix(0x29, src, dst)
+}
+
+/// `0F` and an opcode over a whole register without a prefix: the reg field `reg`,
+/// the r/m `rm`.
+fn whole_without_prefix(opcode: u8, reg: Xmm, rm: &Operand) -> Encoded {
+    let mut e = Encoder::new();
+    e.rex(rex(false, Some(reg.number()), Site::Operand(rm), Size::Dword));
+    e.byte(0x0F);
+    e.byte(opcode);
+    e.modrm(reg.number(), rm)?;
+    Ok(e.finish())
+}
+
 /// `MOVD xmm, r/m32` (`66 0F 6E`) and `MOVQ xmm, r/m64`: an integer's bits into the
 /// low part of an SSE register, the rest cleared. From a register `MOVQ` is `MOVD` with
 /// a REX prefix (`66 REX.W 0F 6E`); from memory it is its own opcode (`F3 0F 7E`).
