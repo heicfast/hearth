@@ -377,6 +377,13 @@ pub trait Context: Tables + body::Context {
     /// object after its other arguments. A use recorded before `since`, or none, is
     /// left as it is.
     fn static_used_last(&mut self, declarator: u32, since: u32);
+    /// Whether a call may name a function nothing declares, as the gnu modes and
+    /// C90's implicit function declarations do.
+    fn implicit_functions(&self) -> bool;
+    /// Declares the function `name`, which nothing declares, as `int name()`: the
+    /// implicit declaration a call at the token `at` makes; its type, or [`None`]
+    /// when the tables have no room for it.
+    fn implicit_function(&mut self, name: u64, at: u32) -> Option<TypeId>;
 }
 
 /// Types the body `body`, a compound statement, of the function of type `function`:
@@ -2072,6 +2079,15 @@ enum AtomicResult {
 /// the function's return type. An atomic or sync builtin's result is the type its
 /// pointer argument points to.
 fn call<T: Context>(pass: &mut Pass, tables: &mut T, from: u32, callee: u32, args: expr::Args, at: u32) -> Typed_<Val> {
+    // A call naming a function nothing declares declares it, `int name()`, where the
+    // mode allows the implicit declarations; the diagnostic is the driver's.
+    if let Expr::Ident(name) = tables.expr(callee)
+        && tables.scoped(name).is_none()
+        && tables.symbol(name).is_none()
+        && tables.implicit_functions()
+    {
+        tables.implicit_function(name, at);
+    }
     let callee_value = kept(pass, tables, |pass, tables| expression(pass, tables, callee))?;
     let callee_value = value_of(pass, tables, callee_value, at)?;
     let pointed = bare(tables, callee_value.ty);

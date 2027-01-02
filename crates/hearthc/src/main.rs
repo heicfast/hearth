@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use compile::{Compiled, Emission};
+use compile::{Emission, Written};
 use hearth_frontend::{GpuLexer, reference};
 
 #[derive(Parser)]
@@ -124,11 +124,13 @@ fn compile_command(command: &Compile) -> Result<(), Box<dyn std::error::Error>> 
         Emission::Assembly => command.file.with_extension("s"),
         Emission::Allocated | Emission::Slotted => command.file.with_extension("o"),
     });
-    match &compiled {
-        Compiled::Object(bytes) => std::fs::write(&output, bytes)?,
-        Compiled::Assembly(text) => std::fs::write(&output, text)?,
+    for warning in &compiled.warnings {
+        eprintln!("{warning}");
     }
-    let _ = &compiled;
+    match &compiled.written {
+        Written::Object(bytes) => std::fs::write(&output, bytes)?,
+        Written::Assembly(text) => std::fs::write(&output, text)?,
+    }
     Ok(())
 }
 

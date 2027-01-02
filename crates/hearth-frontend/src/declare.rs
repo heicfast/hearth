@@ -141,6 +141,12 @@ pub struct Unit<'a> {
     /// The function definition being typed, by number of position, for the objects its
     /// body declares.
     pub typing: u32,
+    /// Whether a call may name a function nothing declares: the unit's standard's
+    /// mode says it, the driver's `--standard` as gcc reads it.
+    pub implicit_functions: bool,
+    /// The implicit function declarations the bodies' calls made, with the token of
+    /// each call: the driver's warnings.
+    pub implicit: Vec<(u64, u32)>,
     /// The `static` objects the bodies declare, in order of declaration, and among
     /// them those with an initializer, written.
     pub block_statics: Vec<crate::init::BlockStatic>,
@@ -446,6 +452,44 @@ impl hearth_abi::lower::Context for Unit<'_> {
 }
 
 impl hearth_abi::sema::Context for Unit<'_> {
+    fn implicit_functions(&self) -> bool {
+        self.implicit_functions
+    }
+
+    fn implicit_function(&mut self, name: u64, at: u32) -> Option<TypeId> {
+        // As GCC declares it: a function of `int` without a prototype, undefined.
+        let ty = self.insert_type(hearth_abi::types::Type {
+            kind: hearth_abi::types::TypeKind::Function,
+            qualifiers: 0,
+            target: hearth_abi::types::TypeKind::Int as TypeId,
+            count: 0,
+            record: u32::MAX,
+            record_len: 0,
+            size: 0,
+            align: 0,
+        });
+        <Self as hearth_abi::bind::FileTables>::bind_symbol(
+            self,
+            hearth_abi::bind::Symbol {
+                name,
+                kind: hearth_abi::bind::SymbolKind::Function,
+                ty,
+                declaration: u32::MAX,
+                storage: 0,
+                definition: false,
+                body: hearth_abi::bind::NO_BODY,
+                value: 0,
+                initialized: false,
+                align: 0,
+                assembly: NO_NAME,
+                flags: 0,
+                alias: NO_NAME,
+                section: hearth_abi::bind::NO_SECTION,
+            },
+        );
+        self.implicit.push((name, at));
+        Some(ty)
+    }
     fn push_typed(&mut self, from: u32, typed: Typed) -> Option<u32> {
         let index = self.typed.len() as u32;
         self.typed.push(typed);
@@ -668,6 +712,8 @@ impl<'a> Unit<'a> {
             vla_bounds: Vec::new(),
             declarator_types: Vec::new(),
             typing: 0,
+            implicit_functions: false,
+            implicit: Vec::new(),
             block_statics: Vec::new(),
             static_order: Vec::new(),
             static_frames: Vec::new(),

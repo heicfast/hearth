@@ -1005,6 +1005,17 @@ impl sema::Context for Reading<'_> {
         }
     }
 
+    // The device's reading declares no function implicitly: the unit the host
+    // reads carries the mode's leave for it, and types the bodies the device
+    // reads in the benchmark before they reach it.
+    fn implicit_functions(&self) -> bool {
+        false
+    }
+
+    fn implicit_function(&mut self, _name: u64, _at: u32) -> Option<hearth_abi::types::TypeId> {
+        None
+    }
+
     fn set_initializer_types(&mut self, initializer: u32, args: expr::Args) {
         let (records, _) = self.tables.unit_part::<Initializer>(Records::Initializers);
         self.tables.set(Records::InitializerTypes, initializer - records, args);

@@ -144,3 +144,33 @@ fn the_standard_reaches_gcc_s_predefines() {
     assert_eq!(hearth_runs_as(source, "slotted", "gnu17").unwrap(), "201710");
     assert_eq!(hearth_runs_as(source, "slotted", "gnu99").unwrap(), "199901");
 }
+
+#[test]
+fn an_implicit_function_declaration_is_a_warning_in_the_gnu_modes_and_an_error_otherwise() {
+    let source = "#include <stdio.h>\nint main(void) { printf(\"%d\\n\", (int)strlen(\"hello\")); return 0; }\n";
+    let dir = directory("implicit");
+    let c = dir.join("unit.c");
+    std::fs::write(&c, source).unwrap();
+    let compiled =
+        run(&hearthc(), &["-c", c.to_str().unwrap(), "--emit", "slotted", "-o", dir.join("unit.o").to_str().unwrap()]);
+    assert!(compiled.status.success(), "{}", String::from_utf8_lossy(&compiled.stderr));
+    let stderr = String::from_utf8_lossy(&compiled.stderr);
+    assert!(stderr.contains("unit.c:2:38: warning: implicit declaration of function 'strlen'"), "{stderr}");
+    assert_eq!(hearth_runs(source, "slotted").unwrap(), "5");
+    let strict = run(
+        &hearthc(),
+        &[
+            "-c",
+            c.to_str().unwrap(),
+            "--emit",
+            "slotted",
+            "--standard",
+            "c17",
+            "-o",
+            dir.join("strict.o").to_str().unwrap(),
+        ],
+    );
+    assert!(!strict.status.success());
+    assert!(String::from_utf8_lossy(&strict.stderr).contains("error:"), "{:?}", strict);
+    let _ = std::fs::remove_dir_all(&dir);
+}

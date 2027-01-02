@@ -30,9 +30,17 @@ pub enum Emission {
     Assembly,
 }
 
-/// A unit compiled: its object, or its assembly.
+/// A unit compiled: its object or its assembly, and the warnings its compilation
+/// found on the way.
 #[derive(Debug)]
-pub enum Compiled {
+pub struct Compiled {
+    pub written: Written,
+    pub warnings: Vec<Diagnostic>,
+}
+
+/// What the compilation wrote.
+#[derive(Debug)]
+pub enum Written {
     Object(Vec<u8>),
     Assembly(String),
 }
@@ -121,6 +129,9 @@ pub fn compile(path: &Path, emission: Emission, standard: &str) -> Result<Compil
         ));
     }
     let mut unit = hearth_frontend::declare::read(read.tokens, &index, &sources, walk.arena());
+    // The gnu modes and C90 let a call declare the function it names, `int name()`,
+    // as gcc's own default mode did until its fourteenth version; the others refuse.
+    unit.implicit_functions = standard.starts_with("gnu") || standard == "c89" || standard == "c90";
     let bound = hearth_frontend::bind::bind(&mut unit);
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
     for (at, error) in &unit.records.errors {
@@ -132,9 +143,9 @@ pub fn compile(path: &Path, emission: Emission, standard: &str) -> Result<Compil
     if !diagnostics.is_empty() {
         return Err(Failure::Diagnostics(diagnostics));
     }
-    match emission {
+    let written = match emission {
         Emission::Slotted => {
-            hearth_frontend::codegen::object(&mut unit, &bound, &index).map(Compiled::Object).map_err(|error| {
+            hearth_frontend::codegen::object(&mut unit, &bound, &index).map(Written::Object).map_err(|error| {
                 use hearth_frontend::codegen::ObjectError;
                 match error {
                     ObjectError::Body(name, found, _) => Failure::Diagnostics(vec![
@@ -151,12 +162,22 @@ pub fn compile(path: &Path, emission: Emission, standard: &str) -> Result<Compil
             })
         }
         Emission::Allocated => hearth_frontend::codegen::allocated_object(&mut unit, &bound, &index)
-            .map(Compiled::Object)
+            .map(Written::Object)
             .map_err(|error| allocated(&read, error)),
         Emission::Assembly => hearth_frontend::codegen::allocated_assembly(&mut unit, &bound, &index)
-            .map(Compiled::Assembly)
+            .map(Written::Assembly)
             .map_err(|error| allocated(&read, error)),
-    }
+    }?;
+    let warnings = unit
+        .implicit
+        .iter()
+        .map(|(_, at)| {
+            let mut diagnostic = read.at(*at, "implicit declaration of function '{}'");
+            diagnostic.warning = true;
+            diagnostic
+        })
+        .collect();
+    Ok(Compiled { written, warnings })
 }
 
 /// The emitter's refusal as a failure: a diagnostic where it names a token, an error

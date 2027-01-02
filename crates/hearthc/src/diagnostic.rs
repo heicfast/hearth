@@ -32,18 +32,21 @@ pub struct Diagnostic {
     pub message: String,
     /// The line of the source the position is at, when a file holds it.
     pub source: Option<String>,
+    /// Whether the unit is still compiled: a warning is printed and the compilation
+    /// goes on, an error ends it.
+    pub warning: bool,
 }
 
 impl Diagnostic {
-    /// The diagnostic at `position`.
+    /// The error at `position`.
     pub fn new(position: Position, message: String, source: Option<String>) -> Self {
-        Diagnostic { position, message, source }
+        Diagnostic { position, message, source, warning: false }
     }
 }
 
 impl fmt::Display for Diagnostic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: error: {}", self.position, self.message)?;
+        write!(f, "{}: {}: {}", self.position, if self.warning { "warning" } else { "error" }, self.message)?;
         if let (Some(source), Some(column)) = (&self.source, self.position.column) {
             let width = source.chars().count();
             write!(f, "\n{source}")?;

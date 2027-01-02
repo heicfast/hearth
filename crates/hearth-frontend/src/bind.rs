@@ -25,7 +25,7 @@ impl Unit<'_> {
     /// Appends a type to the table: a structure, union or enumeration is a type of
     /// its own, and every other type declared again is the one declared before, except
     /// an array of unknown size, which an initializer may complete.
-    fn insert_type(&mut self, ty: Type) -> TypeId {
+    pub(crate) fn insert_type(&mut self, ty: Type) -> TypeId {
         if let Some(&id) = self.type_ids.get(&ty) {
             return id;
         }

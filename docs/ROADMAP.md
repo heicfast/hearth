@@ -401,23 +401,23 @@ checked by the project's own smoke command).
 - [ ] A Hearth build of each target in the same matrix, with the smoke command's
       verdict and the objects' sizes beside GCC's. Counts of 2027-01-02, per file on
       the host with glibc's headers (`hearthc -c`, the slotted emitter): **zlib 1.3.1,
-      12 of 15 units** — with GCC's objects for the three, `example` passes and
-      `minigzip`'s compression of `trees.c` is byte for byte GCC's; `gzlib.c`,
-      `gzread.c` and `gzwrite.c` stop at the implicit declarations of `lseek`, `read`,
-      `write` and `close`, which the gnu modes allow with a warning and Hearth does
-      not yet. **Lua 5.4.7, 33 of 34 units** — `lvm.c` alone is refused, for GCC's
-      computed goto — and the interpreter linked with GCC's `lvm.o` passes Lua's own
-      test suite as GCC's build runs it (22 of the 24 files of `all.lua` print the
-      same bytes; `math` and `sort` differ in time-seeded random values and timings
-      alone, `files` fails at the same line on the runner). Six defects the two
-      found are fixed, each with a program in the corpus that failed first: a frame
-      rounded to 16 before its outgoing area was added; a pointer difference
-      divided unsigned; an unsigned 64-bit integer below 2^63 converted to floating
-      through no conversion; two bodies' static objects of one name as one object;
-      a structure passed by value as its address; `__builtin_signbit` shifting a
-      floating register as an integer. Open for the remaining units: the implicit
-      function declarations of the gnu modes, computed goto, `-D` and `-I` in the
-      driver, then BusyBox and the SQLite amalgamation through `hearthc`.
+      15 of 15 units** — `example` passes with GCC's build's output, and
+      `minigzip`'s compression of `trees.c` is byte for byte GCC's. **Lua 5.4.7, 33
+      of 34 units** — `lvm.c` alone is refused, for GCC's computed goto — and the
+      interpreter linked with GCC's `lvm.o` passes Lua's own test suite as GCC's
+      build runs it (22 of the 24 files of `all.lua` print the same bytes; `math`
+      and `sort` differ in time-seeded random values and timings alone, `files`
+      fails at the same line on the runner). Seven defects the two found are fixed,
+      each with a program in the corpus that failed first: a frame rounded to 16
+      before its outgoing area was added; a pointer difference divided unsigned; an
+      unsigned 64-bit integer below 2^63 converted to floating through no
+      conversion; two bodies' static objects of one name as one object; a structure
+      passed by value as its address; `__builtin_signbit` shifting a floating
+      register as an integer; and a call naming an undeclared function is the
+      gnu modes' implicit declaration, `int name()`, with a warning (`--standard`
+      says the mode; C99 and later refuse it). Open for Lua's last unit and the
+      larger targets: computed goto, `-D` and `-I` in the driver, then BusyBox and
+      the SQLite amalgamation through `hearthc`.
 - [ ] The kernel built with Hearth and booted the same way; its build's compiler time
       against `gcc -j$(nproc)` at the same host and the same clocks.
 - [ ] The binaries' quality: a program built by Hearth against `gcc -O0` on a
